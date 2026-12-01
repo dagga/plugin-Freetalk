@@ -19,8 +19,8 @@ dependencies {
 	// TODO: mvn.freenetproject.org is not browseable so I don't know the proper URI for fred and
 	// its dependencies and hence am including the dependencies as flat files.
 	// Use Gradle's dependency management + gradle-witness once this has been resolved.
-	implementation fileTree(dir: '../fred/build/output/', include: '*.jar')
-	compileOnly files('db4o-7.4/db4o.jar')
+	implementation fileTree(dir: findProperty('fredOutput') ?: '../fred/build/output/',
+		include: '*.jar')
 	if(System.getenv('FREETALK__DOWNLOAD_DEPENDENCIES') == '1')
 		junit('junit:junit:4.11') // Hamcrest is automatically included as transitive dependency.
 	else
@@ -40,17 +40,86 @@ task updateDb4oGit(type: Exec) {
 	commandLine 'git', 'submodule', 'update', '--init'
 }
 
-task compileDb4o(type: Exec) {
+// db4o is compiled from the git submodule with its package renamed from com.db4o to
+// plugins.Freetalk.db4o, and bundled in Freetalk.jar.
+// Why: The class loader of plugins asks the node first, and the freenet-ext.jar of the node
+// contains db4o as com.db4o. So with the original package Freetalk would not use the db4o of its
+// own JAR but share the one of the node with all other plugins which use db4o, e.g. Web of Trust.
+// db4o modifies static state without locking, e.g. in Db4o.newConfiguration(), and the node starts
+// plugins in parallel, so Freetalk or another plugin could fail to load. Under its own package
+// name the db4o of Freetalk.jar is only visible to Freetalk.
+// The package is renamed in the source code, which includes string literals such as the names of
+// classes which db4o loads by reflection.
+// The database file must keep the original names. It contains:
+// - Objects of some classes of db4o, e.g. com.db4o.ext.Db4oDatabase. Their names are mapped by an
+//   alias, see Freetalk.getNewDatabaseConfiguration().
+// - Fields named after the class of a translator or type handler, e.g. com.db4o.config.TCollection
+//   which stores the content of ArrayLists. The alias does not apply to field names, so db4o is
+//   changed below to name them as before. Otherwise the ArrayLists of existing databases would be
+//   read as empty.
+def db4oPackage = 'plugins.Freetalk.db4o'
+def relocatedDb4oSources = layout.buildDirectory.dir('db4o/src')
+tasks.register('relocateDb4oSources', Copy) {
 	dependsOn updateDb4oGit
-	// See https://bugs.freenetproject.org/view.php?id=7058
-	outputs.upToDateWhen { file('db4o-7.4/db4o.jar').exists() }
-	workingDir 'db4o-7.4'
-	commandLine 'ant', "-Djavac.source.version=" + sourceCompatibility,
-	                   "-Djavac.target.version=" + targetCompatibility
+	from 'db4o-7.4/src'
+	include '*/**/*.java'
+	exclude '*/test/**'
+	into relocatedDb4oSources
+	includeEmptyDirs = false
+	eachFile { it.path = it.path.replace('/com/db4o/', "/${db4oPackage.replace('.', '/')}/") }
+	
+	// The names of fields, see above. In FieldMetadata and TypeHandlerAspect.
+	def fieldNames = [ 'translator.getClass().getName()', '_typeHandler.getClass().getName()' ]
+	def fieldNamesFound = [:]
+	doFirst { fieldNames.each { fieldNamesFound[it] = 0 } }
+	filter { line ->
+		line = line.replace('com.db4o', db4oPackage)
+		fieldNames.each { name ->
+			if(line.contains(name)) {
+				fieldNamesFound[name]++
+				line = line.replace(name, name + ".replace(\"${db4oPackage}.\", \"com.db4o.\")")
+			}
+		}
+		return line
+	}
+	doLast {
+		if(fieldNamesFound.values().any { it != 1 })
+			throw new GradleException("db4o changed, check renaming of fields: $fieldNamesFound")
+	}
 }
 
-compileJava {
-	dependsOn compileDb4o
+// db4o's own build script needs Ant, so we do what it does here on our own. See db4o-7.4/build.xml:
+// The source code consists of 3 parts. Each needs to be compiled separately because the later ones
+// replace some classes of the previous ones.
+def db4oParts = ['db4oj', 'db4ojdk1.2', 'db4ojdk5']
+// Don't use all outputs of the tasks, they also contain a cache file of Gradle's compiler.
+def db4oClasses = { part ->
+	tasks.named("compileDb4o_$part", JavaCompile).flatMap { it.destinationDirectory } }
+db4oParts.eachWithIndex { part, index ->
+	tasks.register("compileDb4o_$part", JavaCompile) {
+		dependsOn 'relocateDb4oSources'
+		source = fileTree(relocatedDb4oSources) { include "$part/**/*.java" }
+		classpath = files(db4oParts.take(index).collect(db4oClasses))
+		destinationDirectory = layout.buildDirectory.dir("db4o/classes/$part")
+		options.compilerArgs += '-nowarn' // It's third-party code which we only rename.
+	}
+}
+
+task compileDb4o(type: Jar) {
+	archiveFileName = 'db4o.jar'
+	destinationDirectory = layout.buildDirectory.dir('db4o')
+	preserveFileTimestamps = false
+	reproducibleFileOrder = true
+	// If a class is part of multiple db4oParts the last one must win. The duplicatesStrategy makes
+	// the first one win, so pass them in reverse order.
+	from db4oParts.reverse().collect(db4oClasses)
+	duplicatesStrategy = "exclude"
+}
+
+dependencies {
+	compileOnly files(compileDb4o)
+	// At runtime the tests get db4o from the testJar, which contains the jar.
+	testCompileOnly files(compileDb4o)
 }
 
 task getGitRevision(type: Exec) {
@@ -103,7 +172,23 @@ tasks.create("testJar", Jar) // TODO: Performance: Use register() once my Gradle
 		// https://stackoverflow.com/questions/24724383/add-resources-config-files-to-your-jar-using-gradle
 		from(sourceSets.main.java.srcDirs) { include 'plugins/Freetalk/l10n/*.l10n' }
 		from(sourceSets.main.java.srcDirs) { include 'plugins/Freetalk/ui/web/css/*.css' }
-		from zipTree('db4o-7.4/db4o.jar')
+		from zipTree(compileDb4o.archiveFile)
+		
+		// Code which uses com.db4o by mistake would compile against the freenet-ext.jar of fred and
+		// share its db4o with other plugins, see compileDb4o, so fail the build if a class uses it.
+		doLast {
+			def zip = new java.util.zip.ZipFile(archiveFile.get().asFile)
+			try {
+				def classesUsingCom = Collections.list(zip.entries()).findAll { entry ->
+					entry.name.endsWith('.class') && new String(
+						zip.getInputStream(entry).bytes, 'ISO-8859-1').contains('com/db4o/') }
+				if(classesUsingCom)
+					throw new GradleException("Classes use com.db4o instead of $db4oPackage: " +
+						classesUsingCom*.name)
+			} finally {
+				zip.close()
+			}
+		}
 	} else if(jarType == 'testJar') {
 		// The testJar task on the other hand was generated by us, so we need to fully populate its
 		// contents on our own.
@@ -121,13 +206,14 @@ test {
 	
 	// Reset classpath to only use the JAR, not the class files, because some tests may need a JAR
 	// to load into a Freenet node, and given the JAR is needed we shouldn't duplicate its classes.
-	classpath = fileTree(dir: '../fred/build/output/', include: '*.jar')
+	classpath = fileTree(dir: findProperty('fredOutput') ?: '../fred/build/output/',
+		include: '*.jar')
 	classpath+= files(testJar.archivePath)
 	classpath+= configurations.junit
 	
 	scanForTestClasses = false
 	include '**/*Test.class'
-	exclude 'com/db4o/**'
+	exclude 'plugins/Freetalk/db4o/**'
 	
 	// TODO: Enable once my distribution ships a more recent Gradle which supports this.
 	// failFast = true
@@ -177,6 +263,7 @@ clean {
 	[ 'build-test', 'test-coverage', 'dist' ].each { // Beyond defaults also delete Ant's output
 		delete "${projectDir}/" + it }
 	
-	dependsOn updateDb4oGit // Get db4o git repository so the below ant command has its build.xml
-	doLast { exec { workingDir 'db4o-7.4' ; commandLine 'ant','clean' } }
+	// Output of the Ant script of db4o, which build.xml uses.
+	[ 'db4o.jar', 'build', 'build-db4oj', 'build-db4ojdk1.2', 'build-db4ojdk5' ].each {
+		delete "${projectDir}/db4o-7.4/" + it }
 }

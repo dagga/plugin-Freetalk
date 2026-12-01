@@ -10,9 +10,9 @@ import plugins.Freetalk.exceptions.InvalidParameterException;
 import plugins.Freetalk.exceptions.MessageNotFetchedException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
 
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
+import plugins.Freetalk.db4o.ObjectSet;
+import plugins.Freetalk.db4o.ext.ExtObjectContainer;
+import plugins.Freetalk.db4o.query.Query;
 
 import plugins.Freetalk.util.CurrentTimeUTC;
 import freenet.support.Logger;

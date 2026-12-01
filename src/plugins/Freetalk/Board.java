@@ -14,8 +14,8 @@ import plugins.Freetalk.exceptions.DuplicateMessageException;
 import plugins.Freetalk.exceptions.InvalidParameterException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
 
-import com.db4o.ObjectSet;
-import com.db4o.query.Query;
+import plugins.Freetalk.db4o.ObjectSet;
+import plugins.Freetalk.db4o.query.Query;
 
 import freenet.l10n.ISO639_3;
 import freenet.support.Logger;

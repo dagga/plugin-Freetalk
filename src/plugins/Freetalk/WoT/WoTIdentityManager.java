@@ -30,8 +30,8 @@ import plugins.Freetalk.tasks.PersistentTask;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 import plugins.Freetalk.tasks.WoT.IntroduceIdentityTask;
 
-import com.db4o.ObjectSet;
-import com.db4o.query.Query;
+import plugins.Freetalk.db4o.ObjectSet;
+import plugins.Freetalk.db4o.query.Query;
 
 import freenet.clients.fcp.FCPPluginConnection;
 import freenet.clients.fcp.FCPPluginMessage;

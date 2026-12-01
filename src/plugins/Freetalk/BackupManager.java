@@ -5,11 +5,11 @@ import static plugins.Freetalk.Freetalk.DATABASE_FILENAME;
 
 import java.io.File;
 
-import com.db4o.Db4o;
-import com.db4o.ext.BackupInProgressException;
-import com.db4o.ext.DatabaseClosedException;
-import com.db4o.ext.Db4oIOException;
-import com.db4o.ext.ExtObjectContainer;
+import plugins.Freetalk.db4o.Db4o;
+import plugins.Freetalk.db4o.ext.BackupInProgressException;
+import plugins.Freetalk.db4o.ext.DatabaseClosedException;
+import plugins.Freetalk.db4o.ext.Db4oIOException;
+import plugins.Freetalk.db4o.ext.ExtObjectContainer;
 
 import freenet.support.Logger;
 

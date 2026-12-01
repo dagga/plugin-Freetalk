@@ -3,6 +3,8 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.WoT;
 
+import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -10,6 +12,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.TimeUnit;
 
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.Identity;
@@ -17,7 +20,6 @@ import plugins.Freetalk.IdentityManager;
 import plugins.Freetalk.MessageManager;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.Persistent;
-import plugins.Freetalk.PluginTalkerBlocking;
 import plugins.Freetalk.exceptions.DuplicateIdentityException;
 import plugins.Freetalk.exceptions.InvalidParameterException;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
@@ -31,10 +33,15 @@ import plugins.Freetalk.tasks.WoT.IntroduceIdentityTask;
 import com.db4o.ObjectSet;
 import com.db4o.query.Query;
 
+import freenet.clients.fcp.FCPPluginConnection;
+import freenet.clients.fcp.FCPPluginMessage;
 import freenet.keys.FreenetURI;
 import freenet.node.FSParseException;
 import freenet.node.PrioRunnable;
+import freenet.pluginmanager.FredPluginFCPMessageHandler.ClientSideFCPMessageHandler;
+import freenet.pluginmanager.FredPluginFCPMessageHandler.ServerSideFCPMessageHandler;
 import freenet.pluginmanager.PluginNotFoundException;
+import freenet.pluginmanager.PluginRespirator;
 import freenet.support.Base64;
 import plugins.Freetalk.util.CurrentTimeUTC;
 import freenet.support.Executor;
@@ -51,12 +58,29 @@ import freenet.support.io.NativeThread;
  * 
  * @author xor (xor@freenetproject.org)
  */
-public final class WoTIdentityManager extends IdentityManager implements PrioRunnable {
+public final class WoTIdentityManager extends IdentityManager
+		implements PrioRunnable, ClientSideFCPMessageHandler {
 	
 	private static final int THREAD_PERIOD = Freetalk.FAST_DEBUG_MODE ? (3 * 60 * 1000) : (5 * 60 * 1000);
 	
 	/** The amount of time between each attempt to connect to the WoT plugin */
 	private static final int WOT_RECONNECT_DELAY = 5 * 1000; 
+	
+	/**
+	 * How long to wait for the reply of WoT to a FCP message, in nanoseconds.
+	 * This is the maximum which {@link FCPPluginConnection#sendSynchronous(FCPPluginMessage, long)}
+	 * allows. The old PluginTalkerBlocking waited 10 minutes, which blocked the callers for that long
+	 * when WoT was unloaded while they were waiting. WoT usually replies within seconds, also to the
+	 * largest message (GetIdentitiesByScore). If it does not reply, the caller gets a
+	 * {@link WoTDisconnectedException}, like before, and the identity fetches are retried later. */
+	private static final long WOT_FCP_TIMEOUT = TimeUnit.MINUTES.toNanos(1);
+	
+	/**
+	 * How long to wait for the reply of WoT to a Ping, in nanoseconds.
+	 * WoT replies to Ping without accessing its database or taking its locks, so this only has to
+	 * cover the delay until the node runs the thread which handles the message. If it expires, we only
+	 * open a new connection, which is cheap. */
+	private static final long WOT_PING_TIMEOUT = TimeUnit.SECONDS.toNanos(10);
 	
 	/**
 	 * The minimal amount of time between fetching identities.
@@ -84,7 +108,22 @@ public final class WoTIdentityManager extends IdentityManager implements PrioRun
 	private final TrivialTicker mTicker;
 	private final Random mRandom;
 
-	private PluginTalkerBlocking mTalker = null;
+	/** Protects {@link #mConnection} and {@link #mConnectedWoT}. */
+	private final Object mConnectionLock = new Object();
+	
+	/**
+	 * The connection to WoT, null if there is none. Use {@link #getConnection()} to obtain it.
+	 * fred considers the connection as closed once it is garbage collected, so we must keep it here
+	 * instead of opening one for each message. */
+	private FCPPluginConnection mConnection = null;
+	
+	/**
+	 * The instance of WoT to which {@link #mConnection} was opened.
+	 * The connection only references WoT weakly and keeps sending our messages to it until it is
+	 * garbage collected, even after it was unloaded. An unloaded WoT still replies to Ping, but fails
+	 * on everything which needs its database. So we compare this with the loaded WoT to notice when
+	 * WoT was reloaded. Weak so we do not keep an unloaded WoT in memory. */
+	private WeakReference<ServerSideFCPMessageHandler> mConnectedWoT = null;
 
 	/**
 	 * Caches the shortest unique nickname for each identity. Key = Identity it, Value = Shortest nickname.
@@ -132,20 +171,26 @@ public final class WoTIdentityManager extends IdentityManager implements PrioRun
 	 * 
 	 * @param params The params of the FCP message.
 	 * @param expectedReplyMessage The excepted content of the "Message" field of the SimpleFieldSet of the reply message.
-	 * @return The unmodified HashResult object which was returned by the PluginTalker.
-	 * @throws WoTDisconnectedException If the connection to WoT was lost. 
+	 * @return The unmodified reply message of WoT.
+	 * @throws WoTDisconnectedException If the connection to WoT was lost or WoT did not reply in time.
 	 * @throws Exception If the WoT plugin replied with an error message or not with the expected message.
 	 */
-	private PluginTalkerBlocking.Result sendFCPMessageBlocking(SimpleFieldSet params, Bucket data, String expectedReplyMessage) throws Exception {
-		if(mTalker == null)
-			throw new WoTDisconnectedException();
+	private FCPPluginMessage sendFCPMessageBlocking(SimpleFieldSet params, Bucket data, String expectedReplyMessage) throws Exception {
+		final FCPPluginConnection connection = getConnection();
 		
-		PluginTalkerBlocking.Result result;
+		FCPPluginMessage result;
 		try {
-			result = mTalker.sendBlocking(params, data);
-		} catch (PluginNotFoundException e) {
+			result = connection.sendSynchronous(FCPPluginMessage.construct(params, data), WOT_FCP_TIMEOUT);
+		} catch (IOException e) {
+			Logger.warning(this, "FCP message " + params.get("Message") + " to WoT failed", e);
+			// fred says that the connection should be considered as dead now.
+			disconnect(connection);
 			throw new WoTDisconnectedException();
 		}
+		
+		// fred sends a reply without params if the message handler of WoT threw.
+		if(result.params == null)
+			throw new Exception("FCP message " + params.get("Message") + " failed: " + result.errorMessage);
 		
 		if(result.params.get("Message").equals("Error")) {
 			final String description = result.params.get("Description");
@@ -174,7 +219,7 @@ public final class WoTIdentityManager extends IdentityManager implements PrioRun
 		params.putOverwrite("PublishTrustList", publishesTrustList ? "true" : "false");
 		params.putOverwrite("PublishIntroductionPuzzles", publishesIntroductionPuzzles ? "true" : "false");
 		params.putOverwrite("Context", Freetalk.WOT_CONTEXT);
-		PluginTalkerBlocking.Result result = sendFCPMessageBlocking(params, null, "IdentityCreated");
+		FCPPluginMessage result = sendFCPMessageBlocking(params, null, "IdentityCreated");
 		
 		WoTOwnIdentity identity = new WoTOwnIdentity(result.params.get("ID"),
 				new FreenetURI(result.params.get("RequestURI")),
@@ -230,7 +275,7 @@ public final class WoTIdentityManager extends IdentityManager implements PrioRun
 		params.putOverwrite("Context", Freetalk.WOT_CONTEXT);
 		params.putOverwrite("RequestURI", newRequestURI.toString());
 		params.putOverwrite("InsertURI", newInsertURI.toString());
-		PluginTalkerBlocking.Result result = sendFCPMessageBlocking(params, null, "IdentityCreated");
+		FCPPluginMessage result = sendFCPMessageBlocking(params, null, "IdentityCreated");
 		
 		/* We take the URIs which were returned by the WoT plugin instead of the requested ones because this allows the identity to work
 		 * even if the WoT plugin ignores our requested URIs: If we just stored the URIs we requested, we would store an identity with
@@ -965,26 +1010,102 @@ public final class WoTIdentityManager extends IdentityManager implements PrioRun
 		mShortestUniqueNicknameCacheNeedsUpdate = true;
 	}
 
-	private synchronized boolean connectToWoT() {
-		if(mTalker != null) { /* Old connection exists */
-			SimpleFieldSet sfs = new SimpleFieldSet(true);
-			sfs.putOverwrite("Message", "Ping");
+	/**
+	 * Returns the connection to WoT. Opens a new one if there is none, or if WoT was unloaded or
+	 * reloaded since it was opened.
+	 * @throws WoTDisconnectedException If WoT is not loaded.
+	 */
+	private FCPPluginConnection getConnection() throws WoTDisconnectedException {
+		if(mIsUnitTest)
+			throw new WoTDisconnectedException();
+		
+		final PluginRespirator pr = mFreetalk.getPluginRespirator();
+		final FCPPluginConnection connection;
+		boolean reconnected = false;
+		synchronized(mConnectionLock) {
 			try {
-				mTalker.sendBlocking(sfs, null); /* Verify that the old connection is still alive */
-				return true;
+				final ServerSideFCPMessageHandler wot
+					= pr.getNode().getPluginManager().getPluginFCPServer(Freetalk.WOT_PLUGIN_NAME);
+				
+				if(mConnection == null || mConnectedWoT.get() != wot) {
+					mConnection = pr.connectToOtherPlugin(Freetalk.WOT_PLUGIN_NAME, this);
+					mConnectedWoT = new WeakReference<ServerSideFCPMessageHandler>(wot);
+					reconnected = true;
+				}
+			} catch(PluginNotFoundException e) {
+				mConnection = null;
+				mConnectedWoT = null;
 			}
-			catch(PluginNotFoundException e) {
-				mTalker = null;
-				/* Do not return, try to reconnect in next try{} block */
+			connection = mConnection;
+		}
+		
+		// Not inside the lock: Freetalk has its own one.
+		if(connection == null) {
+			mFreetalk.handleWotDisconnected();
+			throw new WoTDisconnectedException();
+		}
+		if(reconnected)
+			mFreetalk.handleWotConnected();
+		return connection;
+	}
+	
+	/**
+	 * Drops the given connection to WoT so {@link #getConnection()} opens a new one, unless it was
+	 * replaced already.
+	 */
+	private void disconnect(FCPPluginConnection connection) {
+		synchronized(mConnectionLock) {
+			if(mConnection == connection) {
+				mConnection = null;
+				mConnectedWoT = null;
 			}
+		}
+	}
+	
+	/**
+	 * Handles the FCP messages from WoT which are not a reply returned by
+	 * {@link FCPPluginConnection#sendSynchronous(FCPPluginMessage, long)}. WoT only sends messages on
+	 * its own for subscriptions, which we do not use. So we can only get replies which arrived after
+	 * the timeout.
+	 */
+	@Override public FCPPluginMessage handlePluginFCPMessage(FCPPluginConnection connection,
+			FCPPluginMessage message) {
+		
+		Logger.warning(this, "Unexpected FCP message from WoT, maybe a reply which arrived too late: "
+			+ message);
+		
+		// Replying to a reply is not allowed.
+		return message.isReplyMessage() ? null : FCPPluginMessage.constructErrorReply(message,
+			"NotSupported", "Freetalk does not handle FCP messages from WoT");
+	}
+	
+	private synchronized boolean connectToWoT() {
+		final FCPPluginConnection connection;
+		try {
+			connection = getConnection(); /* Reconnects if WoT was unloaded or reloaded */
+		} catch(WoTDisconnectedException e) {
+			return false;
+		}
+		
+		SimpleFieldSet sfs = new SimpleFieldSet(true);
+		sfs.putOverwrite("Message", "Ping");
+		try {
+			/* Verify that the connection is still alive */
+			connection.sendSynchronous(FCPPluginMessage.construct(sfs, null), WOT_PING_TIMEOUT);
+			return true;
+		} catch(IOException e) {
+			Logger.warning(this, "Ping to WoT failed, reconnecting", e);
+			disconnect(connection);
+			/* Do not return, try to reconnect in next try{} block */
+		} catch(InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return false;
 		}
 		
 		try {
-			mTalker = new PluginTalkerBlocking(mFreetalk.getPluginRespirator());
-			mFreetalk.handleWotConnected();
+			getConnection();
 			return true;
-		} catch(PluginNotFoundException e) {
-			mFreetalk.handleWotDisconnected();
+		} catch(WoTDisconnectedException e) {
 			return false;
 		}
 	}

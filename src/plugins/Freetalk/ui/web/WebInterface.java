@@ -22,6 +22,7 @@ import plugins.Freetalk.WoT.WoTOwnIdentity;
 import plugins.Freetalk.exceptions.NoSuchBoardException;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
+import plugins.Freetalk.exceptions.NoSuchTaskException;
 import freenet.client.HighLevelSimpleClient;
 import freenet.client.filter.ContentFilter;
 import freenet.client.filter.ContentFilter.FilterStatus;
@@ -372,9 +373,9 @@ public final class WebInterface {
 			return homeToadlet;
 		}
 
-		@Override WebPage makeWebPage(HTTPRequest httpRequest, ToadletContext context) {
-			/* will not be reached. */
-			return null;
+		@Override WebPage makeWebPage(HTTPRequest httpRequest, ToadletContext context) throws RedirectException {
+			// Only POST is used. A GET, e.g. by typing the URI, is redirected to the home page.
+			throw new RedirectException(URI.create(Freetalk.PLUGIN_URI + "/"));
 		}
 	}
 	
@@ -652,7 +653,14 @@ public final class WebInterface {
 			if(!mFreetalk.wotConnected())
 				return new WoTIsMissingPage(webInterface, req, mFreetalk.wotOutdated(), l10n());
 			
-			return new IntroduceIdentityPage(webInterface, (WoTOwnIdentity)webInterface.getLoggedInOwnIdentity(context), req, l10n());
+			try {
+				return new IntroduceIdentityPage(webInterface, (WoTOwnIdentity)webInterface.getLoggedInOwnIdentity(context), req, l10n());
+			} catch(IllegalArgumentException e) {
+				// The TaskID is missing or the task does not exist anymore, e.g. the URI was typed.
+				if(!(e.getCause() instanceof NoSuchTaskException))
+					throw e;
+				throw new RedirectException(URI.create(Freetalk.PLUGIN_URI + "/"));
+			}
 		}
 		
 		@Override

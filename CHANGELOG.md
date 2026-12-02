@@ -2,6 +2,68 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## 0.1-RC3 (version 16)
+
+Fixes of bugs found while testing 0.1-RC1. Each one has its own unit test, unless noted.
+
+### Fixes: FCP
+
+- `PutMessage`: `ParentID` without `ParentThreadID` is refused, as the comment in the code said,
+  instead of silently creating a new thread. `ParentThreadID` is now documented (#22).
+- `PutMessage` can reply in a thread whose first message is missing, like the web interface (#24).
+- `SubscribeToBoard` and `UnsubscribeFromBoard` reply on success: `SubscribeToBoardReply` with
+  `Subscribed=true`, `UnsubscribeFromBoardReply` with `Unsubscribed=true` (#16).
+- `ListThreadMessages` works without `ThreadID`, as documented (#20).
+- `GetMessage` with an unknown `MessageIndex`: the error names the index; its description was
+  `null` (#18).
+- Messages which arrive after Freetalk was terminated are not processed anymore (#14).
+
+### Fixes: web interface
+
+- GET `/ChangeTrust` and `/IntroduceIdentity` without `TaskID` caused HTTP 500 (#15). Checked on an
+  isolated node.
+- The outbox showed the messages of all own identities instead of the logged-in one (#17).
+- Quoting: a tag attribute followed by text without a space swallowed the text, for example
+  `[quote author="x"]text` or `[url uri=X]link[/url]` (#19).
+- A reply dated before its parent (wrong clock) was shown before it. Only the display changes (#25).
+
+### Fixes: other
+
+- Creating an own identity with given URIs did not report a failure to store it (#21). The error
+  case was not reproduced.
+- NNTP: the port is a setting, `NNTP.Port` on the settings page, 1199 by default (#23). Checked on
+  an isolated node.
+
+### Changes for FCP clients
+
+- A client which sent `ParentID` alone got a new thread; it now gets an error (#22).
+- `SubscribeToBoard` and `UnsubscribeFromBoard` now send a reply (#16).
+
+### Tested
+
+- Unit tests on Java 8, 11, 17 and 21 (CI): 40 tests.
+
+### Known limitations
+
+- Those of 0.1-RC1, except the fixed bugs above.
+- Not fixed: `SubscribedBoard.mDescription` shadows `Board.mDescription` (the fix would change the
+  database format, and no query uses the field); `DatabaseClosedException` messages at node
+  shutdown if WoT stops first (not reproduced).
+
+## 0.1-RC2 (version 15)
+
+No change to the code of the plugin since 0.1-RC1. Tagged on the branch `release-0.1-RC2`.
+
+### Changes
+
+- Build: Gradle initializes the db4o submodule itself, so a clone made without `--recursive` builds,
+  and `./gradlew clean` works on a fresh clone. Taken from xor's fork (#26).
+- Version: real version 15, marketing version "0.1-RC2".
+
+### Tested
+
+- Unit tests on Java 8, 11, 17 and 21 (CI).
+
 ## 0.1-RC1 (version 14)
 
 Goal (issue #3): run Freetalk on a node built from the official `next` branch of hyphanet/fred

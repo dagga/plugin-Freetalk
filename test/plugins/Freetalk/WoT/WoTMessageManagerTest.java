@@ -535,6 +535,21 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		catch(NoSuchMessageListException e) { }
 	}
 	
+	public void testGetNotInsertedOwnMessagesOfAuthor() throws Exception {
+		mMessageManager.postMessage(null, null, mBoards, mBoard, mOwnIdentities[0], "title0", null, "text0", null);
+		mMessageManager.postMessage(null, null, mBoards, mBoard, mOwnIdentities[1], "title1", null, "text1", null);
+		
+		assertEquals(2, mMessageManager.getNotInsertedOwnMessages().size());
+		
+		for(int i = 0; i < 2; ++i) {
+			final ObjectSet<WoTOwnMessage> messages = mMessageManager.getNotInsertedOwnMessages(mOwnIdentities[i]);
+			assertEquals(1, messages.size());
+			assertEquals("title" + i, messages.get(0).getTitle());
+		}
+		
+		assertEquals(0, mMessageManager.getNotInsertedOwnMessages(mOwnIdentities[2]).size());
+	}
+	
 	public void testOnMessageFetchFailed() {
 		
 	}

@@ -309,6 +309,17 @@ public final class WoTMessageManager extends MessageManager {
 	}
 
 	/**
+	 * @return The {@link WoTOwnMessage}s of the given author which have not been inserted yet.
+	 */
+	public synchronized ObjectSet<WoTOwnMessage> getNotInsertedOwnMessages(final OwnIdentity author) {
+		final Query query = db.query();
+		query.constrain(WoTOwnMessage.class);
+		query.descend("mFreenetURI").constrain(null).identity();
+		query.descend("mAuthor").constrain(author).identity();
+		return new Persistent.InitializingObjectSet<WoTOwnMessage>(mFreetalk, query);
+	}
+
+	/**
 	 * Returns <code>OwnMessageList</code> objects which are marked as not inserted and not being inserted.
 	 */
 	public synchronized ObjectSet<WoTOwnMessageList> getNotInsertedOwnMessageLists() {

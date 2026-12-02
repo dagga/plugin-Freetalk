@@ -15,7 +15,10 @@ jobs:
       matrix:
         # TODO: Also test on Debian stable as that's what fred targets.
         # Unfortunately as of 2021-08-05 Debian is not available on GitHub Actions (yet?).
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Only Linux since 2026-12-02: Freetalk runs on the JVM inside fred, and the CI only runs
+        # unit tests, so other systems added little. On macOS some jobs were never started on every
+        # run ("not acquired by Runner of type hosted"), which made the CI fail for nothing.
+        os: [ubuntu-latest]
         # 8 is $FREENET_MINIMUM_JAVA_VERSION currently.
         # Unmaintained versions between 8 and 23 have been excluded.
         # TODO: Code quality: 2024-10-30: Java 23 has been removed because fred doesn't compile
@@ -133,9 +136,11 @@ jobs:
         # Internet or the local system.
         echo 'Checksums of fred JARs:' ; sha256sum ../fred/build/output/*
         echo 'fred version:'
-        java -classpath '../fred/build/output/freenet.jar' 'freenet.node.Version'
+        # (fred's class Version doesn't have a main() anymore so we cannot run it.)
+        unzip -p '../fred/build/output/freenet.jar' 'META-INF/MANIFEST.MF' \
+          | grep 'Implementation-Version'
         echo 'gradle version:'
-        gradle --version
+        ./gradlew --version
         
         if [ "${{runner.os}}" != 'Linux' ] ; then
             # We can't obtain the dependencies from /usr/share so download them instead.
@@ -148,7 +153,7 @@ jobs:
         ## tools/compare-gradle-tests-with-ant-tests
         # Show stdout/stderr so random seeds of failed tests can be obtained by developers to
         # reproduce failed test runs. Also prevents the 10 minute build timeout.
-        FREETALK__SHOW_GRADLE_TEST_OUTPUT=1 gradle clean test jar
+        FREETALK__SHOW_GRADLE_TEST_OUTPUT=1 ./gradlew clean test jar
 
 # FIXME: Adapt to Freetalk and GitHub Actions (is Travis CI code currently) and enable.
 # Will require adding "python3-pip" to the list of apt packages to install, see above at

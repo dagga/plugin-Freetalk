@@ -2,6 +2,20 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## 0.1-RC2 (version 15)
+
+No change to the code of the plugin since 0.1-RC1.
+
+### Changes
+
+- Build: Gradle initializes the db4o submodule itself, so a clone made without `--recursive` builds,
+  and `./gradlew clean` works on a fresh clone. Taken from xor's fork (#26).
+- Version: real version 15, marketing version "0.1-RC2".
+
+### Tested
+
+- Unit tests on Java 8, 11, 17 and 21 (CI).
+
 ## 0.1-RC1 (version 14)
 
 Goal (issue #3): run Freetalk on a node built from the official `next` branch of hyphanet/fred

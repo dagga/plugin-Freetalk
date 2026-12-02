@@ -7,8 +7,13 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.text.DateFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.NoSuchElementException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -109,7 +114,7 @@ public final class ThreadPage extends WebPageImpl {
             		addThreadNotDownloadedWarning(mThread);
             	}
 
-                for(BoardReplyLink reference : mBoard.getAllThreadReplies(mThread.getThreadID(), true)) {
+                for(BoardReplyLink reference : getRepliesInDisplayOrder()) {
                 	try {
                 		addMessageBox(reference.getMessage(), reference);
                 	} catch(MessageNotFetchedException e) {
@@ -649,6 +654,79 @@ public final class ThreadPage extends WebPageImpl {
 			return new URI(Freetalk.PLUGIN_URI + "/showThread?BoardName=" + boardName + "&ThreadID=" + threadID + "#" + messageID);
 		} catch (URISyntaxException e) {
 			throw new RuntimeException(e);
+		}
+	}
+
+	/**
+	 * @return The replies of {@link #mThread} sorted by date, except that a reply is never shown before its parent: a
+	 *     reply which is dated before its parent, e.g. because the clock of its author was wrong, is moved after it.
+	 */
+	private List<BoardReplyLink> getRepliesInDisplayOrder() {
+		final List<BoardReplyLink> replies = new ArrayList<BoardReplyLink>();
+		final List<String> ids = new ArrayList<String>();
+		final List<String> parentIDs = new ArrayList<String>();
+		
+		for(BoardReplyLink reply : mBoard.getAllThreadReplies(mThread.getThreadID(), true)) {
+			replies.add(reply);
+			ids.add(reply.getMessageID());
+			String parentID = null;
+			try {
+				parentID = reply.getMessage().getParentIDSafe();
+			} catch(MessageNotFetchedException e) {
+				// Not downloaded yet: we do not know its parent, keep its place.
+			}
+			parentIDs.add(parentID);
+		}
+		
+		final List<BoardReplyLink> result = new ArrayList<BoardReplyLink>(replies.size());
+		for(int index : getDisplayOrder(ids, parentIDs))
+			result.add(replies.get(index));
+		return result;
+	}
+	
+	/**
+	 * @param ids The IDs of the replies, sorted by date.
+	 * @param parentIDs For each reply the ID of its parent, or null if it is unknown.
+	 * @return The indexes of the replies in the order in which they shall be shown: the given order, except that a reply
+	 *     whose parent is in the list comes after its parent.
+	 */
+	static List<Integer> getDisplayOrder(List<String> ids, List<String> parentIDs) {
+		final Set<String> idsInList = new HashSet<String>(ids);
+		final Set<String> shown = new HashSet<String>();
+		final Map<String, List<Integer>> waitingForParent = new HashMap<String, List<Integer>>();
+		final List<Integer> order = new ArrayList<Integer>(ids.size());
+		
+		for(int i = 0; i < ids.size(); ++i) {
+			final String parentID = parentIDs.get(i);
+			if(parentID != null && idsInList.contains(parentID) && !shown.contains(parentID)
+					&& !parentID.equals(ids.get(i))) {
+				List<Integer> waiting = waitingForParent.get(parentID);
+				if(waiting == null) {
+					waiting = new ArrayList<Integer>();
+					waitingForParent.put(parentID, waiting);
+				}
+				waiting.add(i);
+				continue;
+			}
+			addToDisplayOrder(i, ids, order, shown, waitingForParent);
+		}
+		
+		// Replies whose parent was never shown, which can only happen with a cycle of parents: keep them anyway.
+		for(int i = 0; i < ids.size(); ++i) {
+			if(!order.contains(i))
+				order.add(i);
+		}
+		return order;
+	}
+	
+	private static void addToDisplayOrder(int index, List<String> ids, List<Integer> order, Set<String> shown,
+			Map<String, List<Integer>> waitingForParent) {
+		order.add(index);
+		shown.add(ids.get(index));
+		final List<Integer> waiting = waitingForParent.remove(ids.get(index));
+		if(waiting != null) {
+			for(int child : waiting)
+				addToDisplayOrder(child, ids, order, shown, waitingForParent);
 		}
 	}
 

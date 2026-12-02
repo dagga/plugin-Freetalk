@@ -808,7 +808,9 @@ public final class FCPInterface implements FredPluginFCP {
      * Sends a message.
      * Format of request:
      *   Message=PutMessage
-     *   ParentID=ID             (optional, when set the msg is a reply)
+     *   ParentThreadID=ID       (optional, when set the msg is a reply in this thread)
+     *   ParentID=ID             (optional, the message which is replied to. Requires ParentThreadID.
+     *                            Default: the thread. Without both, a new thread is created.)
      *   TargetBoards=abc,def    (comma separated list of target boards. one is required.)
      *   ReplyToBoard=abc        (optional, must be in TargetBoards)
      *   AuthorIdentityID=ID   (ID of an own identity)
@@ -835,7 +837,7 @@ public final class FCPInterface implements FredPluginFCP {
             	// Thread URI specified, parent URI specified: We are replying to the given message in the given thread.
             	// Thread URI specified, parent URI not specified: We are replying to the given thread directly, parent URI will be set to thread URI.
             	// Thread URI not specified, parent URI not specified: We are creating a new thread.
-            	// Thread URI not specified, parent URI specified: Invalid, the message constructor will throw an exception.
+            	// Thread URI not specified, parent URI specified: Invalid, refused below.
             	// 
         		// The last case is invalid because the thread URI of a message is the primary information which decides in which thread it is displayed
             	// and you can link replies into multiple threads by replying to them with different thread URIs... so if there is only a parent URI and
@@ -843,6 +845,11 @@ public final class FCPInterface implements FredPluginFCP {
             	
                 // evaluate parentThread
                 final String parentThreadID = params.get("ParentThreadID"); // may be null
+                if(parentThreadID == null && params.get("ParentID") != null) {
+                    // The message constructor only logs an error in this case, the message would become a
+                    // new thread.
+                    throw new InvalidParameterException("ParentID requires ParentThreadID");
+                }
                 final Message parentThread;
                 if(parentThreadID != null) {
                     try {

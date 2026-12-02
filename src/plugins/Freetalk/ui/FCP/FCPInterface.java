@@ -385,6 +385,18 @@ public final class FCPInterface implements FredPluginFCP {
 
         synchronized(board) {
 
+            if(threadID == null) {
+                // ThreadID is optional: send all messages of the board
+                for(final BoardMessageLink reference
+                        : board.getMessagesByMinimumIndex(0, false, sortByMessageDateAscending)) {
+                    try {
+                        sendSingleMessage(replysender, reference.getMessage(), reference.getIndex(), includeMessageText);
+                    }
+                    catch(MessageNotFetchedException e) {
+                        // Ignore
+                    }
+                }
+            } else {
         	final BoardThreadLink threadLink = board.getThreadLink(threadID);
             final Iterable<BoardReplyLink> messageRefList;
             final Message thread = mFreetalk.getMessageManager().get(threadID); // throws exception when not found
@@ -404,6 +416,7 @@ public final class FCPInterface implements FredPluginFCP {
             	catch(MessageNotFetchedException e) {
             		// Ignore
             	}
+            }
             }
         }
 

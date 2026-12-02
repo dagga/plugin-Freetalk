@@ -44,10 +44,20 @@ public class SettingsPage extends WebPageImpl {
 			if ("127.0.0.1".equals(nntpServerAllowedHosts)) {
 				nntpServerAllowedHosts = null;
 			}
+			int nntpServerPort = mFreetalk.getConfig().getInt(Configuration.NNTP_SERVER_PORT);
+			try {
+				final int port = Integer.parseInt(mRequest.getPartAsStringFailsafe("nntpServerPort", 5).trim());
+				if (port >= 1 && port <= 65535) {
+					nntpServerPort = port;
+				}
+			} catch (NumberFormatException e) {
+				// Keep the current port.
+			}
             synchronized (mFreetalk.getConfig()) {
                 mFreetalk.getConfig().set(Configuration.NNTP_SERVER_ENABLED, enableNntpServer);
                 mFreetalk.getConfig().set(Configuration.NNTP_SERVER_BINDTO, nntpServerBindTo);
                 mFreetalk.getConfig().set(Configuration.NNTP_SERVER_ALLOWED_HOSTS, nntpServerAllowedHosts);
+                mFreetalk.getConfig().set(Configuration.NNTP_SERVER_PORT, nntpServerPort);
                 mFreetalk.getConfig().storeAndCommit();
             }
             
@@ -169,6 +179,11 @@ public class SettingsPage extends WebPageImpl {
 		}
 		item.addChild("input", new String[] { "type", "name", "value" }, new String[] { "text", "nntpServerAllowedHosts", allowedHosts });
 		item.addChild("span", "class", "configlongdesc", l10n().getString("SettingsPage.GlobalSettings.NNTPAllowedHosts.Long"));
+
+		item = list.addChild("li");
+		item.addChild("span", new String[] { "class", "title", "style" }, new String[] { "configshortdesc", defaultString("1199"), "cursor: help;" }, l10n().getString("SettingsPage.GlobalSettings.NNTPPort.Short"));
+		item.addChild("input", new String[] { "type", "name", "value" }, new String[] { "text", "nntpServerPort", Integer.toString(mFreetalk.getConfig().getInt(Configuration.NNTP_SERVER_PORT)) });
+		item.addChild("span", "class", "configlongdesc", l10n().getString("SettingsPage.GlobalSettings.NNTPPort.Long"));
     }
 
 	private String booleanDefaultString(boolean value) {

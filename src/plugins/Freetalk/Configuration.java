@@ -53,6 +53,9 @@ public final class Configuration extends Persistent {
 	/** Parameter name for the {@code allowedHosts} parameter. */
 	public static transient final String NNTP_SERVER_ALLOWED_HOSTS = "NNTP.AllowedHosts";
 
+	/** Parameter name for the TCP port of the NNTP server. */
+	public static transient final String NNTP_SERVER_PORT = "NNTP.Port";
+
 
 	/**
 	 * The database format version of this Freetalk-database.
@@ -342,6 +345,10 @@ public final class Configuration extends Persistent {
 		
 		if (!containsBoolean(NNTP_SERVER_ENABLED)) {
 			set(NNTP_SERVER_ENABLED, false);
+		}
+		
+		if (!containsInt(NNTP_SERVER_PORT)) {
+			set(NNTP_SERVER_PORT, 1199);
 		}
 	}
 

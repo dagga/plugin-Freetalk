@@ -279,7 +279,7 @@ public final class Freetalk implements FredPlugin, FredPluginFCP, FredPluginL10n
 			if (allowedHosts == null) {
 				allowedHosts = "127.0.0.1";
 			}
-			mNNTPServer = new FreetalkNNTPServer(this, 1199, bindTo, allowedHosts);
+			mNNTPServer = new FreetalkNNTPServer(this, mConfig.getInt(Configuration.NNTP_SERVER_PORT), bindTo, allowedHosts);
 			mNNTPServer.start();
 		} else {
             if(logDEBUG) Logger.debug(this, "NNTP server disabled by user...");

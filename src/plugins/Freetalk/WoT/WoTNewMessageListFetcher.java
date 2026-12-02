@@ -22,6 +22,7 @@ import com.db4o.ext.ExtObjectContainer;
 import com.db4o.query.Query;
 
 import freenet.client.FetchContext;
+import freenet.client.FetchException;
 import freenet.client.FetchResult;
 import freenet.client.HighLevelSimpleClient;
 import freenet.client.async.ClientContext;
@@ -289,6 +290,23 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		}
 	}
 	
+	/**
+	 * Called by the {@link WoTMessageManager} when an own message list of the given identity was inserted.
+	 * Queues an edition hint for the subscription of the identity so it does not depend on fred noticing the insert by itself.
+	 * The hint is the index of the latest inserted list, see {@link WoTMessageManager#getNewMessageListIndexEditionHint(Identity)}.
+	 */
+	public void onOwnMessageListInserted(String authorID) {
+		synchronized(Persistent.transactionLock(mDB)) {
+			try {
+				storeUpdateEditionHintCommandWithoutCommit(authorID);
+				Persistent.checkedCommit(mDB, this);
+			}
+			catch(RuntimeException e) {
+				Persistent.checkedRollback(mDB, this, e);
+			}
+		}
+	}
+
 	private void scheduleCommandProcessing() {
 		mTicker.queueTimedJob(this, "FT NewMessageListFetcher", PROCESS_COMMANDS_DELAY, false, true);
 	}
@@ -453,8 +471,39 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		mUSKManager.unsubscribeContent(retriever.getOriginalUSK(), retriever, true);
 	}
 	
-	private void updateEditionHint(USKRetriever retriever, long newHint) {
-		mUSKManager.hintUpdate(retriever.getOriginalUSK(), newHint, mClientContext);
+	/**
+	 * Checks whether the given edition exists and if it does, tells the given subscription about it.
+	 * 
+	 * {@link USKManager#hintUpdate(USK, long, ClientContext)} is not enough: Its fetch only updates the USKManager, and a subscription
+	 * which polls in the background is notified through a USKSparseProxyCallback. Until the first polling round of its USKFetcher has
+	 * finished, that proxy only passes on editions when the USKFetcher starts sending requests to the network, so an edition which
+	 * arrives after that is withheld until the round has finished: On a busy node that takes hours, without peers it never happens.
+	 */
+	private void updateEditionHint(final USKRetriever retriever, final long newHint) {
+		final USK usk = retriever.getOriginalUSK();
+		if(newHint < mUSKManager.lookupLatestSlot(usk))
+			return;
+		
+		try {
+			mUSKManager.hintCheck(usk.copy(newHint).getURI(), null, mClientContext, RequestStarter.UPDATE_PRIORITY_CLASS,
+				new USKManager.HintCallback() {
+					@Override public void success(FreenetURI origURI, Object token) {
+						synchronized(WoTNewMessageListFetcher.this) {
+							if(!mRequests.containsValue(retriever)) // The fetch was aborted meanwhile
+								return;
+						}
+						if(logDEBUG) Logger.debug(WoTNewMessageListFetcher.this, "Edition hint exists, fetching it: " + origURI);
+						// Fetches the edition and calls onFound(), as if the subscription had found it
+						retriever.onFoundEdition(newHint, usk, mClientContext, false, (short)-1, null, true, true);
+					}
+					
+					@Override public void dnf(FreenetURI origURI, Object token, FetchException e) { }
+					
+					@Override public void failed(FreenetURI origURI, Object token, FetchException e) { }
+				});
+		} catch(MalformedURLException e) {
+			Logger.error(this, "Invalid edition hint for " + usk, e);
+		}
 	}
 
 	/**

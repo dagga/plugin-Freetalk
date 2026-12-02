@@ -75,6 +75,7 @@ public final class FCPInterface implements FredPluginFCP {
         try {
             if (isTerminated) {
                 replysender.send(errorMessageFCP(params.get("Message"), new Exception("Plugin is terminated")));
+                return;
             }
 
             if (params == null) {

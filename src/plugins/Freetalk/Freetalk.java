@@ -55,6 +55,8 @@ import freenet.pluginmanager.FredPluginRealVersioned;
 import freenet.pluginmanager.FredPluginThemed;
 import freenet.pluginmanager.FredPluginThreadless;
 import freenet.pluginmanager.FredPluginVersioned;
+import freenet.pluginmanager.PluginManager;
+import freenet.pluginmanager.PluginManager.PluginProgress;
 import freenet.pluginmanager.PluginReplySender;
 import freenet.pluginmanager.PluginRespirator;
 import freenet.support.Logger;
@@ -83,6 +85,18 @@ public final class Freetalk implements FredPlugin, FredPluginFCP, FredPluginL10n
 	public static final String PLUGIN_TITLE = "Freetalk";
 	public static final String WEB_OF_TRUST_NAME = "WebOfTrust";
 	public static final String WOT_PLUGIN_NAME = "plugins.WebOfTrust.WebOfTrust";
+	
+	/**
+	 * Part of the name by which the node loads WoT: The name of the official plugin, or the file
+	 * name of WoT's JAR, or its URL. Used by {@link #waitForWoTStartup()}. */
+	private static final String WOT_PLUGIN_FILENAME = "WebOfTrust";
+	
+	/**
+	 * Maximal time for which {@link #waitForWoTStartup()} waits. Opening the database of WoT can
+	 * include its defragmentation, which may take a while on large databases. */
+	private static final long WOT_STARTUP_MAX_WAIT = 10 * 60 * 1000;
+	
+	private static final long WOT_STARTUP_POLL_DELAY = 500;
 	public static final String WOT_PLUGIN_URI = "/WebOfTrust";
 	public static final String WOT_CONTEXT = PLUGIN_TITLE;
 	public static final String DATABASE_FILENAME = PLUGIN_TITLE + ".db4o";
@@ -175,6 +189,8 @@ public final class Freetalk implements FredPlugin, FredPluginFCP, FredPluginL10n
 		Logger.normal(this, "Plugin starting up...");
 
 		mPluginRespirator = myPR;
+
+		waitForWoTStartup();
 
 		if(logDEBUG) Logger.debug(this, "Opening database...");
 		db = openDatabase(new File(getUserDataDirectory(), DATABASE_FILENAME));
@@ -279,6 +295,66 @@ public final class Freetalk implements FredPlugin, FredPluginFCP, FredPluginL10n
 		}
 	}
 	
+	/**
+	 * Waits until the WoT plugin has finished starting up, so that Freetalk does not open its
+	 * database while WoT opens its own.
+	 * 
+	 * Why: The class loader of plugins asks its parent first, so Freetalk and WoT do not use the
+	 * db4o which they bundle in their JAR but share the one of freenet-ext.jar.
+	 * {@link Db4o#newConfiguration()} modifies static state of db4o without locking, and the node
+	 * starts the plugins in parallel. If Freetalk and WoT call it at the same time one of them can
+	 * fail to load with a NullPointerException in Hashtable4.replace(). A lock in Freetalk alone
+	 * cannot prevent this since WoT would not take it.
+	 * 
+	 * WoT is a {@link FredPluginThreadless}, and it opens its database in its runPlugin(). The node
+	 * only considers a threadless plugin as loaded after its runPlugin() has returned. So once WoT is
+	 * loaded it does not call {@link Db4o#newConfiguration()} anymore, unless it is reloaded.
+	 * 
+	 * Only waits while the node is starting a plugin whose name contains "WebOfTrust": If WoT is
+	 * not installed or failed to load, Freetalk starts as before without waiting.
+	 * Waits for at most {@link #WOT_STARTUP_MAX_WAIT}. */
+	private void waitForWoTStartup() {
+		final PluginManager pluginManager = mPluginRespirator.getNode().getPluginManager();
+		final long start = System.currentTimeMillis();
+		boolean waited = false;
+		
+		while(!pluginManager.isPluginLoaded(WOT_PLUGIN_NAME) && isWoTStarting(pluginManager)) {
+			if(mPluginRespirator.getNode().isStopping())
+				return;
+			
+			if(System.currentTimeMillis() - start >= WOT_STARTUP_MAX_WAIT) {
+				Logger.warning(this, "WoT is still starting after "
+					+ (WOT_STARTUP_MAX_WAIT / 1000) + "s, not waiting for it anymore.");
+				return;
+			}
+			
+			if(!waited) {
+				Logger.normal(this, "Waiting for WoT to finish starting before opening the database...");
+				waited = true;
+			}
+			
+			try {
+				Thread.sleep(WOT_STARTUP_POLL_DELAY);
+			} catch(InterruptedException e) {
+				Thread.currentThread().interrupt();
+				return;
+			}
+		}
+		
+		if(waited) {
+			Logger.normal(this, "Waited " + (System.currentTimeMillis() - start)
+				+ "ms for WoT to finish starting.");
+		}
+	}
+	
+	private static boolean isWoTStarting(PluginManager pluginManager) {
+		for(PluginProgress plugin : pluginManager.getStartingPlugins()) {
+			if(plugin.getName().contains(WOT_PLUGIN_FILENAME))
+				return true;
+		}
+		return false;
+	}
+
 	File getUserDataDirectory() {
         final File freetalkDirectory = new File(mPluginRespirator.getNode().getUserDir(), PLUGIN_TITLE);
         

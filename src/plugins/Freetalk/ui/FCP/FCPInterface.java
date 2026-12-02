@@ -421,10 +421,10 @@ public final class FCPInterface implements FredPluginFCP {
      *   MessageIndex=123                (message index in board)
      *   IncludeMessageText=true|false   (optional, default is false)
      * Format of reply: see sendSingleMessage()
-     * Reply when messageID or boardName is not found:
+     * Reply when MessageIndex or boardName is not found:
      *   Message=Error
      *   OriginalMessage=GetMessage
-     *   Description=Unknown message ID abc
+     *   Description=Unknown MessageIndex 123
      *   OR
      *   Description=Unknown board: abc
      *   OR
@@ -458,7 +458,13 @@ public final class FCPInterface implements FredPluginFCP {
         //throws exception when not found
         final SubscribedBoard board = mFreetalk.getMessageManager().getSubscription(mFreetalk.getIdentityManager().getOwnIdentity(ownIdentityID), boardName);
         
-        final BoardMessageLink reference = board.getMessageByIndex(messageIndex); // throws exception when not found
+        final BoardMessageLink reference;
+        try {
+            reference = board.getMessageByIndex(messageIndex);
+        } catch(final NoSuchMessageException e) {
+            // Its own message is empty, the client would get "Description=null".
+            throw new InvalidParameterException("Unknown MessageIndex " + messageIndex);
+        }
         
         final Message message = reference.getMessage();  // throws MessageNotFetchedException
 

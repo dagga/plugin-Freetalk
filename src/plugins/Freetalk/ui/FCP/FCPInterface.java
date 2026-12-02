@@ -598,15 +598,27 @@ public final class FCPInterface implements FredPluginFCP {
     * Format of request:
     *   BoardName=abc
     *   ID=id
+    * Format of reply:
+    *   Message=SubscribeToBoardReply
+    *   BoardName=abc
+    *   Subscribed=true
+    * On failure, the reply is an Error message, see errorMessageFCP().
      * @throws InvalidParameterException 
     */
     
     private void handleSubscribeToBoard(final PluginReplySender replysender, final SimpleFieldSet params) 
-    throws InvalidParameterException, NoSuchIdentityException, NoSuchBoardException
+    throws InvalidParameterException, NoSuchIdentityException, NoSuchBoardException, PluginNotFoundException
     {
         final String boardName = getMandatoryParameter(params, "BoardName");
         final String ownIdentityID = getMandatoryParameter(params, "ID");
-    	mFreetalk.getMessageManager().subscribeToBoard(mFreetalk.getIdentityManager().getOwnIdentity(ownIdentityID), boardName);
+    	final SubscribedBoard board = mFreetalk.getMessageManager().subscribeToBoard(
+    		mFreetalk.getIdentityManager().getOwnIdentity(ownIdentityID), boardName);
+
+        final SimpleFieldSet sfs = new SimpleFieldSet(true);
+        sfs.putOverwrite("Message", "SubscribeToBoardReply");
+        sfs.putOverwrite("BoardName", board.getName());
+        sfs.putOverwrite("Subscribed", "true");
+        replysender.send(sfs);
     }
 
 
@@ -615,15 +627,26 @@ public final class FCPInterface implements FredPluginFCP {
      * Format of request:
      *   BoardName=abc
      *   ID=id
+     * Format of reply:
+     *   Message=UnsubscribeFromBoardReply
+     *   BoardName=abc
+     *   Unsubscribed=true
+     * On failure, the reply is an Error message, see errorMessageFCP().
      * @throws InvalidParameterException 
      */
      
      private void handleUnsubscribeFromBoard(final PluginReplySender replysender, final SimpleFieldSet params) 
-     throws InvalidParameterException, NoSuchIdentityException, NoSuchBoardException
+     throws InvalidParameterException, NoSuchIdentityException, NoSuchBoardException, PluginNotFoundException
      {
          final String boardName = getMandatoryParameter(params, "BoardName");
          final String ownIdentityID = getMandatoryParameter(params, "ID");
      	 mFreetalk.getMessageManager().unsubscribeFromBoard(mFreetalk.getIdentityManager().getOwnIdentity(ownIdentityID), boardName);
+
+         final SimpleFieldSet sfs = new SimpleFieldSet(true);
+         sfs.putOverwrite("Message", "UnsubscribeFromBoardReply");
+         sfs.putOverwrite("BoardName", boardName);
+         sfs.putOverwrite("Unsubscribed", "true");
+         replysender.send(sfs);
      }
 
     

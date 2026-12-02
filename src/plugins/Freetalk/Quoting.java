@@ -97,8 +97,8 @@ public class Quoting {
 				"((/?)" + TextElementType.regexpForAllTypes + ")" +	// tag name, eventually prefixed with / if it is a closing tag
 				"(" +				// group which contains all "key=value" attribute pairs... capturing groups only capture the last occurrence so we need this
 					"(" +			// in addition to this
-						"( (\\w+)=(\\S+))" +	// non-quoted attributes
-						"|( (\\w+)=\"([^\"]*)\")" +	// quoted attributes 
+						"( (\\w+)=\"([^\"]*)\")" +	// quoted attributes, tried first so a value may contain ']'
+						"|( (\\w+)=([^\\s\\]]+))" +	// non-quoted attributes, which end before ']'
 					")*" +
 				")" +
 			"\\]",

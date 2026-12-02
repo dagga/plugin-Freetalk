@@ -17,6 +17,7 @@ import plugins.Freetalk.Identity;
 import plugins.Freetalk.IdentityManager;
 import plugins.Freetalk.Message;
 import plugins.Freetalk.Message.Attachment;
+import plugins.Freetalk.MessageURI;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.SubscribedBoard;
 import plugins.Freetalk.SubscribedBoard.BoardMessageLink;
@@ -802,11 +803,13 @@ public final class FCPInterface implements FredPluginFCP {
                 final String parentThreadID = params.get("ParentThreadID"); // may be null
                 final Message parentThread;
                 if(parentThreadID != null) {
+                    Message thread;
                     try {
-                        parentThread = mFreetalk.getMessageManager().get(parentThreadID);
+                        thread = mFreetalk.getMessageManager().get(parentThreadID);
                     } catch(final NoSuchMessageException e) {
-                        throw new InvalidParameterException("Message specified by ParentThreadID was not found.");
+                        thread = null; // Not downloaded (yet), see "evaluate parentThreadURI" below
                     }
+                    parentThread = thread;
                 } else {
                 	parentThread = null;
                 }
@@ -822,6 +825,29 @@ public final class FCPInterface implements FredPluginFCP {
                     }
                 } else {
                 	parentMessage = null;
+                }
+
+                // evaluate parentThreadURI
+                final MessageURI parentThreadURI;
+                if(parentThread != null) {
+                    parentThreadURI = parentThread.getURI();
+                } else if(parentThreadID != null) {
+                    // The first message of the thread was not downloaded. Like the web interface (NewReplyPage), take
+                    // the thread URI from the parent message, which must belong to that thread.
+                    if(parentMessage == null) {
+                        throw new InvalidParameterException("Message specified by ParentThreadID was not found.");
+                    }
+                    try {
+                        if(!parentMessage.getThreadID().equals(parentThreadID)) {
+                            throw new NoSuchMessageException();
+                        }
+                        parentThreadURI = parentMessage.getThreadURI();
+                    } catch(final NoSuchMessageException e) { // Also thrown if parentMessage is a thread
+                        throw new InvalidParameterException(
+                            "Message specified by ParentID is not in the thread specified by ParentThreadID");
+                    }
+                } else {
+                    parentThreadURI = null;
                 }
 
                 // evaluate targetBoards
@@ -921,7 +947,7 @@ public final class FCPInterface implements FredPluginFCP {
                 final String messageText = new String(utf8Bytes, "UTF-8");
 
                 // post new message
-                mFreetalk.getMessageManager().postMessage(parentThread != null ? parentThread.getURI() : null,
+                mFreetalk.getMessageManager().postMessage(parentThreadURI,
                         parentMessage,
                         targetBoards,
                         replyToBoard,

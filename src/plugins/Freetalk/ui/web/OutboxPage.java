@@ -79,7 +79,7 @@ public final class OutboxPage extends WebPageImpl {
 		boolean tableEmpty = true;
 		
 		synchronized(messageManager) {
-			for(final WoTOwnMessage message : messageManager.getNotInsertedOwnMessages()) {
+			for(final WoTOwnMessage message : messageManager.getNotInsertedOwnMessages(mOwnIdentity)) {
 				tableEmpty = false;
 				
 				row = table.addChild("tr", "class", "message-row");

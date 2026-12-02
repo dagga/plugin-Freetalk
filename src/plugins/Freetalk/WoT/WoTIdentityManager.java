@@ -264,7 +264,7 @@ public final class WoTIdentityManager extends IdentityManager implements PrioRun
 				Logger.normal(this, "Stored new WoTOwnIdentity " + identity);
 			}
 			catch(RuntimeException e) {
-				Persistent.checkedRollback(db, this, e);
+				Persistent.checkedRollbackAndThrow(db, this, e);
 			}
 		}
 		}

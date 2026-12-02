@@ -137,7 +137,7 @@ jobs:
         unzip -p '../fred/build/output/freenet.jar' 'META-INF/MANIFEST.MF' \
           | grep 'Implementation-Version'
         echo 'gradle version:'
-        gradle --version
+        ./gradlew --version
         
         if [ "${{runner.os}}" != 'Linux' ] ; then
             # We can't obtain the dependencies from /usr/share so download them instead.
@@ -150,7 +150,7 @@ jobs:
         ## tools/compare-gradle-tests-with-ant-tests
         # Show stdout/stderr so random seeds of failed tests can be obtained by developers to
         # reproduce failed test runs. Also prevents the 10 minute build timeout.
-        FREETALK__SHOW_GRADLE_TEST_OUTPUT=1 gradle clean test jar
+        FREETALK__SHOW_GRADLE_TEST_OUTPUT=1 ./gradlew clean test jar
 
 # FIXME: Adapt to Freetalk and GitHub Actions (is Travis CI code currently) and enable.
 # Will require adding "python3-pip" to the list of apt packages to install, see above at

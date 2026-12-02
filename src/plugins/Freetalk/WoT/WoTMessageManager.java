@@ -132,6 +132,19 @@ public final class WoTMessageManager extends MessageManager {
 		return m;
 	}
 	
+	/**
+	 * Also tells the {@link WoTNewMessageListFetcher} about the inserted list: Own messages are only shown once their message list has
+	 * been fetched back by the subscription to the author's message lists, so it must not miss the new edition.
+	 */
+	@Override
+	public synchronized void onMessageListInsertSucceeded(FreenetURI uri) throws NoSuchMessageListException {
+		super.onMessageListInsertSucceeded(uri);
+		
+		final WoTNewMessageListFetcher fetcher = mFreetalk != null ? mFreetalk.getNewMessageListFetcher() : null;
+		if(fetcher != null)
+			fetcher.onOwnMessageListInserted(getOwnMessageList(MessageListID.construct(uri).toString()).getAuthor().getID());
+	}
+	
 	@Override
 	public synchronized void onMessageListInsertFailed(FreenetURI uri,boolean collision) throws NoSuchMessageListException {
 		synchronized(Persistent.transactionLock(db)) {
@@ -331,15 +344,37 @@ public final class WoTMessageManager extends MessageManager {
 	
 	/**
 	 * Get a hint for the highest index of a not fetched message list of the given identity.
-	 * In the current implementation, this just calls {@link getUnavailableNewMessageListIndex}
+	 * In the current implementation, this calls {@link getUnavailableNewMessageListIndex}, and for an own identity returns at least the
+	 * index of its latest inserted message list.
 	 * 
 	 * Notice that this uses a cached number from the IdentityStatistics object and it is possible that there are message lists with
 	 * higher index numbers which HAVE been fetched already. This function is for being used in scheduling message list fetches so this is
 	 * not a problem.
 	 */
-	public long getNewMessageListIndexEditionHint(Identity identity) {
+	public synchronized long getNewMessageListIndexEditionHint(Identity identity) {
 		// TODO: Implement storage of edition hints in message lists.
-		return getUnavailableNewMessageListIndex(identity);
+		final long unavailableIndex = getUnavailableNewMessageListIndex(identity);
+		
+		// The latest inserted own message list exists, so it is a better hint for an own identity than the index after the latest
+		// fetched one: It might not have been fetched back yet.
+		if(identity instanceof WoTOwnIdentity)
+			return Math.max(unavailableIndex, getLatestInsertedOwnMessageListIndex((WoTOwnIdentity)identity));
+		
+		return unavailableIndex;
+	}
+	
+	/**
+	 * Returns the index of the latest {@link WoTOwnMessageList} of the given identity which was inserted successfully, or -1.
+	 */
+	private synchronized long getLatestInsertedOwnMessageListIndex(WoTOwnIdentity identity) {
+		final Query q = db.query();
+		q.constrain(WoTOwnMessageList.class);
+		q.descend("mAuthor").constrain(identity).identity();
+		q.descend("mWasInserted").constrain(true);
+		q.descend("mIndex").orderDescending();
+		final ObjectSet<WoTOwnMessageList> result = new Persistent.InitializingObjectSet<WoTOwnMessageList>(mFreetalk, q);
+		
+		return result.hasNext() ? result.next().getIndex() : -1;
 	}
 
 

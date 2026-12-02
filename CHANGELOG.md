@@ -33,8 +33,10 @@ Goal (issue #3): run Freetalk on a node built from the official `next` branch of
 - Two isolated nodes on fred `next` with the JVM options of the official `wrapper.conf`, Java 21:
   start, identities and trust, threads and replies by the web interface, FCP and NNTP, unloading
   and reloading Freetalk, reloading WoT, node shutdown. Most of it also on Java 11, 24 and 27.
-- Real network: a message posted on a node is shown in its board about 5 minutes after its
-  insertion.
+- Real network, two nodes: a message posted on one node is shown in its board about 5 minutes after
+  its insertion. A message from the other node had not arrived yet when this version was tagged:
+  before it can be fetched, Web of Trust must publish the author's identity with the Freetalk
+  context, which it does 1 to 3 hours after the change.
 
 ### Known limitations
 

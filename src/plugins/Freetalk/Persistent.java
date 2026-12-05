@@ -13,11 +13,11 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.ListIterator;
 
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.ext.ExtObjectSet;
-import com.db4o.ext.ObjectInfo;
-import com.db4o.query.Query;
+import plugins.Freetalk.db4o.ObjectSet;
+import plugins.Freetalk.db4o.ext.ExtObjectContainer;
+import plugins.Freetalk.db4o.ext.ExtObjectSet;
+import plugins.Freetalk.db4o.ext.ObjectInfo;
+import plugins.Freetalk.db4o.query.Query;
 
 import plugins.Freetalk.util.CurrentTimeUTC;
 import freenet.support.Logger;

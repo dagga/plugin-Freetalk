@@ -7,7 +7,7 @@ import plugins.Freetalk.Identity;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
 
-import com.db4o.ObjectSet;
+import plugins.Freetalk.db4o.ObjectSet;
 
 import freenet.clients.http.RedirectException;
 import freenet.l10n.BaseL10n;

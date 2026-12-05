@@ -32,8 +32,8 @@ import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
 import plugins.Freetalk.exceptions.NoSuchMessageListException;
 
-import com.db4o.ObjectSet;
-import com.db4o.query.Query;
+import plugins.Freetalk.db4o.ObjectSet;
+import plugins.Freetalk.db4o.query.Query;
 
 import freenet.keys.FreenetURI;
 import plugins.Freetalk.util.CurrentTimeUTC;

@@ -135,7 +135,26 @@
 
 	<target name="db4o" depends="get-submodules" description="Compiles the database submodule">
 		<echo>Compiling db4o submodule...</echo>
+		<!-- db4o is compiled with its package renamed from com.db4o to plugins.Freetalk.db4o, see
+		     build.gradle for why and for the renaming of field names. -->
+		<property name="db4o-relocated-src.location" location="${db4o-submodule.location}/build/src"/>
+		<copy todir="${db4o-relocated-src.location}">
+			<fileset dir="${db4o-submodule.location}/src" includes="*/**/*.java" excludes="*/test/**"/>
+			<regexpmapper from="^(.*)/com/db4o/(.*)$$" to="\1/plugins/Freetalk/db4o/\2"
+				handledirsep="true"/>
+			<filterchain>
+				<replacestring from="com.db4o" to="plugins.Freetalk.db4o"/>
+				<replacestring from="translator.getClass().getName()"
+					to='translator.getClass().getName().replace("plugins.Freetalk.db4o.", "com.db4o.")'/>
+				<replacestring from="_typeHandler.getClass().getName()"
+					to='_typeHandler.getClass().getName().replace("plugins.Freetalk.db4o.", "com.db4o.")'/>
+			</filterchain>
+		</copy>
 		<ant dir="${db4o-submodule.location}" inheritAll="false" useNativeBasedir="true">
+			<property name="src" location="${db4o-relocated-src.location}"/>
+			<!-- db4o's default is the parent directory of the relocated source code, and it makes a
+			     JAR of all of it. -->
+			<property name="build" location="${db4o-submodule.location}/build/classes"/>
 			<property name="javac.source.version" value="${source-version}"/>
 			<property name="javac.target.version" value="${target-version}"/>
 		</ant>
@@ -295,7 +314,7 @@
 			<batchtest unless="test.class" skipNonTests="yes">
 				<zipfileset src="${build-test-jar}">
 					<include name="**/*Test.class"/>
-					<exclude name="com/db4o/**"/>
+					<exclude name="plugins/Freetalk/db4o/**"/>
 				</zipfileset>
 			</batchtest>
 			

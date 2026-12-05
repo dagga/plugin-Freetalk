@@ -32,10 +32,10 @@ import plugins.Freetalk.exceptions.NoSuchMessageRatingException;
 import plugins.Freetalk.exceptions.NoSuchObjectException;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 
-import com.db4o.ObjectContainer;
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
+import plugins.Freetalk.db4o.ObjectContainer;
+import plugins.Freetalk.db4o.ObjectSet;
+import plugins.Freetalk.db4o.ext.ExtObjectContainer;
+import plugins.Freetalk.db4o.query.Query;
 
 import freenet.keys.FreenetURI;
 import freenet.node.RequestClient;

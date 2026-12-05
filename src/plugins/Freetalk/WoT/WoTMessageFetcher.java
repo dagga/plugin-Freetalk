@@ -17,7 +17,7 @@ import plugins.Freetalk.MessageList;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
 import plugins.Freetalk.exceptions.NoSuchMessageListException;
 
-import com.db4o.ObjectSet;
+import plugins.Freetalk.db4o.ObjectSet;
 
 import freenet.client.FetchContext;
 import freenet.client.FetchException;

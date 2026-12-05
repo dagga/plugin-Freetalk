@@ -19,7 +19,7 @@ import plugins.Freetalk.exceptions.NoSuchFetchFailedMarkerException;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
 
-import com.db4o.query.Query;
+import plugins.Freetalk.db4o.query.Query;
 
 import freenet.keys.FreenetURI;
 import freenet.support.Logger;

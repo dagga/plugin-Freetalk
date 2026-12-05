@@ -7,9 +7,9 @@ import java.util.HashMap;
 
 import plugins.Freetalk.Persistent.IndexedClass;
 
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
+import plugins.Freetalk.db4o.ObjectSet;
+import plugins.Freetalk.db4o.ext.ExtObjectContainer;
+import plugins.Freetalk.db4o.query.Query;
 
 import freenet.support.Logger;
 import freenet.support.codeshortification.IfNull;

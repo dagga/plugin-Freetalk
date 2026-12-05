@@ -15,9 +15,9 @@ import plugins.Freetalk.Persistent;
 import plugins.Freetalk.exceptions.DuplicateTaskException;
 import plugins.Freetalk.exceptions.NoSuchTaskException;
 
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
+import plugins.Freetalk.db4o.ObjectSet;
+import plugins.Freetalk.db4o.ext.ExtObjectContainer;
+import plugins.Freetalk.db4o.query.Query;
 
 import freenet.node.PrioRunnable;
 import plugins.Freetalk.util.CurrentTimeUTC;

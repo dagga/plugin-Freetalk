@@ -12,7 +12,7 @@ import java.util.Random;
 
 import org.junit.Ignore;
 
-import com.db4o.ext.ExtObjectContainer;
+import plugins.Freetalk.db4o.ext.ExtObjectContainer;
 
 import freenet.crypt.DummyRandomSource;
 

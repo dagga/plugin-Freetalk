@@ -34,15 +34,16 @@ import plugins.Freetalk.ui.FCP.FCPInterface;
 import plugins.Freetalk.ui.NNTP.FreetalkNNTPServer;
 import plugins.Freetalk.ui.web.WebInterface;
 
-import com.db4o.Db4o;
-import com.db4o.ObjectContainer;
-import com.db4o.defragment.Defragment;
-import com.db4o.defragment.DefragmentConfig;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.io.CachedIoAdapter;
-import com.db4o.io.RandomAccessFileAdapter;
-import com.db4o.query.Query;
-import com.db4o.reflect.jdk.JdkReflector;
+import plugins.Freetalk.db4o.Db4o;
+import plugins.Freetalk.db4o.ObjectContainer;
+import plugins.Freetalk.db4o.config.WildcardAlias;
+import plugins.Freetalk.db4o.defragment.Defragment;
+import plugins.Freetalk.db4o.defragment.DefragmentConfig;
+import plugins.Freetalk.db4o.ext.ExtObjectContainer;
+import plugins.Freetalk.db4o.io.CachedIoAdapter;
+import plugins.Freetalk.db4o.io.RandomAccessFileAdapter;
+import plugins.Freetalk.db4o.query.Query;
+import plugins.Freetalk.db4o.reflect.jdk.JdkReflector;
 
 import freenet.clients.http.PageMaker.THEME;
 import freenet.l10n.BaseL10n;
@@ -365,12 +366,21 @@ public final class Freetalk implements FredPlugin, FredPluginFCP, FredPluginL10n
 	}
 
 	@SuppressWarnings("unchecked")
-	private com.db4o.config.Configuration getNewDatabaseConfiguration() {
-		final com.db4o.config.Configuration cfg = Db4o.newConfiguration();
+	private plugins.Freetalk.db4o.config.Configuration getNewDatabaseConfiguration() {
+		final plugins.Freetalk.db4o.config.Configuration cfg = Db4o.newConfiguration();
 		
 		// Required config options:
 		
 		cfg.reflectWith(new JdkReflector(getPluginClassLoader())); // Needed because the node uses it's own classloader for plugins
+		// Freetalk.jar contains db4o with its package renamed from com.db4o, see build.gradle.
+		// db4o stores objects of some of its own classes in the database, e.g.
+		// com.db4o.ext.Db4oDatabase. Without this alias db4o would load them from the com.db4o of
+		// the node and fail with a ClassCastException. With it existing databases can be opened,
+		// and the database keeps using com.db4o so Freetalk builds without the renamed package can
+		// still open it.
+		final String db4oClass = Db4o.class.getName();
+		cfg.addAlias(new WildcardAlias("com.db4o.*",
+			db4oClass.substring(0, db4oClass.lastIndexOf('.')) + ".*"));
 		cfg.exceptionsOnNotStorable(true); // Notify us if we tried to store a class which db4o won't store
 		cfg.activationDepth(1); // TODO: Optimization: Check whether 0 is better. All database code was written to also work with 0.
 		cfg.updateDepth(1); // This must not be changed: We only activate(this, 1) before store(this).

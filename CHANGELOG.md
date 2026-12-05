@@ -2,6 +2,32 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## 0.1-RC4 (version 17)
+
+### Fixes
+
+- Startup: Freetalk uses its own copy of db4o, renamed to the package `plugins.Freetalk.db4o`,
+  instead of sharing the db4o of the node with the other plugins. Freetalk or another plugin which
+  uses db4o, e.g. Freereader, could fail to load with a `NullPointerException` in db4o when the node
+  started them at the same time (#5, #30). Waiting for WoT to start (#7) stays.
+- Database: the file keeps the original names of db4o, so existing databases open, and stay
+  readable by earlier versions.
+
+### Changes
+
+- Build: Gradle compiles db4o itself instead of running the Ant script of db4o. The build fails
+  if a class uses `com.db4o`. The fred JARs can be given with `-PfredOutput`.
+
+### Tested
+
+- Unit tests on Java 8, 11, 17 and 21 (CI): 41 tests.
+- Databases written, written to and defragmented by this version and by an earlier one are read
+  with the same content by both.
+
+### Known limitations
+
+- Those of 0.1-RC3, except #5.
+
 ## 0.1-RC3 (version 16)
 
 Fixes of bugs found while testing 0.1-RC1. Each one has its own unit test, unless noted.

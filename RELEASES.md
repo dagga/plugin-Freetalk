@@ -5,6 +5,18 @@ your node ("Load a plugin from Freenet") with its key. The changes are listed in
 archives are for reading and comparing. To build a release, use a git clone of its tag: the Gradle build
 needs git.
 
+## 0.1-RC5 (2026-12-06)
+
+Fifth release candidate: performance. Freetalk calls WoT much less often and not while holding its
+database lock, writes much less to its database, and subscribes only to the message lists of the
+identities whose messages are wanted (#34 to #38), see CHANGELOG.md.
+
+| File | SHA-256 | Hyphanet |
+|---|---|---|
+| Freetalk-0.1-RC5.jar (plugin) | `fb21fcca1872140afa12b770ccbd91723ff2cc19994477ebe389235a986c154e` | `CHK@aZYmWxptEkG1KPZAztuw1vK5o8mcEBQYgdhNVR3814E,1iISfsSIRwbHVhD9m~s4ooGqskPRuCsITOOvUE2CF8Q,AAMC--8/Freetalk-0.1-RC5.jar` |
+| Freetalk-0.1-RC5-src.zip (sources) | `09aa8785c847a90d20cd01b416d19ac592331edad7f1f122dfca9dffefe4cafd` | `CHK@n18qygzNboKraG0g5ozr6TBJEvcRVoq6mOkFB3~KT~o,ZhoNdF9jIGlr7ofiNAAufraCS0Ckc00IdfyqELIEDHY,AAMC--8/Freetalk-0.1-RC5-src.zip` |
+| Freetalk-0.1-RC4-to-0.1-RC5.diff.zip (diff from 0.1-RC4) | `f49de79ae9cb621ff1606ac3df8dc130ceff9a5b7764c7a840e9cb51a6220c51` | `CHK@NNmZn2OJ7xawphZ8zs71KtvaH06~EHdtdDatZ48a2Zo,eoePxqKZtHp7FUTmamCSM1GJNjyxYnazFWyEXgpmMjc,AAMC--8/Freetalk-0.1-RC4-to-0.1-RC5.diff.zip` |
+
 ## 0.1-RC4 (2026-12-06)
 
 Fourth release candidate: Freetalk uses its own copy of db4o instead of the one of the node, which fixes

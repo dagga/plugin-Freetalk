@@ -7,10 +7,13 @@ import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -47,6 +50,7 @@ import freenet.pluginmanager.PluginRespirator;
 import freenet.support.Base64;
 import plugins.Freetalk.util.CurrentTimeUTC;
 import plugins.Freetalk.util.ExpiringLRUCache;
+import plugins.Freetalk.util.LastKnownValueCache;
 import freenet.support.Executor;
 import freenet.support.IllegalBase64Exception;
 import freenet.support.Logger;
@@ -207,6 +211,39 @@ public final class WoTIdentityManager extends IdentityManager
 	 * hold locks of Freetalk. {@link #mValueFetcher} fetches them in the background.
 	 */
 	private final FetchQueue<ValueRequest> mValuesToFetch = new FetchQueue<ValueRequest>(MAX_QUEUED_VALUE_FETCHES);
+
+	/** How long the trust counts of an identity are used before they are fetched again, see {@link #getTrustCounts(Collection, long)}. */
+	private static final long TRUST_COUNTS_FRESH_TIME = 5 * 60 * 1000;
+
+	/** Enough for the authors of the threads which a user reads. An entry needs about 150 bytes. */
+	private static final int TRUST_COUNTS_CACHE_SIZE = 4096;
+
+	/** The maximal amount of identities in {@link #mTrustCountsToFetch}. Each needs four FCP calls. */
+	private static final int MAX_QUEUED_TRUST_COUNTS_FETCHES = 256;
+
+	/**
+	 * The last trust counts which WoT sent for each identity, see {@link #getTrustCounts(Collection, long)}. Also the monitor on which the
+	 * readers wait for {@link #mTrustCountsFetcher}, which notifies them.
+	 */
+	private final LastKnownValueCache<String, TrustCounts> mTrustCounts =
+		new LastKnownValueCache<String, TrustCounts>(TRUST_COUNTS_CACHE_SIZE, TRUST_COUNTS_FRESH_TIME);
+
+	/** The IDs of the identities whose trust counts {@link #mTrustCountsFetcher} must fetch. */
+	private final FetchQueue<String> mTrustCountsToFetch = new FetchQueue<String>(MAX_QUEUED_TRUST_COUNTS_FETCHES);
+
+	/** Incremented, under the lock of {@link #mTrustCounts}, when {@link #mTrustCountsFetcher} fails: The readers stop waiting then. */
+	private int mTrustCountFetchFailureCount = 0;
+
+	/** Fetches the trust counts queued in {@link #mTrustCountsToFetch}, see {@link #fetchQueuedTrustCounts()}. */
+	private final PrioRunnable mTrustCountsFetcher = new PrioRunnable() {
+		@Override public void run() {
+			fetchQueuedTrustCounts();
+		}
+
+		@Override public int getPriority() {
+			return NativeThread.LOW_PRIORITY;
+		}
+	};
 
 	/** Fetches the values queued in {@link #mValuesToFetch}, see {@link #fetchQueuedValues()}. */
 	private final PrioRunnable mValueFetcher = new PrioRunnable() {
@@ -890,9 +927,22 @@ public final class WoTIdentityManager extends IdentityManager
 	 * 		values less than zero.
 	 */
 	public int getReceivedTrustsCount(Identity trustee, int selection) throws Exception {
+		return getTrustCountFromWoT("GetTrustersCount", "TrustersCount", trustee.getID(), selection);
+	}
+
+	public int getGivenTrustsCount(Identity trustee, int selection) throws Exception {
+		return getTrustCountFromWoT("GetTrusteesCount", "TrusteesCount", trustee.getID(), selection);
+	}
+
+	/**
+	 * Sends {@code GetTrustersCount} or {@code GetTrusteesCount} to WoT and waits for the reply.
+	 *
+	 * @param selection See {@link #getReceivedTrustsCount(Identity, int)}.
+	 */
+	private int getTrustCountFromWoT(String message, String expectedReply, String identityID, int selection) throws Exception {
 		SimpleFieldSet request = new SimpleFieldSet(true);
-		request.putOverwrite("Message", "GetTrustersCount");
-		request.putOverwrite("Identity", trustee.getID());
+		request.putOverwrite("Message", message);
+		request.putOverwrite("Identity", identityID);
 		request.putOverwrite("Context", Freetalk.WOT_CONTEXT);
 		
 		if(selection > 0)
@@ -903,7 +953,7 @@ public final class WoTIdentityManager extends IdentityManager
 			request.putOverwrite("Selection", "-");
 		
 		try {
-			SimpleFieldSet answer = sendFCPMessageBlocking(request, null, "TrustersCount").params;
+			SimpleFieldSet answer = sendFCPMessageBlocking(request, null, expectedReply).params;
 			return Integer.parseInt(answer.get("Value"));
 		}
 		catch(PluginNotFoundException e) {
@@ -911,25 +961,133 @@ public final class WoTIdentityManager extends IdentityManager
 		}
 	}
 	
-	public int getGivenTrustsCount(Identity trustee, int selection) throws Exception {
-		SimpleFieldSet request = new SimpleFieldSet(true);
-		request.putOverwrite("Message", "GetTrusteesCount");
-		request.putOverwrite("Identity", trustee.getID());
-		request.putOverwrite("Context", Freetalk.WOT_CONTEXT);
+	/** The amounts of trust values which an identity received and gave, see {@link WoTIdentityManager#getTrustCounts(Collection, long)}. */
+	public static final class TrustCounts {
+		/** The amount of identities which give it a trust of 0 or more. */
+		public final int trustedBy;
+		/** The amount of identities which give it a negative trust. */
+		public final int distrustedBy;
+		/** The amount of identities to which it gives a trust of 0 or more. */
+		public final int trusts;
+		/** The amount of identities to which it gives a negative trust. */
+		public final int distrusts;
 		
-		if(selection > 0)
-			request.putOverwrite("Selection", "+");
-		else if(selection == 0)
-			request.putOverwrite("Selection", "0");
+		public TrustCounts(int trustedBy, int distrustedBy, int trusts, int distrusts) {
+			this.trustedBy = trustedBy;
+			this.distrustedBy = distrustedBy;
+			this.trusts = trusts;
+			this.distrusts = distrusts;
+		}
+	}
+
+	/**
+	 * Gets the trust counts of the given identities, for the web interface: from the cache if they were fetched less than
+	 * {@link #TRUST_COUNTS_FRESH_TIME} ago. Else queues them for {@link #mTrustCountsFetcher}, which fetches them in the background, one
+	 * identity after the other, and waits for them at most the given time in total. If WoT does not answer in time, returns the last
+	 * known counts, however old, or none.
+	 *
+	 * So each identity is fetched once at a time however many pages ask for it, at most once per {@link #TRUST_COUNTS_FRESH_TIME}
+	 * if WoT answers, and the page does not wait up to {@link #WOT_FCP_TIMEOUT} per count if WoT is busy.
+	 *
+	 * Takes no lock of Freetalk, but waits: Must be called without holding any lock.
+	 *
+	 * @param maxWaitMillis How long to wait at most for the counts which are not fresh in the cache, in milliseconds.
+	 * @return The counts by ID of the identity. The identities whose counts are not known are missing.
+	 */
+	public Map<String, TrustCounts> getTrustCounts(Collection<? extends Identity> identities, long maxWaitMillis) {
+		final HashMap<String, TrustCounts> result = new HashMap<String, TrustCounts>();
+		final HashSet<String> missing = new HashSet<String>();
+		final long start = CurrentTimeUTC.getInMillis();
+		final int failureCount;
+
+		synchronized(mTrustCounts) {
+			failureCount = mTrustCountFetchFailureCount;
+			for(Identity identity : identities) {
+				final TrustCounts counts = mTrustCounts.getFresh(identity.getID(), start);
+				if(counts != null)
+					result.put(identity.getID(), counts);
 		else
-			request.putOverwrite("Selection", "-");
+					missing.add(identity.getID());
+			}
+		}
+
+		if(!missing.isEmpty() && mTicker != null) {
+			for(String identityID : missing) {
+				if(mTrustCountsToFetch.add(identityID))
+					mTicker.queueTimedJob(mTrustCountsFetcher, "Freetalk " + getClass().getSimpleName() + " trust counts fetcher", 0, false, false);
+			}
+		}
+
+		synchronized(mTrustCounts) {
+			final long deadline = start + maxWaitMillis;
+			while(!missing.isEmpty() && mTicker != null) {
+				final long now = CurrentTimeUTC.getInMillis();
+				for(Iterator<String> i = missing.iterator(); i.hasNext(); ) {
+					final String identityID = i.next();
+					final TrustCounts counts = mTrustCounts.getFresh(identityID, now);
+					if(counts != null) {
+						result.put(identityID, counts);
+						i.remove();
+					}
+				}
+
+				// Stop waiting if the fetcher failed: it dropped the queue
+				if(missing.isEmpty() || now >= deadline || mTrustCountFetchFailureCount != failureCount)
+					break;
 		
 		try {
-			SimpleFieldSet answer = sendFCPMessageBlocking(request, null, "TrusteesCount").params;
-			return Integer.parseInt(answer.get("Value"));
+					mTrustCounts.wait(deadline - now);
+				} catch(InterruptedException e) {
+					Thread.currentThread().interrupt();
+					break;
+				}
+			}
+
+			for(String identityID : missing) {
+				final TrustCounts counts = mTrustCounts.getLastKnown(identityID);
+				if(counts != null)
+					result.put(identityID, counts);
+			}
 		}
-		catch(PluginNotFoundException e) {
-			throw new WoTDisconnectedException();
+
+		return result;
+	}
+
+	/**
+	 * Fetches the trust counts queued by {@link #getTrustCounts(Collection, long)}, one identity after the other, skipping the ones which
+	 * were fetched meanwhile, and wakes up the waiting readers. Holds no lock of Freetalk. If WoT fails, drops the queue and tells the
+	 * readers to stop waiting.
+	 */
+	private void fetchQueuedTrustCounts() {
+		for(String identityID; (identityID = mTrustCountsToFetch.take()) != null; ) {
+			synchronized(mTrustCounts) {
+				if(mTrustCounts.getFresh(identityID, CurrentTimeUTC.getInMillis()) != null)
+					continue;
+			}
+
+			try {
+				final TrustCounts counts = new TrustCounts(
+					getTrustCountFromWoT("GetTrustersCount", "TrustersCount", identityID, 1),
+					getTrustCountFromWoT("GetTrustersCount", "TrustersCount", identityID, -1),
+					getTrustCountFromWoT("GetTrusteesCount", "TrusteesCount", identityID, 1),
+					getTrustCountFromWoT("GetTrusteesCount", "TrusteesCount", identityID, -1));
+
+				synchronized(mTrustCounts) {
+					mTrustCounts.put(identityID, counts, CurrentTimeUTC.getInMillis());
+					mTrustCounts.notifyAll();
+				}
+			} catch(NoSuchIdentityException e) {
+				// Deleted in WoT, the garbage collection deletes it soon
+			} catch(Exception e) {
+				Logger.normal(this, "Fetching trust counts from WoT failed, dropping the " + mTrustCountsToFetch.size()
+					+ " queued ones, the next pages queue them again", e);
+				mTrustCountsToFetch.clear();
+				synchronized(mTrustCounts) {
+					++mTrustCountFetchFailureCount;
+					mTrustCounts.notifyAll();
+				}
+				return;
+		}
 		}
 	}
 	

@@ -31,6 +31,7 @@ import plugins.Freetalk.SubscribedBoard.BoardReplyLink;
 import plugins.Freetalk.SubscribedBoard.BoardThreadLink;
 import plugins.Freetalk.WoT.WoTIdentity;
 import plugins.Freetalk.WoT.WoTIdentityManager;
+import plugins.Freetalk.WoT.WoTIdentityManager.TrustCounts;
 import plugins.Freetalk.WoT.WoTMessageRating;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
 import plugins.Freetalk.exceptions.MessageNotFetchedException;
@@ -61,11 +62,18 @@ public final class ThreadPage extends WebPageImpl {
 	private boolean mFirstUnread = true;
 	
 	/**
-	 * The trust counts of each author shown on this page, see {@link #getTrustCounts(Identity)}. Key = ID of the author.
-	 * An author usually writes several messages of a thread, and each count is a blocking FCP call to WoT.
-	 * Filled by {@link #fetchAuthorDataFromWoT()} before {@link #make()} takes its locks.
+	 * How long a thread page waits at most for the trust counts of its authors which the identity manager has not fetched from WoT in
+	 * the last minutes, in milliseconds. WoT usually answers within it. If it does not, for example because it is busy computing scores,
+	 * the page shows the last known counts or "?", and the counts are in the cache for the next pages once WoT answers.
 	 */
-	private final HashMap<String, int[]> mTrustCounts = new HashMap<String, int[]>();
+	private static final long TRUST_COUNTS_MAX_WAIT = 3 * 1000;
+
+	/**
+	 * The trust counts of each author shown on this page, see {@link #getTrustCounts(Identity)}. Key = ID of the author.
+	 * Filled by {@link #fetchAuthorDataFromWoT()} before {@link #make()} takes its locks, from the cache of the identity manager, see
+	 * {@link WoTIdentityManager#getTrustCounts(java.util.Collection, long)}.
+	 */
+	private Map<String, TrustCounts> mTrustCounts = new HashMap<String, TrustCounts>();
 
 	private static final DateFormat mLocalDateFormat = DateFormat.getDateTimeInstance();
 
@@ -278,9 +286,6 @@ public final class ThreadPage extends WebPageImpl {
         try {
         	addTrustersInfo(authorNode, author);
         }
-        catch(NotFetchedFromWoTYetException e) {
-        	authorNode.addChild("#", l10n().getString("ThreadPage.Author.TrustersCountUnknown"));
-        }
         catch(Exception e) {
         	Logger.error(this, "addTrustersInfo() failed", e);
         	authorNode.addChild("#", l10n().getString("ThreadPage.Author.TrustersCountUnknown"));
@@ -290,9 +295,6 @@ public final class ThreadPage extends WebPageImpl {
         authorNode.addChild("#", l10n().getString("ThreadPage.Author.TrusteesCount") + ": ");
         try {
         	addTrusteesInfo(authorNode, author);
-        }
-        catch(NotFetchedFromWoTYetException e) {
-        	authorNode.addChild("#", l10n().getString("ThreadPage.Author.TrusteesCountUnknown"));
         }
         catch(Exception e) {
         	Logger.error(this, "addTrusteesInfo() failed", e);
@@ -541,23 +543,20 @@ public final class ThreadPage extends WebPageImpl {
 	}
 
 	/**
-	 * @return The amounts of identities which trust the author, which distrust him, which he trusts and which he distrusts, as
-	 *     queried from WoT by {@link #fetchAuthorDataFromWoT()}.
-	 * @throws NotFetchedFromWoTYetException If they were not queried: the author was added after, or WoT failed. Not fetched now since
-	 *     the caller holds locks.
+	 * @return The amounts of identities which trust the author, which distrust him, which he trusts and which he distrusts, as got by
+	 *     {@link #fetchAuthorDataFromWoT()}, or null if they are not known: WoT did not answer in time and never did in the last
+	 *     minutes, or the author was added after.
 	 */
-	private int[] getTrustCounts(Identity author) throws NotFetchedFromWoTYetException {
-		final int[] counts = mTrustCounts.get(author.getID());
-		if(counts == null)
-			throw new NotFetchedFromWoTYetException("trust counts of " + author);
-		return counts;
+	private TrustCounts getTrustCounts(Identity author) {
+		return mTrustCounts.get(author.getID());
 	}
 
 	/**
 	 * Gets from WoT what the author boxes need, before {@link #make()} takes its locks: the trust counts of each author of the thread,
 	 * see {@link #mTrustCounts}, and his score and trust in the view of the viewer if they are not in the last poll of WoT, see
-	 * {@link WoTIdentityManager#fetchValuesIfUnknown(WoTOwnIdentity, WoTIdentity)}. Waits for WoT, but without holding any lock: Other
-	 * pages, and the threads which add messages, would wait for this one.
+	 * {@link WoTIdentityManager#fetchValuesIfUnknown(WoTOwnIdentity, WoTIdentity)}. May wait for WoT, but without holding any lock:
+	 * Other pages, and the threads which add messages, would wait for this one. Waits at most {@link #TRUST_COUNTS_MAX_WAIT} for the
+	 * trust counts.
 	 *
 	 * Failures are ignored: The author box then shows that the value is unknown.
 	 */
@@ -578,63 +577,56 @@ public final class ThreadPage extends WebPageImpl {
 		}
 
 		final WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
+		final ArrayList<WoTIdentity> authors = new ArrayList<WoTIdentity>(authorIDs.size());
 		for(String authorID : authorIDs) {
-			final WoTIdentity author;
 			try {
-				author = identityManager.getIdentity(authorID);
+				authors.add(identityManager.getIdentity(authorID));
 			} catch(NoSuchIdentityException e) {
+				// Not downloaded, or deleted meanwhile
+			}
+		}
+
+		mTrustCounts = identityManager.getTrustCounts(authors, TRUST_COUNTS_MAX_WAIT);
+
+		for(WoTIdentity author : authors) {
+			if(author.getID().equals(mOwnIdentity.getID()))
 				continue;
-			}
-
 			try {
-				mTrustCounts.put(authorID, new int[] {
-					identityManager.getReceivedTrustsCount(author, 1),
-					identityManager.getReceivedTrustsCount(author, -1),
-					identityManager.getGivenTrustsCount(author, 1),
-					identityManager.getGivenTrustsCount(author, -1)
-				});
+				identityManager.fetchValuesIfUnknown((WoTOwnIdentity)mOwnIdentity, author);
 			} catch(Exception e) {
-				Logger.normal(this, "Getting the trust counts of " + author + " from WoT failed", e);
-			}
-
-			if(!authorID.equals(mOwnIdentity.getID())) {
-				try {
-					identityManager.fetchValuesIfUnknown((WoTOwnIdentity)mOwnIdentity, author);
-				} catch(Exception e) {
-					Logger.normal(this, "Getting the score and trust of " + author + " from WoT failed", e);
-				}
+				Logger.normal(this, "Getting the score and trust of " + author + " from WoT failed", e);
 			}
 		}
 	}
 
 	private void addTrustersInfo(HTMLNode parent, Identity author) throws Exception {
-		final int[] counts = getTrustCounts(author);
-		int trustedBy = counts[0];
-		int distrustedBy = counts[1];
+		final TrustCounts counts = getTrustCounts(author);
+		String trustedBy = counts != null ? String.valueOf(counts.trustedBy) : "?";
+		String distrustedBy = counts != null ? String.valueOf(counts.distrustedBy) : "?";
 
 		parent.addChild("abbr", new String[]{"title", "class"}, new String[]{ l10n().getString("Common.WebOfTrust.TrustedByCount.Description"), "trust-count"},
-				String.valueOf(trustedBy));
+				trustedBy);
 
 		parent.addChild("#", " / ");
 
 		parent.addChild("abbr", new String[]{"title", "class"}, new String[]{ l10n().getString("Common.WebOfTrust.DistrustedByCount.Description"), "distrust-count"},
-				String.valueOf(distrustedBy));
+				distrustedBy);
 	}
 
 	private void addTrusteesInfo(HTMLNode parent, Identity author) throws Exception {
-		final int[] counts = getTrustCounts(author);
-		int trustsCount = counts[2];
-		int distrustsCount = counts[3];
+		final TrustCounts counts = getTrustCounts(author);
+		String trustsCount = counts != null ? String.valueOf(counts.trusts) : "?";
+		String distrustsCount = counts != null ? String.valueOf(counts.distrusts) : "?";
 
 		parent.addChild("abbr", new String[]{"title", "class"},
 				new String[]{ l10n().getString("Common.WebOfTrust.PositiveGivenTrustsCount.Description"), "trust-count"},
-				String.valueOf(trustsCount));
+				trustsCount);
 
 		parent.addChild("#", " / ");
 
 		parent.addChild("abbr", new String[]{"title", "class"},
 				new String[]{ l10n().getString("Common.WebOfTrust.NegativeGivenTrustsCount.Description"), "distrust-count"},
-				String.valueOf(distrustsCount));
+				distrustsCount);
 	}
 
 	private void addReplyButton(HTMLNode parent, String parentMessageID) {

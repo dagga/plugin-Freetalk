@@ -5,6 +5,19 @@ your node ("Load a plugin from Freenet") with its key. The changes are listed in
 archives are for reading and comparing. To build a release, use a git clone of its tag: the Gradle build
 needs git.
 
+## 0.1-RC4 (2026-12-06)
+
+Fourth release candidate: Freetalk uses its own copy of db4o instead of the one of the node, which fixes
+the startup race with Freereader (#5). Existing databases open unchanged, see CHANGELOG.md.
+
+| File | SHA-256 | Hyphanet |
+|---|---|---|
+| Freetalk-0.1-RC4.jar (plugin) | `b7ce902a4ed9151af443178abdd13b09fd2b8c54b013e93176f37dee857d653e` | `CHK@JX3uuYfQknDX3hYcRrm4CwFJoh~avtyUbtwOqjY2XEE,j-FoVnXuEVY3VKIEuA-Kq8O1uO3VZhmjgEhj6MkYyzM,AAMC--8/Freetalk-0.1-RC4.jar` |
+| Freetalk-0.1-RC4-src.zip (sources) | `9ac72da02b868edafce7f0839028082a96800b6878983fd018ecb628562fe087` | `CHK@kHr83~9OAZVYYjd3cV3hI83lZs79LLmCJECnQlkLC3Q,4r-20NSL1~ZZIC-l3SeVAQIZI0KEpRewuJH1hLCdNKA,AAMC--8/Freetalk-0.1-RC4-src.zip` |
+| Freetalk-0.1-RC3-to-0.1-RC4.diff.zip (diff from 0.1-RC3) | `161a38d02ff7f0c7b0335cb97a84fbf114a99ef4ebb6f9cd162a52c7753af2cf` | `CHK@FTxuIJogq0v0VldFG4wv4jJUUSsjb53qLtT3L3vwQY0,YRMWy3gSynmDzbu8VHrTeqSvobBURPjhJzuW2vm8--A,AAMC--8/Freetalk-0.1-RC3-to-0.1-RC4.diff.zip` |
+
+Tag `v0.1-RC4` (`f991e864`). Diff from 0.1-RC3: 22 files changed, 239 insertions(+), 71 deletions(-).
+
 ## 0.1-RC3 (2026-12-02)
 
 Third release candidate: the fixes of the bugs found while testing 0.1-RC1, in FCP, in the web

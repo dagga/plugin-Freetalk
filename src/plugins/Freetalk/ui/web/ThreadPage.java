@@ -618,7 +618,8 @@ public final class ThreadPage extends WebPageImpl {
 		removeRatingForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "MessageID", message.getID()});
 		removeRatingForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "RemoveRating", "true"});
 		removeRatingForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "submit",
-				l10n().getString("ThreadPage.Rating.Remove.Text", "points", (rating.getValue() >=0  ? "+" : "") + rating.getValue()) });
+				l10n().getString(rating.isTrustChangePending() ? "ThreadPage.Rating.Remove.TrustChangePendingText" : "ThreadPage.Rating.Remove.Text",
+					"points", (rating.getValue() >=0  ? "+" : "") + rating.getValue()) });
 	}
 
 	private void addMarkThreadAsUnreadButton(final HTMLNode title, final BoardThreadLink ref) {

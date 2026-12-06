@@ -98,4 +98,14 @@ public abstract class DatabaseBasedTest extends TestCase {
 		new File(getDatabaseFilename()).delete(); // Also done by Java's deleteOnExit() via setUp()
 	}
 
+	/**
+	 * Closes the database and opens it again with a new {@link Freetalk}, like a restart of Freetalk: The objects are read from the
+	 * database again. Objects which were obtained before must be obtained again.
+	 */
+	protected void reopenDatabase() {
+		db.close();
+		mFreetalk = new Freetalk(getDatabaseFilename());
+		db = mFreetalk.getDatabase();
+	}
+
 }

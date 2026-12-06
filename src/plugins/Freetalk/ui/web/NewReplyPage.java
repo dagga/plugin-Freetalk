@@ -15,7 +15,6 @@ import plugins.Freetalk.Quoting;
 import plugins.Freetalk.SubscribedBoard;
 import plugins.Freetalk.SubscribedBoard.BoardThreadLink;
 import plugins.Freetalk.WoT.WoTIdentity;
-import plugins.Freetalk.WoT.WoTIdentityManager;
 import plugins.Freetalk.WoT.WoTMessage;
 import plugins.Freetalk.WoT.WoTMessageManager;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
@@ -145,17 +144,14 @@ public class NewReplyPage extends WebPageImpl {
 			return;
 
 		try {
-			WoTIdentityManager identityManager = (WoTIdentityManager)mFreetalk.getIdentityManager();
 			WoTMessageManager messageManager = (WoTMessageManager)mFreetalk.getMessageManager();
 
-			synchronized(identityManager) {
-			synchronized (messageManager) {
-				WoTMessage message = (WoTMessage)messageManager.get(mParentMessage.getID()); // It might have be deleted meanwhile, we must re-query
-				messageManager.rateMessage((WoTOwnIdentity)mOwnIdentity, message, value);
-				HTMLNode successBox = addContentBox(l10n().getString("NewReplyPage.RateMessageSucceededBox.Title"));
-				successBox.addChild("div", l10n().getString("NewReplyPage.RateMessageSucceededBox.Text", "value", Byte.toString(value)));
-			}
-			}
+			// No lock: The message manager takes its locks, and may have to get the trust from WoT before. It throws if the message
+			// was deleted meanwhile.
+			WoTMessage message = (WoTMessage)messageManager.get(mParentMessage.getID()); // It might have be deleted meanwhile, we must re-query
+			messageManager.rateMessage((WoTOwnIdentity)mOwnIdentity, message, value);
+			HTMLNode successBox = addContentBox(l10n().getString("NewReplyPage.RateMessageSucceededBox.Title"));
+			successBox.addChild("div", l10n().getString("NewReplyPage.RateMessageSucceededBox.TrustChangePendingText", "value", Byte.toString(value)));
 		} catch(Exception e) {
 			HTMLNode alertBox = addAlertBox(l10n().getString("NewReplyPage.RateMessageFailedBox.Title"));
 			alertBox.addChild("div", l10n().getString("NewReplyPage.RateMessageFailedBox.Text"));

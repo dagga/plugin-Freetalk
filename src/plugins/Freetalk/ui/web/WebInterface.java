@@ -327,27 +327,22 @@ public final class WebInterface {
 			final String messageID = request.getPartAsStringFailsafe("MessageID", 128);
 			
 			try {
-				WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
 				WoTMessageManager messageManager = mFreetalk.getMessageManager();
 	
-				synchronized(identityManager) {
-					final WoTOwnIdentity own = (WoTOwnIdentity)webInterface.getLoggedInOwnIdentity(context);
-					boolean removeRating = request.getPartAsStringFailsafe("RemoveRating", 16).equals("true");
-					
-					try {						
-						synchronized (messageManager) {
-						synchronized(own) {
-							WoTMessage message = (WoTMessage)messageManager.get(messageID);
-							if(removeRating)
-								messageManager.deleteMessageRatingAndRevertEffect(messageManager.getMessageRating(own, message));
-							else
-								messageManager.rateMessage(own, message, Byte.parseByte(request.getPartAsStringFailsafe("TrustChange", 5)));
-						}
-						}
-					} catch (NoSuchMessageException e) {
-						errorPage = new ErrorPage(webInterface, own, request, "Rating the message failed", e, l10n());
-					}
-					
+				// No lock: The message manager takes its locks, and may have to get the trust from WoT before. It does not wait for
+				// WoT to change the trust, it sends the change in the background. It throws if the identity or message was deleted
+				// meanwhile.
+				final WoTOwnIdentity own = (WoTOwnIdentity)webInterface.getLoggedInOwnIdentity(context);
+				boolean removeRating = request.getPartAsStringFailsafe("RemoveRating", 16).equals("true");
+				
+				try {
+					WoTMessage message = (WoTMessage)messageManager.get(messageID);
+					if(removeRating)
+						messageManager.deleteMessageRatingAndRevertEffect(messageManager.getMessageRating(own, message));
+					else
+						messageManager.rateMessage(own, message, Byte.parseByte(request.getPartAsStringFailsafe("TrustChange", 5)));
+				} catch (NoSuchMessageException e) {
+					errorPage = new ErrorPage(webInterface, own, request, "Rating the message failed", e, l10n());
 				}
 			} catch(Exception e) {
 				errorPage = new ErrorPage(webInterface, webInterface.getLoggedInOwnIdentity(context), request,
@@ -358,7 +353,7 @@ public final class WebInterface {
 			if(errorPage != null) {
 				writeHTMLReply(context, 200, "OK", errorPage.toHTML(context));
 			} else {
-				writeTemporaryRedirect(context, "The rating was applied, redirecting to orignal message.", // TODO: l10n
+				writeTemporaryRedirect(context, "The rating was stored, it will be sent to the Web of Trust. Redirecting to the original message.", // TODO: l10n
 					ThreadPage.getURI(boardName, threadID, messageID).toString());
 			}
 		}

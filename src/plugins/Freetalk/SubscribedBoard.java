@@ -1,6 +1,8 @@
 package plugins.Freetalk;
 
+import java.util.Collection;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.Random;
 
 import plugins.Freetalk.Message.MessageID;
@@ -182,6 +184,39 @@ public final class SubscribedBoard extends Board {
         }
         
         throw new NoSuchMessageException();
+    }
+    
+    /**
+     * Gets the authors whose wanted-state the next {@link #synchronizeWithoutCommit()}, {@link #retryAllUnwantedMessages(Date)}
+     * and {@link #validateAllWantedMessages(Date)} will check: the authors of the new messages of the parent board, and of the
+     * messages whose wanted-state has to be checked again at the given date.
+     * 
+     * For {@link MessageManager#prefetchWantedStates(OwnIdentity, Collection)}.
+     */
+    protected synchronized final Collection<Identity> getAuthorsToCheck(final Date now) {
+    	checkedActivate(1);
+    	final HashMap<String, Identity> authors = new HashMap<String, Identity>();
+    	
+    	for(Board.DownloadedMessageLink link : getParentBoard().getDownloadedMessagesAfterIndex(mHighestSynchronizedParentMessageIndex))
+    		putAuthor(authors, link.getMessage());
+    	
+    	for(UnwantedMessageLink link : getAllExpiredUnwantedMessages(now))
+    		putAuthor(authors, link.getMessage());
+    	
+    	for(BoardMessageLink ref : getAllExpiredWantedMessages(now)) {
+    		try {
+    			putAuthor(authors, ref.getMessage());
+    		} catch(NoSuchMessageException e) {
+    			// validateAllWantedMessages() skips it too
+    		}
+    	}
+    	
+    	return authors.values();
+    }
+    
+    private static void putAuthor(final HashMap<String, Identity> authors, final Message message) {
+    	final Identity author = message.getAuthor();
+    	authors.put(author.getID(), author);
     }
     
     /**

@@ -23,11 +23,11 @@ public final class ExpiringLRUCache<K, V> {
 	/** Stands for a cached absent value, see {@link #putAbsent(Object)}. */
 	private static final Object ABSENT = new Object();
 
-	private static final class Entry {
+	private static final class CacheEntry {
 		final Object mValue;
 		final long mExpiresAt;
 
-		Entry(final Object value, final long expiresAt) {
+		CacheEntry(final Object value, final long expiresAt) {
 			mValue = value;
 			mExpiresAt = expiresAt;
 		}
@@ -35,7 +35,7 @@ public final class ExpiringLRUCache<K, V> {
 
 	private final int mMaxSize;
 	private final long mExpiryNanos;
-	private final LinkedHashMap<K, Entry> mEntries;
+	private final LinkedHashMap<K, CacheEntry> mEntries;
 
 	/**
 	 * @param maxSize The maximal amount of entries.
@@ -47,10 +47,10 @@ public final class ExpiringLRUCache<K, V> {
 
 		mMaxSize = maxSize;
 		mExpiryNanos = expiryMillis * 1000 * 1000;
-		mEntries = new LinkedHashMap<K, Entry>(16, 0.75f, true) {
+		mEntries = new LinkedHashMap<K, CacheEntry>(16, 0.75f, true) {
 			private static final long serialVersionUID = 1L;
 
-			@Override protected boolean removeEldestEntry(final Map.Entry<K, Entry> eldest) {
+			@Override protected boolean removeEldestEntry(final Map.Entry<K, CacheEntry> eldest) {
 				return size() > mMaxSize;
 			}
 		};
@@ -69,7 +69,7 @@ public final class ExpiringLRUCache<K, V> {
 		if(key == null || value == null)
 			throw new NullPointerException();
 
-		mEntries.put(key, new Entry(value, now + mExpiryNanos));
+		mEntries.put(key, new CacheEntry(value, now + mExpiryNanos));
 	}
 
 	public synchronized void remove(final K key) {
@@ -95,7 +95,7 @@ public final class ExpiringLRUCache<K, V> {
 	}
 
 	synchronized Object get(final K key, final long now) {
-		final Entry entry = mEntries.get(key);
+		final CacheEntry entry = mEntries.get(key);
 
 		if(entry == null)
 			return MISS;

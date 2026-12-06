@@ -109,6 +109,17 @@ public final class WoTIdentityManager extends IdentityManager
 	private HashSet<String> mLastIdentityFetchIDs = null;
 	private HashSet<String> mLastOwnIdentityFetchIDs = null;
 	
+	/**
+	 * The IDs of the identities, not own identities, whose message lists are fetched: the "should fetch" state of
+	 * {@link IdentityManager.ShouldFetchStateChangedCallback} is true for them. These are the identities from which an own identity
+	 * wants messages, i.e. which have a score of 0 or more, as of the last {@link #updateFetchedIdentities()}.
+	 * Own identities are always fetched and not in this set. Empty after a restart: the fetcher starts with own identities only.
+	 */
+	private final HashSet<String> mFetchedIdentityIDs = new HashSet<String>();
+	
+	/** When {@link #updateFetchedIdentities()} last succeeded, 0 to make it run at the next iteration of the main loop. */
+	private volatile long mLastFetchedIdentitiesUpdateTime = 0;
+	
 	/** If true, this identity manager is being use in a unit test - it will return 0 for any score / trust value then */
 	private final boolean mIsUnitTest;
 
@@ -499,6 +510,9 @@ public final class WoTIdentityManager extends IdentityManager
 		sendFCPMessageBlocking(request, null, "TrustSet");
 		mWoTCache.putTrust(wotTruster, wotTrustee, trust);
 		mWoTCache.removeScore(wotTruster, wotTrustee); // WoT computes the new score
+		// Start or stop fetching the trustee if its score crossed 0. Not synchronized: The caller might hold locks which must be
+		// taken after this identity manager.
+		mLastFetchedIdentitiesUpdateTime = 0;
 	}
 
 	/**
@@ -798,8 +812,7 @@ public final class WoTIdentityManager extends IdentityManager
 		
 		doNewIdentityCallbacks(identity);
 		
-		if(!(identity instanceof OwnIdentity))
-			onShouldFetchStateChanged(identity, false, true);
+		// Not own identities: updateFetchedIdentities() starts fetching them if an own identity wants their messages.
 	}
 
 	/**
@@ -834,7 +847,8 @@ public final class WoTIdentityManager extends IdentityManager
 		
 		doIdentityDeletedCallbacks(identity);
 		
-		if(!(identity instanceof OwnIdentity)) // Don't call it twice
+		if(!(identity instanceof OwnIdentity) // Don't call it twice
+				&& mFetchedIdentityIDs.remove(identity.getID()))
 			onShouldFetchStateChanged(identity, true, false);
 	}
 	
@@ -843,6 +857,115 @@ public final class WoTIdentityManager extends IdentityManager
 		
 		doOwnIdentityDeletedCallbacks(identity);
 		onShouldFetchStateChanged(identity, true, false);
+	}
+	
+	/**
+	 * Gets from WoT the IDs of the identities with the Freetalk context which have a score of 0 or more in the view of any own
+	 * identity, i.e. from which an own identity wants messages, see {@link WoTOwnIdentity#wantsMessagesFrom(Identity)}.
+	 * One FCP call per own identity instead of one per identity. Also caches the scores.
+	 */
+	private HashSet<String> getWantedIdentityIDs() throws Exception {
+		final ArrayList<WoTOwnIdentity> ownIdentities = new ArrayList<WoTOwnIdentity>();
+		synchronized(this) {
+			for(WoTOwnIdentity ownIdentity : ownIdentityIterator())
+				ownIdentities.add(ownIdentity);
+		}
+		
+		final HashSet<String> result = new HashSet<String>();
+		for(WoTOwnIdentity ownIdentity : ownIdentities) {
+			final SimpleFieldSet request = new SimpleFieldSet(true);
+			request.putOverwrite("Message", "GetIdentitiesByScore");
+			request.putOverwrite("Truster", ownIdentity.getID());
+			request.putOverwrite("Selection", "+"); // Includes 0
+			request.putOverwrite("Context", Freetalk.WOT_CONTEXT);
+			final SimpleFieldSet reply = sendFCPMessageBlocking(request, null, "Identities").params;
+			
+			int idx;
+			for(idx = 0; ; idx++) {
+				final String identityID = reply.get("Identity" + idx);
+				if(identityID == null || identityID.equals(""))
+					break;
+				result.add(identityID);
+				
+				final String score = reply.get("Score" + idx);
+				if(score != null && !score.equals("null")) {
+					try {
+						mWoTCache.putScore(ownIdentity.getID(), identityID, Integer.parseInt(score));
+					} catch(NumberFormatException e) {}
+				}
+			}
+			
+			if(idx != reply.getInt("Amount"))
+				throw new Exception("Parsed identity count does not match expected amount: expected: " + reply.getInt("Amount") + "; actual amount: " + idx);
+		}
+		return result;
+	}
+	
+	/**
+	 * Starts fetching the message lists of the identities from which an own identity wants messages, and stops fetching the
+	 * other ones, see {@link #mFetchedIdentityIDs}. Runs at most once per MINIMAL_IDENTITY_FETCH_DELAY, and at the next
+	 * iteration of the main loop after {@link #setTrust(OwnIdentity, Identity, byte, String)}.
+	 * 
+	 * Before, Freetalk subscribed to the message list USK of every known identity, also the ones which never post and the ones
+	 * which no own identity wants messages from.
+	 */
+	private void updateFetchedIdentities() {
+		synchronized(this) {
+			if((CurrentTimeUTC.getInMillis() - mLastFetchedIdentitiesUpdateTime) < MINIMAL_IDENTITY_FETCH_DELAY)
+				return;
+		}
+		
+		final HashSet<String> wanted;
+		try {
+			wanted = getWantedIdentityIDs();
+		} catch(Exception e) {
+			Logger.warning(this, "Getting the identities from which own identities want messages failed, will retry.", e);
+			return;
+		}
+		
+		synchronized(this) {
+		synchronized(Persistent.transactionLock(db)) {
+			try {
+				final ArrayList<String> started = new ArrayList<String>();
+				final ArrayList<String> stopped = new ArrayList<String>();
+				
+				for(String identityID : wanted) {
+					if(mFetchedIdentityIDs.contains(identityID))
+						continue;
+					try {
+						final WoTIdentity identity = getIdentity(identityID);
+						if(identity instanceof OwnIdentity)
+							continue; // Always fetched
+						onShouldFetchStateChanged(identity, false, true);
+						started.add(identityID);
+					} catch(NoSuchIdentityException e) {
+						// Not imported, for example because its nickname is invalid
+					}
+				}
+				
+				for(String identityID : mFetchedIdentityIDs) {
+					if(wanted.contains(identityID))
+						continue;
+					try {
+						onShouldFetchStateChanged(getIdentity(identityID), true, false);
+					} catch(NoSuchIdentityException e) {
+						// Deleted meanwhile, beforeIdentityDeletion() should have removed it
+					}
+					stopped.add(identityID);
+				}
+				
+				Persistent.checkedCommit(db, this);
+				
+				mFetchedIdentityIDs.addAll(started);
+				mFetchedIdentityIDs.removeAll(stopped);
+				mLastFetchedIdentitiesUpdateTime = CurrentTimeUTC.getInMillis();
+				Logger.normal(this, "Fetching the message lists of " + mFetchedIdentityIDs.size() + " identities: started "
+					+ started.size() + ", stopped " + stopped.size());
+			} catch(RuntimeException e) {
+				Persistent.checkedRollback(db, this, e);
+			}
+		}
+		}
 	}
 	
 	private void onShouldFetchStateChanged(Identity author, boolean oldShouldFetch, boolean newShouldFetch) {
@@ -1174,6 +1297,7 @@ public final class WoTIdentityManager extends IdentityManager
 				} catch (Exception e) {
 					Logger.error(this, "Fetching identities failed.", e);
 				}
+				updateFetchedIdentities();
 			}
 		} finally {
 			final long sleepTime =  mConnectedToWoT ? (THREAD_PERIOD/2 + mRandom.nextInt(THREAD_PERIOD)) : WOT_RECONNECT_DELAY;
@@ -1393,6 +1517,10 @@ public final class WoTIdentityManager extends IdentityManager
 		
 		public void putScore(final WoTOwnIdentity truster, final WoTIdentity trustee, final int value) {
 			mScoreCache.put(new TrustKey(truster, trustee), value);
+		}
+		
+		public void putScore(final String trusterID, final String trusteeID, final int value) {
+			mScoreCache.put(new TrustKey(trusterID, trusteeID), value);
 		}
 		
 		public void putScoreAbsent(final WoTOwnIdentity truster, final WoTIdentity trustee) {

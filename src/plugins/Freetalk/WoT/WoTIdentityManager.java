@@ -91,7 +91,7 @@ public final class WoTIdentityManager extends IdentityManager
 	/** The minimal amount of time between fetching own identities */
 	private static final int MINIMAL_OWN_IDENTITY_FETCH_DELAY = 1000;
 	
-	private boolean mConnectedToWoT = false;
+	private volatile boolean mConnectedToWoT = false;
 	
 	private boolean mIdentityFetchInProgress = false;
 	private boolean mOwnIdentityFetchInProgress = false;
@@ -323,6 +323,14 @@ public final class WoTIdentityManager extends IdentityManager
 		return new Persistent.InitializingObjectSet<WoTIdentity>(mFreetalk, q);
 	}
 
+	/**
+	 * @return Whether the last attempt of the main loop to connect to WoT succeeded. It runs every few minutes, so WoT might have
+	 *     been disconnected meanwhile.
+	 */
+	public boolean isConnectedToWoT() {
+		return mConnectedToWoT;
+	}
+	
 	@Override public synchronized ObjectSet<WoTOwnIdentity> ownIdentityIterator() {
 		try {
 			fetchOwnIdentities();

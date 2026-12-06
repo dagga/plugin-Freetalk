@@ -42,7 +42,8 @@ import freenet.support.io.Closer;
 import freenet.support.io.NativeThread;
 
 /**
- * Permanently subscribes to the {@link WoTMessageList} USKs of all known identities.
+ * Permanently subscribes to the {@link WoTMessageList} USKs of the own identities, and of the identities from which an own identity
+ * wants messages, see {@link WoTIdentityManager#updateFetchedIdentities()}.
  * 
  * TODO: This class was copy-pasted from plugins.WoT.IdentityFetcher and adapted & improved. The changes should be backported.
  *  
@@ -316,20 +317,18 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 	}
 	
 	public void start() { 
-		if(logDEBUG) Logger.debug(this, "Starting new-messagelist-fetches of all identities...");
+		if(logDEBUG) Logger.debug(this, "Starting new-messagelist-fetches of own identities...");
 		synchronized(this) {
 		synchronized(mIdentityManager) {
-			for(WoTIdentity identity : mIdentityManager.getAllIdentities()) {
-				// The connection to WoT might not exist yet so we just fetch all identities.
-				// The identity manager will abort the fetches of obsolete identities while garbage collecting them
-				//if(mIdentityManager.anyOwnIdentityWantsMessagesFrom(identity)) {
-					try {
-						fetch(identity);
-					}
-					catch(Exception e) {
-						Logger.error(this, "Fetching identity failed!", e);
-					}
-				//}
+			// The other identities are fetched once the identity manager knows from WoT which ones the own identities want
+			// messages from, see WoTIdentityManager.updateFetchedIdentities().
+			for(WoTIdentity identity : mIdentityManager.ownIdentityIterator()) {
+				try {
+					fetch(identity);
+				}
+				catch(Exception e) {
+					Logger.error(this, "Fetching identity failed!", e);
+				}
 			}
 		}
 		}

@@ -2,6 +2,48 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## 0.1-RC5 (version 18)
+
+Performance: Freetalk calls WoT much less often, never while it holds its database lock when it
+can avoid it, and writes much less to its database.
+
+### Changes
+
+- Scores and trusts from WoT are cached for 5 minutes, including the absence of a value, for all
+  identities of a node. The cache existed but was never read. A thread page asks WoT once per
+  author instead of up to 7 times per message (#34, #39).
+- Before adding or rechecking messages of a subscribed board, and before subscribing to a board,
+  Freetalk gets the score of each author once, without holding any lock. The web interface, FCP,
+  NNTP and the fetchers no longer wait for WoT while messages are added (#35, #40).
+- The fetcher of old message lists searches its candidates once per run, in the database first,
+  and asks for scores only for identities which have such a list. It no longer searches all
+  identities after each finished fetch, nor while WoT is disconnected, which logged an error per
+  identity (#36, #41).
+- The hourly import of identities from WoT no longer writes and commits every known identity:
+  about 4,000 commits per hour less on a real node (#37, #42).
+- Freetalk subscribes to the message lists of the own identities and of the identities with a
+  score of 0 or more only, instead of every identity with the Freetalk context. They are taken
+  from WoT once per hour, one call per own identity (#38, #44).
+
+### Changes for users
+
+- A new identity is fetched at the next hourly update instead of as soon as it is imported. A
+  rating which makes the score of an author cross 0 takes effect within minutes.
+- `TODO.md` is no longer part of the repository (#43).
+
+### Tested
+
+- Unit tests on Java 8, 11, 17 and 21 (CI): 46 tests.
+- Two connected isolated nodes (fred 1507, WoT 0.4.5 build0021): Freetalk subscribed to no other
+  identity until WoT knew it, then to exactly the one with score 100; a thread posted on one node
+  was shown on both.
+
+### Known limitations
+
+- Those of 0.1-RC4.
+- On a network too small to confirm that data does not exist, the fetcher of old message lists
+  logs "Route not found" errors, as before.
+
 ## 0.1-RC4 (version 17)
 
 ### Fixes

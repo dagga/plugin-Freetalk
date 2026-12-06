@@ -4,7 +4,9 @@
 package plugins.Freetalk;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -153,6 +155,7 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		try {
 			// Must be called periodically because they are not called on demand.
 			clearExpiredFetchFailedMarkers();
+			prefetchWantedStatesOfSubscribedBoards();
 			recheckUnwantedMessages();
 			recheckWantedMessages();
 		}  finally {
@@ -173,6 +176,8 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 			if(logDEBUG) Logger.debug(MessageManager.this, "Processing new messages...");
 			
 			boolean success1 = addMessagesToBoards(); // Normally does not fail
+			
+			prefetchWantedStatesOfSubscribedBoards();
 			
 			// CAN fail because SubscribedBoard.addeMessage() tries to query the Score of the author from WoT and this can
 			// fail due to connectivity issues (and currently most likely due to bugs in PluginTalker and especially BlockingPluginTalker!)
@@ -723,6 +728,48 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		Logger.normal(this, "Finished adding messages to boards.");
 		
 		return allSuccessful;
+	}
+	
+	/**
+	 * Asks the identity manager whether the subscriber wants messages from each of the given authors. The identity manager caches
+	 * the answers, so adding or checking their messages afterwards, while holding the database lock, does not need to call WoT for
+	 * each message. Must be called without holding any lock: it can call WoT for each author.
+	 * Failures are ignored: The check is done again when the message is added or checked.
+	 */
+	protected static void prefetchWantedStates(final OwnIdentity subscriber, final Collection<Identity> authors) {
+		for(Identity author : authors) {
+			try {
+				subscriber.wantsMessagesFrom(author);
+			} catch(Exception e) {
+				if(logDEBUG) Logger.debug(MessageManager.class, "wantsMessagesFrom() failed for " + author, e);
+			}
+		}
+	}
+	
+	/**
+	 * Calls {@link #prefetchWantedStates(OwnIdentity, Collection)} for the authors which {@link #synchronizeSubscribedBoards()},
+	 * {@link #recheckUnwantedMessages()} and {@link #recheckWantedMessages()} will check. Must be called without holding any lock.
+	 */
+	private void prefetchWantedStatesOfSubscribedBoards() {
+		final Date now = CurrentTimeUTC.get();
+		final ArrayList<SubscribedBoard> boards = new ArrayList<SubscribedBoard>();
+		synchronized(this) {
+			for(SubscribedBoard board : subscribedBoardIterator())
+				boards.add(board);
+		}
+		
+		for(SubscribedBoard board : boards) {
+			try {
+				final Collection<Identity> authors;
+				synchronized(board) {
+					authors = board.getAuthorsToCheck(now);
+				}
+				prefetchWantedStates(board.getSubscriber(), authors);
+			} catch(RuntimeException e) {
+				// For example if the board was deleted meanwhile
+				Logger.normal(this, "Getting the authors to check failed for " + board, e);
+			}
+		}
 	}
 	
 	private synchronized boolean synchronizeSubscribedBoards() {
@@ -1409,10 +1456,35 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
     }
     
 	/**
+	 * Calls {@link #prefetchWantedStates(OwnIdentity, Collection)} for the authors of all messages of the given board.
+	 * Must be called without holding any lock.
+	 */
+	private void prefetchWantedStatesOfBoard(final OwnIdentity subscriber, final String boardName) {
+		final HashMap<String, Identity> authors = new HashMap<String, Identity>();
+		try {
+			final Board board = getBoardByName(boardName);
+			synchronized(board) {
+				for(Board.DownloadedMessageLink link : board.getDownloadedMessagesAfterIndex(0)) {
+					final Identity author = link.getMessage().getAuthor();
+					authors.put(author.getID(), author);
+				}
+			}
+		} catch(NoSuchBoardException e) {
+			return; // subscribeToBoard() throws it
+		} catch(RuntimeException e) {
+			Logger.normal(this, "Getting the authors of board " + boardName + " failed", e);
+		}
+		prefetchWantedStates(subscriber, authors.values());
+	}
+	
+	/**
 	 * You do NOT need to synchronize on the IdentityManager when calling this function.
 	 */
 	public SubscribedBoard subscribeToBoard(OwnIdentity subscriber, String boardName) throws InvalidParameterException, NoSuchIdentityException, NoSuchBoardException {
 		boardName = boardName.toLowerCase();
+		
+		// Subscribing adds all messages of the board while holding the database lock, see SubscribedBoard.synchronizeWithoutCommit().
+		prefetchWantedStatesOfBoard(subscriber, boardName);
 		
 		synchronized(mIdentityManager) {
 			subscriber = mIdentityManager.getOwnIdentity(subscriber.getID()); // Ensure that the identity still exists so the caller does not have to synchronize.

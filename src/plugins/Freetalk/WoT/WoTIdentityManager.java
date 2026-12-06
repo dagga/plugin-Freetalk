@@ -98,8 +98,16 @@ public final class WoTIdentityManager extends IdentityManager
 	private long mLastIdentityFetchTime = 0;
 	private long mLastOwnIdentityFetchTime = 0;
 	
-	private long mLastIdentityFetchID = 0;
-	private long mLastOwnIdentityFetchID = 0;
+	/**
+	 * The IDs of the identities, and of the own identities, received by the last complete fetch from WoT, see
+	 * {@link #parseIdentities(SimpleFieldSet, boolean)}. {@link #garbageCollectIdentities(boolean)} deletes the other ones.
+	 * Null if the last fetch failed or there was none since Freetalk started: no garbage collection then.
+	 * 
+	 * They are kept in memory only: Storing them in each identity would write and commit every identity at each fetch, and the
+	 * value would be useless after a restart anyway since garbage collection waits for a new complete fetch.
+	 */
+	private HashSet<String> mLastIdentityFetchIDs = null;
+	private HashSet<String> mLastOwnIdentityFetchIDs = null;
 	
 	/** If true, this identity manager is being use in a unit test - it will return 0 for any score / trust value then */
 	private final boolean mIsUnitTest;
@@ -227,17 +235,13 @@ public final class WoTIdentityManager extends IdentityManager
 				newNickname, autoSubscribeToNewBoards, displayImages);
 		
 		identity.initializeTransient(mFreetalk);
-		// FIXME: If mIdentityFetchInProgress is true, then the mLastOwnIdentityFetchID will be
-		// changed at the end of the fetch, possibly *after* we have finished here. The garbage
-		// collector will then at its next iteration delete all identities which had received a
-		// different value upon setLastReceivedFromWoT(). So the OwnIdentity we create here will
-		// also be deleted!
-		// - It is probably not worth fixing this anymore though, as branch event-notifications will
-		// revamp the whole mechanism of how Identitys are obtained from WoT.
-		// However if we do want to fix it now it may be possible to do so:
-		// Store the ID of the currently in-progress fetch in a separate member variable and use
-		// it here.
-		identity.setLastReceivedFromWoT(mLastOwnIdentityFetchID);
+		// FIXME: If mOwnIdentityFetchInProgress is true, then mLastOwnIdentityFetchIDs will be
+		// replaced at the end of the fetch, possibly *after* we have finished here, by a set which
+		// might not contain this identity. The garbage collector would then delete it at its next
+		// iteration, until the next fetch from WoT. This was already the case when the fetch ID
+		// was stored in each identity.
+		if(mLastOwnIdentityFetchIDs != null)
+			mLastOwnIdentityFetchIDs.add(identity.getID());
 		
 		Logger.normal(this, "Created WoTOwnidentity via FCP, now storing... " + identity);
 		
@@ -286,17 +290,13 @@ public final class WoTIdentityManager extends IdentityManager
 				newNickname, autoSubscribeToNewBoards, displayImages);
 		
 		identity.initializeTransient(mFreetalk);
-		// FIXME: If mIdentityFetchInProgress is true, then the mLastOwnIdentityFetchID will be
-		// changed at the end of the fetch, possibly *after* we have finished here. The garbage
-		// collector will then at its next iteration delete all identities which had received a
-		// different value upon setLastReceivedFromWoT(). So the OwnIdentity we create here will
-		// also be deleted!
-		// - It is probably not worth fixing this anymore though, as branch event-notifications will
-		// revamp the whole mechanism of how Identitys are obtained from WoT.
-		// However if we do want to fix it now it may be possible to do so:
-		// Store the ID of the currently in-progress fetch in a separate member variable and use
-		// it here.
-		identity.setLastReceivedFromWoT(mLastOwnIdentityFetchID);
+		// FIXME: If mOwnIdentityFetchInProgress is true, then mLastOwnIdentityFetchIDs will be
+		// replaced at the end of the fetch, possibly *after* we have finished here, by a set which
+		// might not contain this identity. The garbage collector would then delete it at its next
+		// iteration, until the next fetch from WoT. This was already the case when the fetch ID
+		// was stored in each identity.
+		if(mLastOwnIdentityFetchIDs != null)
+			mLastOwnIdentityFetchIDs.add(identity.getID());
 		
 		Logger.normal(this, "Created WoTOwnidentity via FCP, now storing... " + identity);
 		
@@ -733,7 +733,7 @@ public final class WoTIdentityManager extends IdentityManager
 		} catch(Exception e) {
 			synchronized(this) {
 				// Disable garbage collection for the next iteration since importing failed
-				mLastIdentityFetchID = 0;
+				mLastIdentityFetchIDs = null;
 			}
 			throw e;
 		} finally {
@@ -775,7 +775,7 @@ public final class WoTIdentityManager extends IdentityManager
 		} catch(Exception e) {
 			synchronized(this) {
 				// Disable garbage collection for the next iteration since importing failed
-				mLastOwnIdentityFetchID = 0;
+				mLastOwnIdentityFetchIDs = null;
 			}
 			throw e;
 		} finally {
@@ -888,6 +888,7 @@ public final class WoTIdentityManager extends IdentityManager
 		int newCount = 0;
 		
 		long fetchID = mRandom.nextLong();
+		final HashSet<String> receivedIDs = new HashSet<String>();
 		
 		for(idx = 0; ; idx++) {
 			String identityID = params.get("Identity"+idx);
@@ -904,6 +905,8 @@ public final class WoTIdentityManager extends IdentityManager
 				// TODO: Maybe handle this in WoT. Would require checks in many places though.
 				continue;
 			}
+			
+			receivedIDs.add(identityID);
 			
 			synchronized(this) { /* We lock here and not during the whole function to allow other threads to execute */
 				Query q = db.query(); // TODO: Encapsulate the query in a function...
@@ -943,19 +946,8 @@ public final class WoTIdentityManager extends IdentityManager
 							Logger.error(this, "Replacing a WoTIdentity with WoTOwnIdentity failed.", e);
 						}
 						
-					} else { // Normal case: Update the last received time of the idefnt
-						synchronized(id) {
-						synchronized(Persistent.transactionLock(db)) {
-							try {
-								id.setLastReceivedFromWoT(fetchID);
-								id.checkedCommit(this);
-							}
-							catch(Exception e) {
-								Persistent.checkedRollback(db, this, e);
-							}
-						}
-						}
 					}
+					// Normal case: Nothing to store, receivedIDs keeps the identity from being garbage collected.
 				}
 			}
 			
@@ -969,9 +961,9 @@ public final class WoTIdentityManager extends IdentityManager
 				// If we updated before the parsing and parsing failed then the garbage collector would delete identities.
 				synchronized(this) {
 				if(bOwnIdentities)
-					mLastOwnIdentityFetchID = fetchID;
+					mLastOwnIdentityFetchIDs = receivedIDs;
 				else
-					mLastIdentityFetchID = fetchID;
+					mLastIdentityFetchIDs = receivedIDs;
 				}
 			} else { // Importing failed - we received a corrupted data set
 				Logger.error(this, "Parsed identity count does not match expected amount: expected: " + expectedIdentityAmount + "; actual amount: " + idx);
@@ -979,9 +971,9 @@ public final class WoTIdentityManager extends IdentityManager
 				// Disable garbage collection for the next iteration since importing failed
 				synchronized(this) {
 				if(bOwnIdentities)
-					mLastOwnIdentityFetchID = 0;
+					mLastOwnIdentityFetchIDs = null;
 				else
-					mLastIdentityFetchID = 0;
+					mLastIdentityFetchIDs = null;
 				}
 			}
 		} catch(FSParseException e) {
@@ -997,7 +989,7 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 	
 	/**
-	 * Deletes all identities whose mLastReceivedFromWoT field does not match the ID of the last fetch (which is stored in mLast(Own)IdentityFetchID)
+	 * Deletes all identities which were not received by the last complete fetch from WoT, see mLast(Own)IdentityFetchIDs.
 	 */
 	@SuppressWarnings("unchecked")
 	private void garbageCollectIdentities(boolean ownIdentities) {
@@ -1005,17 +997,14 @@ public final class WoTIdentityManager extends IdentityManager
 		final PersistentTaskManager taskManager = mFreetalk.getTaskManager();
 		
 		synchronized(this) {
-			// We must abort garbage collection if an identity fetch is in progress since the mLast(Own)IdentityFetchID which we use to delete
-			// identities is updated AFTER the fetch has succeeded but the IDs which are stored in the identities are updated sequentially
-			// in single transactions. So if we GC'ed while a fetch was in progress, we would delete lots of identities because their fetch ID 
-			// would mismatch mLast(Own)IdentityFetchID
+			// We must abort garbage collection if an identity fetch is in progress since a new identity is imported before the
+			// fetch completes and mLast(Own)IdentityFetchIDs, which would not contain it yet, is replaced.
 			if(mIdentityFetchInProgress || mOwnIdentityFetchInProgress)
 				return;
 			
-			if((ownIdentities && mLastOwnIdentityFetchID == 0) || (!ownIdentities && mLastIdentityFetchID == 0))
+			final HashSet<String> acceptIDs = ownIdentities ? mLastOwnIdentityFetchIDs : mLastIdentityFetchIDs;
+			if(acceptIDs == null)
 				return;
-
-			long acceptID = ownIdentities ? mLastOwnIdentityFetchID : mLastIdentityFetchID;
 
 			Query q = db.query();
 			if(ownIdentities)
@@ -1025,10 +1014,17 @@ public final class WoTIdentityManager extends IdentityManager
 				q.constrain(WoTOwnIdentity.class).not();
 			}
 			
-			q.descend("mLastReceivedFromWoT").constrain(acceptID).not();
 			ObjectSet<WoTIdentity> result = q.execute();
-
+			
+			// Collect them before deleting: deleting while iterating the result of the query is not safe
+			final ArrayList<WoTIdentity> obsolete = new ArrayList<WoTIdentity>();
 			for(WoTIdentity identity : result) {
+				identity.initializeTransient(mFreetalk);
+				if(!acceptIDs.contains(identity.getID()))
+					obsolete.add(identity);
+			}
+
+			for(WoTIdentity identity : obsolete) {
 				identity.initializeTransient(mFreetalk);
 				if(logDEBUG) Logger.debug(this, "Garbage collecting identity " + identity);
 				deleteIdentity(identity, messageManager, taskManager);

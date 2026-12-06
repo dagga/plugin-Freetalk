@@ -3,3 +3,6 @@ build/
 build-test/
 dist/
 .gradle/
+
+# Local notes, not part of the repository
+TODO.md

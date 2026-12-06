@@ -62,7 +62,17 @@ import freenet.support.io.NativeThread;
 public final class WoTIdentityManager extends IdentityManager
 		implements PrioRunnable, ClientSideFCPMessageHandler {
 	
+	/**
+	 * The average amount of time between two runs of the garbage collection of identities, and of the hourly fetch of identities, by
+	 * the main loop {@link #run()}. Each period is chosen at random between half and one and a half times this.
+	 */
 	private static final int THREAD_PERIOD = Freetalk.FAST_DEBUG_MODE ? (3 * 60 * 1000) : (5 * 60 * 1000);
+	
+	/**
+	 * The amount of time between two polls of WoT by the main loop {@link #run()}: {@code GetOwnIdentities}, then the
+	 * {@link WoTScoreSnapshot}, like Sone does. {@link #setTrust(OwnIdentity, Identity, byte, String)} starts the next poll at once.
+	 */
+	private static final int POLL_PERIOD = Freetalk.FAST_DEBUG_MODE ? (30 * 1000) : (60 * 1000);
 	
 	/** The amount of time between each attempt to connect to the WoT plugin */
 	private static final int WOT_RECONNECT_DELAY = 5 * 1000; 
@@ -118,8 +128,14 @@ public final class WoTIdentityManager extends IdentityManager
 	 */
 	private final HashSet<String> mFetchedIdentityIDs = new HashSet<String>();
 	
-	/** When {@link #updateFetchedIdentities()} last succeeded, 0 to make it run at the next iteration of the main loop. */
-	private volatile long mLastFetchedIdentitiesUpdateTime = 0;
+	/** Makes sure that only one run of the main loop {@link #run()}, and thus one poll of WoT, happens at a time. */
+	private final PollGuard mPollGuard = new PollGuard();
+	
+	/**
+	 * When the main loop {@link #run()} next fetches identities and garbage collects them, see {@link #THREAD_PERIOD}. Only accessed by
+	 * the main loop, which {@link #mPollGuard} keeps from running twice at a time.
+	 */
+	private long mNextGarbageCollectionTime = 0;
 	
 	/** If true, this identity manager is being use in a unit test - it will return 0 for any score / trust value then */
 	private final boolean mIsUnitTest;
@@ -178,8 +194,8 @@ public final class WoTIdentityManager extends IdentityManager
 	
 	/**
 	 * Incremented by {@link #setTrust(OwnIdentity, Identity, byte, String)}, under {@link #mSnapshotLock}. A snapshot polled while
-	 * it changed may hold the score from before the new trust: {@link #updateFetchedIdentities()} then does not publish it, and runs
-	 * again at the next iteration.
+	 * it changed may hold the score from before the new trust: {@link #updateFetchedIdentities()} then does not publish it, and the
+	 * main loop polls again at once.
 	 */
 	private final AtomicInteger mTrustChangeCount = new AtomicInteger();
 	
@@ -581,9 +597,19 @@ public final class WoTIdentityManager extends IdentityManager
 			if(snapshot != null)
 				mSnapshot = snapshot.withTrust(wotTruster.getID(), wotTrustee.getID(), trust);
 		}
-		// Start or stop fetching the trustee if its score crossed 0. Not synchronized: The caller might hold locks which must be
-		// taken after this identity manager.
-		mLastFetchedIdentitiesUpdateTime = 0;
+		// Start or stop fetching the trustee if its score crossed 0.
+		pollSoon();
+	}
+	
+	/**
+	 * Makes the main loop {@link #run()} poll WoT at once, or poll again as soon as its current run is finished.
+	 * 
+	 * Takes no lock of Freetalk, only the one of the ticker for a moment: The caller might hold locks which must be taken after this
+	 * identity manager.
+	 */
+	private void pollSoon() {
+		if(mTicker != null)
+			mTicker.rescheduleTimedJob(this, "Freetalk " + this.getClass().getSimpleName(), 0);
 	}
 
 	/**
@@ -935,43 +961,44 @@ public final class WoTIdentityManager extends IdentityManager
 	 * does: per own identity, {@code GetIdentitiesByScore} with {@code Truster}, {@code Selection} {@code +} (score of 0 or more)
 	 * then {@code -} (negative score), {@code Context} = Freetalk and {@code WantTrustValues=true}. WoT filters itself, so the replies
 	 * only list the identities which matter to Freetalk. Two FCP calls per own identity instead of one per identity.
+	 * 
+	 * Polls the own identities which are in the database: The caller should fetch them from WoT before.
 	 */
 	private WoTScoreSnapshot pollSnapshot() throws Exception {
-		final ArrayList<WoTOwnIdentity> ownIdentities = new ArrayList<WoTOwnIdentity>();
-		synchronized(this) {
-			for(WoTOwnIdentity ownIdentity : ownIdentityIterator())
-				ownIdentities.add(ownIdentity);
+		final ArrayList<String> ownIdentityIDs = new ArrayList<String>();
+		synchronized(this) { // Not ownIdentityIterator(): it would send GetOwnIdentities while holding the lock.
+			final Query q = db.query();
+			q.constrain(WoTOwnIdentity.class);
+			for(WoTOwnIdentity ownIdentity : new Persistent.InitializingObjectSet<WoTOwnIdentity>(mFreetalk, q))
+				ownIdentityIDs.add(ownIdentity.getID());
 		}
 		
 		final WoTScoreSnapshot result = new WoTScoreSnapshot();
-		for(WoTOwnIdentity ownIdentity : ownIdentities) {
+		for(String ownIdentityID : ownIdentityIDs) {
 			for(String selection : new String[] { "+", "-" }) {
 				final SimpleFieldSet request = new SimpleFieldSet(true);
 				request.putOverwrite("Message", "GetIdentitiesByScore");
-				request.putOverwrite("Truster", ownIdentity.getID());
+				request.putOverwrite("Truster", ownIdentityID);
 				request.putOverwrite("Selection", selection);
 				request.putOverwrite("Context", Freetalk.WOT_CONTEXT);
 				request.putOverwrite("WantTrustValues", "true");
-				result.addReply(ownIdentity.getID(), sendFCPMessageBlocking(request, null, "Identities").params);
+				result.addReply(ownIdentityID, sendFCPMessageBlocking(request, null, "Identities").params);
 			}
 		}
 		return result;
 	}
 	
 	/**
-	 * Starts fetching the message lists of the identities from which an own identity wants messages, and stops fetching the
-	 * other ones, see {@link #mFetchedIdentityIDs}. Runs at most once per MINIMAL_IDENTITY_FETCH_DELAY, and at the next
-	 * iteration of the main loop after {@link #setTrust(OwnIdentity, Identity, byte, String)}.
+	 * Polls the {@link WoTScoreSnapshot}, then starts fetching the message lists of the identities from which an own identity wants
+	 * messages, and stops fetching the other ones, see {@link #mFetchedIdentityIDs}. Called by the main loop {@link #run()} every
+	 * {@link #POLL_PERIOD}, and at once after {@link #setTrust(OwnIdentity, Identity, byte, String)}.
 	 * 
 	 * Before, Freetalk subscribed to the message list USK of every known identity, also the ones which never post and the ones
 	 * which no own identity wants messages from.
+	 * 
+	 * @return True if a trust was changed during the poll: The snapshot was not kept, and the caller must poll again at once.
 	 */
-	private void updateFetchedIdentities() {
-		synchronized(this) {
-			if((CurrentTimeUTC.getInMillis() - mLastFetchedIdentitiesUpdateTime) < MINIMAL_IDENTITY_FETCH_DELAY)
-				return;
-		}
-		
+	private boolean updateFetchedIdentities() {
 		final WoTScoreSnapshot snapshot;
 		final int trustChangeCount = mTrustChangeCount.get();
 		final long pollStart = CurrentTimeUTC.getInMillis();
@@ -979,9 +1006,8 @@ public final class WoTIdentityManager extends IdentityManager
 			snapshot = pollSnapshot();
 		} catch(Exception e) {
 			Logger.warning(this, "Getting the scores and trusts of the own identities failed, will retry.", e);
-			return;
+			return false;
 		}
-		Logger.normal(this, "Got " + snapshot.size() + " scores from WoT in " + (CurrentTimeUTC.getInMillis() - pollStart) + " ms");
 		final boolean trustChanged;
 		synchronized(mSnapshotLock) {
 			trustChanged = mTrustChangeCount.get() != trustChangeCount;
@@ -990,6 +1016,11 @@ public final class WoTIdentityManager extends IdentityManager
 				mSnapshot = snapshot;
 		}
 		final HashSet<String> wanted = snapshot.getWantedIdentityIDs();
+		Logger.normal(this, "Polled WoT in " + (CurrentTimeUTC.getInMillis() - pollStart) + " ms: " + snapshot.size() + " scores of "
+			+ snapshot.getIdentityCount() + " identities for " + snapshot.getOwnIdentityCount() + " own identities, " + wanted.size()
+			+ " wanted" + (trustChanged ? "; a trust changed meanwhile, not keeping it" : ""));
+		if(trustChanged)
+			return true; // The scores may be from before the new trust: poll again instead of using them
 		
 		synchronized(this) {
 		synchronized(Persistent.transactionLock(db)) {
@@ -1026,15 +1057,16 @@ public final class WoTIdentityManager extends IdentityManager
 				
 				mFetchedIdentityIDs.addAll(started);
 				mFetchedIdentityIDs.removeAll(stopped);
-				if(!trustChanged) // Else run again at the next iteration, with the new trust
-					mLastFetchedIdentitiesUpdateTime = CurrentTimeUTC.getInMillis();
-				Logger.normal(this, "Fetching the message lists of " + mFetchedIdentityIDs.size() + " identities: started "
-					+ started.size() + ", stopped " + stopped.size());
+				if(!started.isEmpty() || !stopped.isEmpty() || logMINOR) {
+					Logger.normal(this, "Fetching the message lists of " + mFetchedIdentityIDs.size() + " identities: started "
+						+ started.size() + ", stopped " + stopped.size());
+				}
 			} catch(RuntimeException e) {
 				Persistent.checkedRollback(db, this, e);
 			}
 		}
 		}
+		return false;
 	}
 	
 	private void onShouldFetchStateChanged(Identity author, boolean oldShouldFetch, boolean newShouldFetch) {
@@ -1321,7 +1353,11 @@ public final class WoTIdentityManager extends IdentityManager
 			"NotSupported", "Freetalk does not handle FCP messages from WoT");
 	}
 	
-	private synchronized boolean connectToWoT() {
+	/**
+	 * Not synchronized: It sends a Ping to WoT, which must not be done while holding the lock of this identity manager.
+	 * {@link #getConnection()} has its own lock.
+	 */
+	private boolean connectToWoT() {
 		final FCPPluginConnection connection;
 		try {
 			connection = getConnection(); /* Reconnects if WoT was unloaded or reloaded */
@@ -1352,25 +1388,44 @@ public final class WoTIdentityManager extends IdentityManager
 		}
 	}
 
+	/**
+	 * The main loop: Every {@link #POLL_PERIOD}, polls WoT, i.e. fetches the own identities and then the {@link WoTScoreSnapshot}, see
+	 * {@link #updateFetchedIdentities()}. Every {@link #THREAD_PERIOD} on average, also fetches the identities and garbage collects them.
+	 * 
+	 * Never runs twice at a time, see {@link #mPollGuard}: {@link #setTrust(OwnIdentity, Identity, byte, String)} may run it while it
+	 * is running already.
+	 */
 	@Override public void run() { 
 		if(logDEBUG) Logger.debug(this, "Main loop running...");
-		 
+		
+		if(!mPollGuard.tryStart()) {
+			if(logDEBUG) Logger.debug(this, "Main loop is running already, it will poll again when it is finished.");
+			return;
+		}
+		
+		boolean pollAgain = false;
 		try {
 			mConnectedToWoT = connectToWoT();
 		
 			if(mConnectedToWoT) {
 				try {
 					fetchOwnIdentities(); // Fetch the own identities first to prevent own-identities from being imported as normal identity...
-					fetchIdentities();
-					garbageCollectIdentities();
+					
+					final long now = CurrentTimeUTC.getInMillis();
+					if(now >= mNextGarbageCollectionTime) {
+						mNextGarbageCollectionTime = now + THREAD_PERIOD/2 + mRandom.nextInt(THREAD_PERIOD);
+						fetchIdentities();
+						garbageCollectIdentities();
+					}
 				} catch (Exception e) {
 					Logger.error(this, "Fetching identities failed.", e);
 				}
-				updateFetchedIdentities();
+				pollAgain = updateFetchedIdentities();
 			}
 		} finally {
-			final long sleepTime =  mConnectedToWoT ? (THREAD_PERIOD/2 + mRandom.nextInt(THREAD_PERIOD)) : WOT_RECONNECT_DELAY;
-			if(logDEBUG) Logger.debug(this, "Sleeping for " + (sleepTime / (60*1000)) + " minutes.");
+			pollAgain |= mPollGuard.finish();
+			final long sleepTime = !mConnectedToWoT ? WOT_RECONNECT_DELAY : (pollAgain ? 0 : POLL_PERIOD);
+			if(logDEBUG) Logger.debug(this, "Sleeping for " + (sleepTime / 1000) + " seconds.");
 			mTicker.queueTimedJob(this, "Freetalk " + this.getClass().getSimpleName(), sleepTime, false, true);
 		}
 		

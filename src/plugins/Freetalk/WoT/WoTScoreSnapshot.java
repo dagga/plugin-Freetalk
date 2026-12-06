@@ -202,4 +202,17 @@ public final class WoTScoreSnapshot {
 			result += values.size();
 		return result;
 	}
+
+	/** Gets the number of distinct identities listed for at least one own identity, for logging. */
+	public int getIdentityCount() {
+		final HashSet<String> result = new HashSet<String>();
+		for(HashMap<String, Values> values : mValues.values())
+			result.addAll(values.keySet());
+		return result.size();
+	}
+
+	/** Gets the number of own identities for which a reply was added, for logging. */
+	public int getOwnIdentityCount() {
+		return mValues.size();
+	}
 }

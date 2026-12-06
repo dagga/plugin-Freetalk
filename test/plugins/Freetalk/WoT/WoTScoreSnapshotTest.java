@@ -43,6 +43,8 @@ public final class WoTScoreSnapshotTest {
 		assertEquals(Byte.valueOf((byte)-100), snapshot.get("own1", "c").trust);
 		assertEquals(20, snapshot.get("own2", "c").score);
 		assertEquals(4, snapshot.size());
+		assertEquals(3, snapshot.getIdentityCount());
+		assertEquals(2, snapshot.getOwnIdentityCount());
 
 		assertNull(snapshot.get("own2", "a")); // Not listed for own2
 		assertNull(snapshot.get("own3", "a")); // Not polled

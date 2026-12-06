@@ -59,6 +59,94 @@ public final class WoTScoreSnapshotTest {
 		assertEquals(1, snapshot.size());
 	}
 
+	@Test public void testLookupAbsentIdentity() throws FSParseException {
+		final WoTScoreSnapshot snapshot = new WoTScoreSnapshot();
+		snapshot.addReply("own1", reply("a", "100", "75"));
+		snapshot.addReply("own1", reply());
+
+		// Not listed for a polled own identity: not in its trust tree, not trusted
+		final WoTScoreSnapshot.Values values = snapshot.lookup("own1", "unknown");
+		assertSame(WoTScoreSnapshot.Values.NOT_LISTED, values);
+		assertFalse(values.hasScore());
+		assertFalse(values.isScorePending());
+		assertNull(values.trust);
+
+		// Own identity not polled: the snapshot cannot tell
+		assertNull(snapshot.lookup("own2", "a"));
+	}
+
+	@Test public void testLookupScoreWithoutTrust() throws FSParseException {
+		final WoTScoreSnapshot snapshot = new WoTScoreSnapshot();
+		snapshot.addReply("own1", reply("a", "-20", "null"));
+
+		final WoTScoreSnapshot.Values values = snapshot.lookup("own1", "a");
+		assertTrue(values.hasScore());
+		assertFalse(values.isScorePending());
+		assertEquals(-20, values.score);
+		assertNull(values.trust);
+	}
+
+	@Test public void testWithTrustIsCopyOnWrite() throws FSParseException {
+		final WoTScoreSnapshot snapshot = new WoTScoreSnapshot();
+		snapshot.addReply("own1", reply("a", "100", "75", "b", "10", "null"));
+		snapshot.addReply("own2", reply("a", "5", "null"));
+
+		final WoTScoreSnapshot changed = snapshot.withTrust("own1", "a", (byte)-50);
+		assertNotSame(snapshot, changed);
+
+		// The published snapshot is unchanged
+		assertEquals(Byte.valueOf((byte)75), snapshot.lookup("own1", "a").trust);
+		assertFalse(snapshot.lookup("own1", "a").isScorePending());
+		assertEquals(3, snapshot.size());
+
+		// The copy has the new trust, and the other pairs as they were
+		assertEquals(Byte.valueOf((byte)-50), changed.lookup("own1", "a").trust);
+		assertEquals(10, changed.lookup("own1", "b").score);
+		assertFalse(changed.lookup("own1", "b").isScorePending());
+		assertEquals(5, changed.lookup("own2", "a").score);
+		assertNull(changed.lookup("own2", "a").trust);
+		assertFalse(changed.lookup("own2", "a").isScorePending());
+		assertEquals(3, changed.size());
+
+		// A copy cannot be built further: it shares its values with the snapshot
+		try {
+			changed.addReply("own1", reply("c", "1", "null"));
+			fail("A copy must not be built further");
+		} catch(IllegalStateException e) {
+		}
+
+		// Own identity not polled: nothing to change
+		assertSame(snapshot, snapshot.withTrust("own3", "a", (byte)1));
+	}
+
+	@Test public void testWithTrustMakesScorePending() throws FSParseException {
+		final WoTScoreSnapshot snapshot = new WoTScoreSnapshot();
+		snapshot.addReply("own1", reply("a", "100", "75"));
+
+		// Listed pair: the trust is known, the new score is not
+		WoTScoreSnapshot changed = snapshot.withTrust("own1", "a", (byte)0);
+		assertTrue(changed.lookup("own1", "a").isScorePending());
+		assertEquals(Byte.valueOf((byte)0), changed.lookup("own1", "a").trust);
+		// Still wanted until the next poll tells the new score
+		assertEquals(new HashSet<String>(Arrays.asList("a")), changed.getWantedIdentityIDs());
+
+		// Pair which was not listed: it must not look out of the trust tree, WoT gave it a score
+		changed = changed.withTrust("own1", "new", (byte)100);
+		final WoTScoreSnapshot.Values values = changed.lookup("own1", "new");
+		assertNotSame(WoTScoreSnapshot.Values.NOT_LISTED, values);
+		assertTrue(values.isScorePending());
+		assertEquals(Byte.valueOf((byte)100), values.trust);
+		assertEquals(new HashSet<String>(Arrays.asList("a")), changed.getWantedIdentityIDs());
+		// The previous change is kept
+		assertTrue(changed.lookup("own1", "a").isScorePending());
+
+		// The next poll replaces the snapshot whole: no pending pair anymore
+		final WoTScoreSnapshot polled = new WoTScoreSnapshot();
+		polled.addReply("own1", reply("a", "40", "0", "new", "100", "100"));
+		assertFalse(polled.lookup("own1", "new").isScorePending());
+		assertEquals(100, polled.lookup("own1", "new").score);
+	}
+
 	@Test(expected = FSParseException.class) public void testAmountMismatch() throws FSParseException {
 		final SimpleFieldSet sfs = reply("a", "1", "null");
 		sfs.putOverwrite("Amount", "2");

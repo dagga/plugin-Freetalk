@@ -152,19 +152,34 @@ public final class WoTIdentityManager extends IdentityManager
 	
 	private boolean mShortestUniqueNicknameCacheNeedsUpdate = true;
 	
+	/**
+	 * Caches what WoT replied to {@code GetIdentity}, for the reads which {@link #mSnapshot} cannot answer: before the first poll,
+	 * own identities as trustees, own identities created after the poll, and scores pending after a
+	 * {@link #setTrust(OwnIdentity, Identity, byte, String)}.
+	 */
 	private WebOfTrustCache mWoTCache = new WebOfTrustCache();
 	
 	/**
 	 * The scores and trusts of the identities with the Freetalk context in the view of each own identity, as of the last
-	 * {@link #updateFetchedIdentities()}, null before it succeeded once and after {@link #setTrust(OwnIdentity, Identity, byte, String)}.
-	 * Read by {@link #getScore(WoTOwnIdentity, WoTIdentity)} and {@link #getTrust(WoTOwnIdentity, WoTIdentity)} after the
-	 * {@link #mWoTCache}, which is more recent, and before asking WoT.
+	 * {@link #updateFetchedIdentities()}, with the trusts which {@link #setTrust(OwnIdentity, Identity, byte, String)} set since.
+	 * Null before the first poll succeeded. Read without lock by {@link #getScore(WoTOwnIdentity, WoTIdentity)} and
+	 * {@link #getTrust(WoTOwnIdentity, WoTIdentity)}, which ask WoT only for what it cannot answer, see
+	 * {@link #getSnapshotValues(WoTOwnIdentity, WoTIdentity)}. A published snapshot is never modified: it is replaced, under
+	 * {@link #mSnapshotLock}.
 	 */
 	private volatile WoTScoreSnapshot mSnapshot = null;
 	
 	/**
-	 * Incremented by {@link #setTrust(OwnIdentity, Identity, byte, String)}. A snapshot polled while it changed may hold the score
-	 * from before the new trust: {@link #updateFetchedIdentities()} then does not keep it, and runs again at the next iteration.
+	 * Taken to replace {@link #mSnapshot} and to increment {@link #mTrustChangeCount}, so a poll and a
+	 * {@link #setTrust(OwnIdentity, Identity, byte, String)} cannot overwrite each other's snapshot. No other lock is taken and no FCP
+	 * message is sent while holding it, so it can be taken while holding any other lock.
+	 */
+	private final Object mSnapshotLock = new Object();
+	
+	/**
+	 * Incremented by {@link #setTrust(OwnIdentity, Identity, byte, String)}, under {@link #mSnapshotLock}. A snapshot polled while
+	 * it changed may hold the score from before the new trust: {@link #updateFetchedIdentities()} then does not publish it, and runs
+	 * again at the next iteration.
 	 */
 	private final AtomicInteger mTrustChangeCount = new AtomicInteger();
 	
@@ -429,9 +444,11 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * Gets the score from the cache, else from the {@link #mSnapshot}, else from WoT, see
-	 * {@link #getScoreFromWoT(WoTOwnIdentity, WoTIdentity)}. A value from the cache can be up to {@link WebOfTrustCache#EXPIRATION_DELAY}
-	 * old, one from the snapshot up to {@link #MINIMAL_IDENTITY_FETCH_DELAY}.
+	 * Gets the score from the {@link #mSnapshot}, without FCP call: a trustee which WoT did not list for the truster is not in its
+	 * trust tree. If the snapshot cannot answer, see {@link #getSnapshotValues(WoTOwnIdentity, WoTIdentity)}, or if the score is
+	 * pending after {@link #setTrust(OwnIdentity, Identity, byte, String)}, gets it from the cache, else from WoT, see
+	 * {@link #getScoreFromWoT(WoTOwnIdentity, WoTIdentity)}. A value from the snapshot is as old as the last poll, one from the cache
+	 * can be up to {@link WebOfTrustCache#EXPIRATION_DELAY} old.
 	 * 
 	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
 	 */
@@ -439,11 +456,16 @@ public final class WoTIdentityManager extends IdentityManager
 		if(mIsUnitTest)
 			return 0;
 		
-		final Object cached = mWoTCache.getScore(truster, trustee);
-		if(ExpiringLRUCache.isMiss(cached)) {
-			final WoTScoreSnapshot.Values values = getSnapshotValues(truster, trustee);
-			return values != null ? values.score : getScoreFromWoT(truster, trustee);
+		final WoTScoreSnapshot.Values values = getSnapshotValues(truster, trustee);
+		if(values != null && !values.isScorePending()) {
+			if(!values.hasScore())
+				throw new NotInTrustTreeException(truster, trustee);
+			return values.score;
 		}
+		
+		final Object cached = mWoTCache.getScore(truster, trustee);
+		if(ExpiringLRUCache.isMiss(cached))
+			return getScoreFromWoT(truster, trustee);
 		if(ExpiringLRUCache.isAbsent(cached))
 			throw new NotInTrustTreeException(truster, trustee);
 		return (Integer)cached;
@@ -471,9 +493,11 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * Gets the trust from the cache, else from the {@link #mSnapshot}, else from WoT, see
-	 * {@link #getTrustFromWoT(WoTOwnIdentity, WoTIdentity)}. A value from the cache can be up to {@link WebOfTrustCache#EXPIRATION_DELAY}
-	 * old, one from the snapshot up to {@link #MINIMAL_IDENTITY_FETCH_DELAY}: To compute a new trust value from the current one, use
+	 * Gets the trust from the {@link #mSnapshot}, without FCP call: a trustee which WoT did not list for the truster, or listed without
+	 * trust value, is not trusted by it. If the snapshot cannot answer, see {@link #getSnapshotValues(WoTOwnIdentity, WoTIdentity)},
+	 * gets it from the cache, else from WoT, see {@link #getTrustFromWoT(WoTOwnIdentity, WoTIdentity)}. A value from the snapshot is
+	 * as old as the last poll or {@link #setTrust(OwnIdentity, Identity, byte, String)}, one from the cache can be up to
+	 * {@link WebOfTrustCache#EXPIRATION_DELAY} old: To compute a new trust value from the current one, use
 	 * {@link #getTrustFromWoT(WoTOwnIdentity, WoTIdentity)}.
 	 * 
 	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
@@ -482,28 +506,33 @@ public final class WoTIdentityManager extends IdentityManager
 		if(mIsUnitTest)
 			return 0;
 		
-		final Object cached = mWoTCache.getTrust(truster, trustee);
-		if(ExpiringLRUCache.isMiss(cached)) {
-			final WoTScoreSnapshot.Values values = getSnapshotValues(truster, trustee);
-			if(values == null)
-				return getTrustFromWoT(truster, trustee);
+		final WoTScoreSnapshot.Values values = getSnapshotValues(truster, trustee);
+		if(values != null) {
 			if(values.trust == null)
 				throw new NotTrustedException(truster, trustee);
 			return values.trust;
 		}
+		
+		final Object cached = mWoTCache.getTrust(truster, trustee);
+		if(ExpiringLRUCache.isMiss(cached))
+			return getTrustFromWoT(truster, trustee);
 		if(ExpiringLRUCache.isAbsent(cached))
 			throw new NotTrustedException(truster, trustee);
 		return (Byte)cached;
 	}
 	
 	/**
-	 * Gets the values of the {@link #mSnapshot}, null if there is none or if the trustee is not in it. The trustee is not in it if it
-	 * has no score in the view of the truster, but also if it has no Freetalk context, or if it was created after the snapshot:
-	 * then the caller must ask WoT.
+	 * Gets the values of the trustee in the view of the truster from the {@link #mSnapshot}, see
+	 * {@link WoTScoreSnapshot#lookup(String, String)}: {@link WoTScoreSnapshot.Values#NOT_LISTED} if WoT did not list it, also when
+	 * it lost the Freetalk context. Null if the snapshot cannot answer, the caller must ask WoT then: before the first poll, if the
+	 * truster was not polled, and if the trustee is an own identity, since WoT never lists own identities in the replies to
+	 * {@code GetIdentitiesByScore}.
 	 */
 	private WoTScoreSnapshot.Values getSnapshotValues(final WoTOwnIdentity truster, final WoTIdentity trustee) {
 		final WoTScoreSnapshot snapshot = mSnapshot;
-		return snapshot != null ? snapshot.get(truster.getID(), trustee.getID()) : null;
+		if(snapshot == null || trustee instanceof WoTOwnIdentity)
+			return null;
+		return snapshot.lookup(truster.getID(), trustee.getID());
 	}
 	
 	/**
@@ -545,8 +574,13 @@ public final class WoTIdentityManager extends IdentityManager
 		sendFCPMessageBlocking(request, null, "TrustSet");
 		mWoTCache.putTrust(wotTruster, wotTrustee, trust);
 		mWoTCache.removeScore(wotTruster, wotTrustee); // WoT computes the new score
-		mTrustChangeCount.incrementAndGet();
-		mSnapshot = null; // Else getScore() would return the score from before the new trust until the next snapshot
+		synchronized(mSnapshotLock) {
+			mTrustChangeCount.incrementAndGet();
+			// A copy: Readers may hold the current snapshot. The score of the pair is pending, getScore() asks WoT until the next poll.
+			final WoTScoreSnapshot snapshot = mSnapshot;
+			if(snapshot != null)
+				mSnapshot = snapshot.withTrust(wotTruster.getID(), wotTrustee.getID(), trust);
+		}
 		// Start or stop fetching the trustee if its score crossed 0. Not synchronized: The caller might hold locks which must be
 		// taken after this identity manager.
 		mLastFetchedIdentitiesUpdateTime = 0;
@@ -948,11 +982,13 @@ public final class WoTIdentityManager extends IdentityManager
 			return;
 		}
 		Logger.normal(this, "Got " + snapshot.size() + " scores from WoT in " + (CurrentTimeUTC.getInMillis() - pollStart) + " ms");
-		// Published before the check: a setTrust() which increments the count after it also sets mSnapshot to null after it.
-		mSnapshot = snapshot;
-		final boolean trustChanged = mTrustChangeCount.get() != trustChangeCount;
-		if(trustChanged)
-			mSnapshot = null;
+		final boolean trustChanged;
+		synchronized(mSnapshotLock) {
+			trustChanged = mTrustChangeCount.get() != trustChangeCount;
+			// Else it may hold a score from before the new trust: keep the current snapshot, in which the score of the pair is pending.
+			if(!trustChanged)
+				mSnapshot = snapshot;
+		}
 		final HashSet<String> wanted = snapshot.getWantedIdentityIDs();
 		
 		synchronized(this) {

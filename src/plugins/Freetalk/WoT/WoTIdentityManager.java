@@ -13,6 +13,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.Identity;
@@ -152,6 +153,20 @@ public final class WoTIdentityManager extends IdentityManager
 	private boolean mShortestUniqueNicknameCacheNeedsUpdate = true;
 	
 	private WebOfTrustCache mWoTCache = new WebOfTrustCache();
+	
+	/**
+	 * The scores and trusts of the identities with the Freetalk context in the view of each own identity, as of the last
+	 * {@link #updateFetchedIdentities()}, null before it succeeded once and after {@link #setTrust(OwnIdentity, Identity, byte, String)}.
+	 * Read by {@link #getScore(WoTOwnIdentity, WoTIdentity)} and {@link #getTrust(WoTOwnIdentity, WoTIdentity)} after the
+	 * {@link #mWoTCache}, which is more recent, and before asking WoT.
+	 */
+	private volatile WoTScoreSnapshot mSnapshot = null;
+	
+	/**
+	 * Incremented by {@link #setTrust(OwnIdentity, Identity, byte, String)}. A snapshot polled while it changed may hold the score
+	 * from before the new trust: {@link #updateFetchedIdentities()} then does not keep it, and runs again at the next iteration.
+	 */
+	private final AtomicInteger mTrustChangeCount = new AtomicInteger();
 	
 	
 	/* These booleans are used for preventing the construction of log-strings if logging is disabled (for saving some cpu cycles) */
@@ -414,8 +429,9 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * Gets the score from the cache, or from WoT if it is not cached, see {@link #getScoreFromWoT(WoTOwnIdentity, WoTIdentity)}.
-	 * The value can be up to {@link WebOfTrustCache#EXPIRATION_DELAY} old.
+	 * Gets the score from the cache, else from the {@link #mSnapshot}, else from WoT, see
+	 * {@link #getScoreFromWoT(WoTOwnIdentity, WoTIdentity)}. A value from the cache can be up to {@link WebOfTrustCache#EXPIRATION_DELAY}
+	 * old, one from the snapshot up to {@link #MINIMAL_IDENTITY_FETCH_DELAY}.
 	 * 
 	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
 	 */
@@ -424,8 +440,10 @@ public final class WoTIdentityManager extends IdentityManager
 			return 0;
 		
 		final Object cached = mWoTCache.getScore(truster, trustee);
-		if(ExpiringLRUCache.isMiss(cached))
-			return getScoreFromWoT(truster, trustee);
+		if(ExpiringLRUCache.isMiss(cached)) {
+			final WoTScoreSnapshot.Values values = getSnapshotValues(truster, trustee);
+			return values != null ? values.score : getScoreFromWoT(truster, trustee);
+		}
 		if(ExpiringLRUCache.isAbsent(cached))
 			throw new NotInTrustTreeException(truster, trustee);
 		return (Integer)cached;
@@ -453,8 +471,9 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * Gets the trust from the cache, or from WoT if it is not cached, see {@link #getTrustFromWoT(WoTOwnIdentity, WoTIdentity)}.
-	 * The value can be up to {@link WebOfTrustCache#EXPIRATION_DELAY} old: To compute a new trust value from the current one, use
+	 * Gets the trust from the cache, else from the {@link #mSnapshot}, else from WoT, see
+	 * {@link #getTrustFromWoT(WoTOwnIdentity, WoTIdentity)}. A value from the cache can be up to {@link WebOfTrustCache#EXPIRATION_DELAY}
+	 * old, one from the snapshot up to {@link #MINIMAL_IDENTITY_FETCH_DELAY}: To compute a new trust value from the current one, use
 	 * {@link #getTrustFromWoT(WoTOwnIdentity, WoTIdentity)}.
 	 * 
 	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
@@ -464,11 +483,27 @@ public final class WoTIdentityManager extends IdentityManager
 			return 0;
 		
 		final Object cached = mWoTCache.getTrust(truster, trustee);
-		if(ExpiringLRUCache.isMiss(cached))
-			return getTrustFromWoT(truster, trustee);
+		if(ExpiringLRUCache.isMiss(cached)) {
+			final WoTScoreSnapshot.Values values = getSnapshotValues(truster, trustee);
+			if(values == null)
+				return getTrustFromWoT(truster, trustee);
+			if(values.trust == null)
+				throw new NotTrustedException(truster, trustee);
+			return values.trust;
+		}
 		if(ExpiringLRUCache.isAbsent(cached))
 			throw new NotTrustedException(truster, trustee);
 		return (Byte)cached;
+	}
+	
+	/**
+	 * Gets the values of the {@link #mSnapshot}, null if there is none or if the trustee is not in it. The trustee is not in it if it
+	 * has no score in the view of the truster, but also if it has no Freetalk context, or if it was created after the snapshot:
+	 * then the caller must ask WoT.
+	 */
+	private WoTScoreSnapshot.Values getSnapshotValues(final WoTOwnIdentity truster, final WoTIdentity trustee) {
+		final WoTScoreSnapshot snapshot = mSnapshot;
+		return snapshot != null ? snapshot.get(truster.getID(), trustee.getID()) : null;
 	}
 	
 	/**
@@ -510,6 +545,8 @@ public final class WoTIdentityManager extends IdentityManager
 		sendFCPMessageBlocking(request, null, "TrustSet");
 		mWoTCache.putTrust(wotTruster, wotTrustee, trust);
 		mWoTCache.removeScore(wotTruster, wotTrustee); // WoT computes the new score
+		mTrustChangeCount.incrementAndGet();
+		mSnapshot = null; // Else getScore() would return the score from before the new trust until the next snapshot
 		// Start or stop fetching the trustee if its score crossed 0. Not synchronized: The caller might hold locks which must be
 		// taken after this identity manager.
 		mLastFetchedIdentitiesUpdateTime = 0;
@@ -860,43 +897,29 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 	
 	/**
-	 * Gets from WoT the IDs of the identities with the Freetalk context which have a score of 0 or more in the view of any own
-	 * identity, i.e. from which an own identity wants messages, see {@link WoTOwnIdentity#wantsMessagesFrom(Identity)}.
-	 * One FCP call per own identity instead of one per identity. Also caches the scores.
+	 * Gets from WoT the scores and trusts of the identities with the Freetalk context in the view of each own identity, like Sone
+	 * does: per own identity, {@code GetIdentitiesByScore} with {@code Truster}, {@code Selection} {@code +} (score of 0 or more)
+	 * then {@code -} (negative score), {@code Context} = Freetalk and {@code WantTrustValues=true}. WoT filters itself, so the replies
+	 * only list the identities which matter to Freetalk. Two FCP calls per own identity instead of one per identity.
 	 */
-	private HashSet<String> getWantedIdentityIDs() throws Exception {
+	private WoTScoreSnapshot pollSnapshot() throws Exception {
 		final ArrayList<WoTOwnIdentity> ownIdentities = new ArrayList<WoTOwnIdentity>();
 		synchronized(this) {
 			for(WoTOwnIdentity ownIdentity : ownIdentityIterator())
 				ownIdentities.add(ownIdentity);
 		}
 		
-		final HashSet<String> result = new HashSet<String>();
+		final WoTScoreSnapshot result = new WoTScoreSnapshot();
 		for(WoTOwnIdentity ownIdentity : ownIdentities) {
-			final SimpleFieldSet request = new SimpleFieldSet(true);
-			request.putOverwrite("Message", "GetIdentitiesByScore");
-			request.putOverwrite("Truster", ownIdentity.getID());
-			request.putOverwrite("Selection", "+"); // Includes 0
-			request.putOverwrite("Context", Freetalk.WOT_CONTEXT);
-			final SimpleFieldSet reply = sendFCPMessageBlocking(request, null, "Identities").params;
-			
-			int idx;
-			for(idx = 0; ; idx++) {
-				final String identityID = reply.get("Identity" + idx);
-				if(identityID == null || identityID.equals(""))
-					break;
-				result.add(identityID);
-				
-				final String score = reply.get("Score" + idx);
-				if(score != null && !score.equals("null")) {
-					try {
-						mWoTCache.putScore(ownIdentity.getID(), identityID, Integer.parseInt(score));
-					} catch(NumberFormatException e) {}
-				}
+			for(String selection : new String[] { "+", "-" }) {
+				final SimpleFieldSet request = new SimpleFieldSet(true);
+				request.putOverwrite("Message", "GetIdentitiesByScore");
+				request.putOverwrite("Truster", ownIdentity.getID());
+				request.putOverwrite("Selection", selection);
+				request.putOverwrite("Context", Freetalk.WOT_CONTEXT);
+				request.putOverwrite("WantTrustValues", "true");
+				result.addReply(ownIdentity.getID(), sendFCPMessageBlocking(request, null, "Identities").params);
 			}
-			
-			if(idx != reply.getInt("Amount"))
-				throw new Exception("Parsed identity count does not match expected amount: expected: " + reply.getInt("Amount") + "; actual amount: " + idx);
 		}
 		return result;
 	}
@@ -915,13 +938,22 @@ public final class WoTIdentityManager extends IdentityManager
 				return;
 		}
 		
-		final HashSet<String> wanted;
+		final WoTScoreSnapshot snapshot;
+		final int trustChangeCount = mTrustChangeCount.get();
+		final long pollStart = CurrentTimeUTC.getInMillis();
 		try {
-			wanted = getWantedIdentityIDs();
+			snapshot = pollSnapshot();
 		} catch(Exception e) {
-			Logger.warning(this, "Getting the identities from which own identities want messages failed, will retry.", e);
+			Logger.warning(this, "Getting the scores and trusts of the own identities failed, will retry.", e);
 			return;
 		}
+		Logger.normal(this, "Got " + snapshot.size() + " scores from WoT in " + (CurrentTimeUTC.getInMillis() - pollStart) + " ms");
+		// Published before the check: a setTrust() which increments the count after it also sets mSnapshot to null after it.
+		mSnapshot = snapshot;
+		final boolean trustChanged = mTrustChangeCount.get() != trustChangeCount;
+		if(trustChanged)
+			mSnapshot = null;
+		final HashSet<String> wanted = snapshot.getWantedIdentityIDs();
 		
 		synchronized(this) {
 		synchronized(Persistent.transactionLock(db)) {
@@ -958,7 +990,8 @@ public final class WoTIdentityManager extends IdentityManager
 				
 				mFetchedIdentityIDs.addAll(started);
 				mFetchedIdentityIDs.removeAll(stopped);
-				mLastFetchedIdentitiesUpdateTime = CurrentTimeUTC.getInMillis();
+				if(!trustChanged) // Else run again at the next iteration, with the new trust
+					mLastFetchedIdentitiesUpdateTime = CurrentTimeUTC.getInMillis();
 				Logger.normal(this, "Fetching the message lists of " + mFetchedIdentityIDs.size() + " identities: started "
 					+ started.size() + ", stopped " + stopped.size());
 			} catch(RuntimeException e) {

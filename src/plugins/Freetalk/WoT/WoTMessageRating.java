@@ -91,7 +91,7 @@ public final class WoTMessageRating extends MessageRating {
 		byte trustValue;
 		
 		try {
-			trustValue = identityManager.getTrust(rater, messageAuthor);
+			trustValue = identityManager.getTrustFromWoT(rater, messageAuthor); // Not cached: We compute the new value from it
 		} catch(NoSuchIdentityException e) {
 			throw e;
 		} catch (NotTrustedException e) {

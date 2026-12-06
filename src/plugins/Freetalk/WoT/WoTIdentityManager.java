@@ -44,9 +44,9 @@ import freenet.pluginmanager.PluginNotFoundException;
 import freenet.pluginmanager.PluginRespirator;
 import freenet.support.Base64;
 import plugins.Freetalk.util.CurrentTimeUTC;
+import plugins.Freetalk.util.ExpiringLRUCache;
 import freenet.support.Executor;
 import freenet.support.IllegalBase64Exception;
-import freenet.support.LRUCache;
 import freenet.support.Logger;
 import freenet.support.SimpleFieldSet;
 import freenet.support.TrivialTicker;
@@ -395,16 +395,38 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
+	 * Gets the score from the cache, or from WoT if it is not cached, see {@link #getScoreFromWoT(WoTOwnIdentity, WoTIdentity)}.
+	 * The value can be up to {@link WebOfTrustCache#EXPIRATION_DELAY} old.
+	 * 
 	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
 	 */
 	public int getScore(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotInTrustTreeException, Exception {
 		if(mIsUnitTest)
 			return 0;
 		
+		final Object cached = mWoTCache.getScore(truster, trustee);
+		if(ExpiringLRUCache.isMiss(cached))
+			return getScoreFromWoT(truster, trustee);
+		if(ExpiringLRUCache.isAbsent(cached))
+			throw new NotInTrustTreeException(truster, trustee);
+		return (Integer)cached;
+	}
+	
+	/**
+	 * Gets the score from WoT, with a blocking FCP call, and caches it.
+	 * 
+	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
+	 */
+	public int getScoreFromWoT(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotInTrustTreeException, Exception {
+		if(mIsUnitTest)
+			return 0;
+		
 		final String score = getProperty(truster, trustee, "Score");
 		
-		if(score.equals("null"))
+		if(score.equals("null")) {
+			mWoTCache.putScoreAbsent(truster, trustee);
 			throw new NotInTrustTreeException(truster, trustee);
+		}
 		
 		final int value = Integer.parseInt(score);
 		mWoTCache.putScore(truster, trustee, value);
@@ -412,16 +434,39 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
+	 * Gets the trust from the cache, or from WoT if it is not cached, see {@link #getTrustFromWoT(WoTOwnIdentity, WoTIdentity)}.
+	 * The value can be up to {@link WebOfTrustCache#EXPIRATION_DELAY} old: To compute a new trust value from the current one, use
+	 * {@link #getTrustFromWoT(WoTOwnIdentity, WoTIdentity)}.
+	 * 
 	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
 	 */
 	public byte getTrust(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotTrustedException, Exception {
 		if(mIsUnitTest)
 			return 0;
 		
+		final Object cached = mWoTCache.getTrust(truster, trustee);
+		if(ExpiringLRUCache.isMiss(cached))
+			return getTrustFromWoT(truster, trustee);
+		if(ExpiringLRUCache.isAbsent(cached))
+			throw new NotTrustedException(truster, trustee);
+		return (Byte)cached;
+	}
+	
+	/**
+	 * Gets the trust from WoT, with a blocking FCP call, and caches it.
+	 * 
+	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
+	 */
+	public byte getTrustFromWoT(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotTrustedException, Exception {
+		if(mIsUnitTest)
+			return 0;
+		
 		final String trust = getProperty(truster, trustee, "Trust");
 		
-		if(trust.equals("null"))
+		if(trust.equals("null")) {
+			mWoTCache.putTrustAbsent(truster, trustee);
 			throw new NotTrustedException(truster, trustee);
+		}
 		
 		final byte value = Byte.parseByte(trust);
 		mWoTCache.putTrust(truster, trustee, value);
@@ -445,6 +490,7 @@ public final class WoTIdentityManager extends IdentityManager
 
 		sendFCPMessageBlocking(request, null, "TrustSet");
 		mWoTCache.putTrust(wotTruster, wotTrustee, trust);
+		mWoTCache.removeScore(wotTruster, wotTrustee); // WoT computes the new score
 	}
 
 	/**
@@ -1272,77 +1318,85 @@ public final class WoTIdentityManager extends IdentityManager
 		return nickname;
 	}
 	
-	private final class WebOfTrustCache {
+	/**
+	 * Caches the trust and score values which we got from WoT, including the absence of a value, so the web interface and the
+	 * checks of {@link WoTOwnIdentity#wantsMessagesFrom(Identity)} do not need a blocking FCP call for every message.
+	 */
+	private static final class WebOfTrustCache {
 		public static final long EXPIRATION_DELAY = 5 * 60 * 1000;
 		
-		private final class TrustKey implements Comparable<TrustKey> {
+		/**
+		 * Enough for the scores of all identities of a node which knows some thousands, as seen by a few own identities.
+		 * An entry needs about 200 bytes.
+		 */
+		public static final int MAX_SIZE = 16 * 1024;
+		
+		private static final class TrustKey {
 			public final String mTrusterID;
 			public final String mTrusteeID;
 			
 			public TrustKey(final WoTTrust trust) {
-				mTrusterID = trust.getTruster().getID();
-				mTrusteeID = trust.getTrustee().getID();
+				this(trust.getTruster().getID(), trust.getTrustee().getID());
 			}
 			
 			public TrustKey(final WoTIdentity truster, final WoTIdentity trustee) {
-				mTrusterID = truster.getID();
-				mTrusteeID = trustee.getID();
+				this(truster.getID(), trustee.getID());
+			}
+			
+			private TrustKey(final String trusterID, final String trusteeID) {
+				mTrusterID = trusterID;
+				mTrusteeID = trusteeID;
 			}
 			
 			@Override
 			public boolean equals(final Object o) {
+				if(!(o instanceof TrustKey))
+					return false;
 				final TrustKey other = (TrustKey)o;
 				return mTrusterID.equals(other.mTrusterID) && mTrusteeID.equals(other.mTrusteeID);
 			}
 			
 			@Override
 			public int hashCode() {
-				return mTrusterID.hashCode() ^ mTrusteeID.hashCode();
-			}
-
-			@Override
-			public int compareTo(TrustKey o) {
-				int cmp = mTrusterID.compareTo(o.mTrusterID);
-				if(cmp != 0) return cmp;
-				return mTrusteeID.compareTo(o.mTrusteeID);
+				return mTrusterID.hashCode() * 31 + mTrusteeID.hashCode();
 			}
 		}
 		
-		private final LRUCache<TrustKey, Byte> mTrustCache = new LRUCache<TrustKey, Byte>(256, EXPIRATION_DELAY);
-		private final LRUCache<TrustKey, Integer> mScoreCache = new LRUCache<TrustKey, Integer>(256, EXPIRATION_DELAY);
+		private final ExpiringLRUCache<TrustKey, Byte> mTrustCache = new ExpiringLRUCache<TrustKey, Byte>(MAX_SIZE, EXPIRATION_DELAY);
+		private final ExpiringLRUCache<TrustKey, Integer> mScoreCache = new ExpiringLRUCache<TrustKey, Integer>(MAX_SIZE, EXPIRATION_DELAY);
 		
-		// TODO: Create getter methods in WoTIdentityManager which actually use this caching function...
-		public synchronized byte getTrust(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotTrustedException, Exception {
-			{
-				final Byte cachedValue = mTrustCache.get(new TrustKey(truster, trustee));
-				if(cachedValue != null)
-					return cachedValue;
-			}
-			
-			return WoTIdentityManager.this.getTrust(truster, trustee);	// This will update the cache
-		}
-
-		// TODO: Create getter methods in WoTIdentityManager which actually use this caching function...
-		public synchronized int getScore(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotInTrustTreeException, Exception {
-			{
-				final Integer cachedValue = mScoreCache.get(new TrustKey(truster, trustee));
-				if(cachedValue != null)
-					return cachedValue;
-			}
-			
-			return WoTIdentityManager.this.getScore(truster, trustee);	// This will update the cache
+		/** @see ExpiringLRUCache#get(Object) */
+		public Object getTrust(final WoTOwnIdentity truster, final WoTIdentity trustee) {
+			return mTrustCache.get(new TrustKey(truster, trustee));
 		}
 		
-		public synchronized void putTrust(final WoTIdentity truster, final WoTIdentity trustee, final byte value) {
+		/** @see ExpiringLRUCache#get(Object) */
+		public Object getScore(final WoTOwnIdentity truster, final WoTIdentity trustee) {
+			return mScoreCache.get(new TrustKey(truster, trustee));
+		}
+		
+		public void putTrust(final WoTIdentity truster, final WoTIdentity trustee, final byte value) {
 			mTrustCache.put(new TrustKey(truster, trustee), value);
 		}
 		
-		public synchronized void putTrust(final WoTTrust trust) {
+		public void putTrust(final WoTTrust trust) {
 			mTrustCache.put(new TrustKey(trust), trust.getValue());
 		}
 		
-		public synchronized void putScore(final WoTOwnIdentity truster, final WoTIdentity trustee, final int value) {
+		public void putTrustAbsent(final WoTIdentity truster, final WoTIdentity trustee) {
+			mTrustCache.putAbsent(new TrustKey(truster, trustee));
+		}
+		
+		public void putScore(final WoTOwnIdentity truster, final WoTIdentity trustee, final int value) {
 			mScoreCache.put(new TrustKey(truster, trustee), value);
+		}
+		
+		public void putScoreAbsent(final WoTOwnIdentity truster, final WoTIdentity trustee) {
+			mScoreCache.putAbsent(new TrustKey(truster, trustee));
+		}
+		
+		public void removeScore(final WoTOwnIdentity truster, final WoTIdentity trustee) {
+			mScoreCache.remove(new TrustKey(truster, trustee));
 		}
 
 	}

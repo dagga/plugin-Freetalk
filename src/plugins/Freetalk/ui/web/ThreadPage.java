@@ -58,6 +58,12 @@ public final class ThreadPage extends WebPageImpl {
 	private final boolean mMarktThreadAsUnread;
 	
 	private boolean mFirstUnread = true;
+	
+	/**
+	 * The trust counts of each author shown on this page, see {@link #getTrustCounts(Identity)}. Key = ID of the author.
+	 * An author usually writes several messages of a thread, and each count is a blocking FCP call to WoT.
+	 */
+	private final HashMap<String, int[]> mTrustCounts = new HashMap<String, int[]>();
 
 	private static final DateFormat mLocalDateFormat = DateFormat.getDateTimeInstance();
 
@@ -519,11 +525,31 @@ public final class ThreadPage extends WebPageImpl {
 		}
 	}
 
-	private void addTrustersInfo(HTMLNode parent, Identity author) throws Exception {
-		WoTIdentityManager identityManager = (WoTIdentityManager)mFreetalk.getIdentityManager();
+	/**
+	 * @return The amounts of identities which trust the author, which distrust him, which he trusts and which he distrusts, as
+	 *     queried from WoT once per page.
+	 */
+	private int[] getTrustCounts(Identity author) throws Exception {
+		int[] counts = mTrustCounts.get(author.getID());
+		
+		if(counts == null) {
+			WoTIdentityManager identityManager = (WoTIdentityManager)mFreetalk.getIdentityManager();
+			counts = new int[] {
+				identityManager.getReceivedTrustsCount(author, 1),
+				identityManager.getReceivedTrustsCount(author, -1),
+				identityManager.getGivenTrustsCount(author, 1),
+				identityManager.getGivenTrustsCount(author, -1)
+			};
+			mTrustCounts.put(author.getID(), counts);
+		}
+		
+		return counts;
+	}
 
-		int trustedBy = identityManager.getReceivedTrustsCount(author, 1);
-		int distrustedBy = identityManager.getReceivedTrustsCount(author, -1);
+	private void addTrustersInfo(HTMLNode parent, Identity author) throws Exception {
+		final int[] counts = getTrustCounts(author);
+		int trustedBy = counts[0];
+		int distrustedBy = counts[1];
 
 		parent.addChild("abbr", new String[]{"title", "class"}, new String[]{ l10n().getString("Common.WebOfTrust.TrustedByCount.Description"), "trust-count"},
 				String.valueOf(trustedBy));
@@ -535,10 +561,9 @@ public final class ThreadPage extends WebPageImpl {
 	}
 
 	private void addTrusteesInfo(HTMLNode parent, Identity author) throws Exception {
-		WoTIdentityManager identityManager = (WoTIdentityManager)mFreetalk.getIdentityManager();
-
-		int trustsCount = identityManager.getGivenTrustsCount(author, 1);
-		int distrustsCount = identityManager.getGivenTrustsCount(author, -1);
+		final int[] counts = getTrustCounts(author);
+		int trustsCount = counts[2];
+		int distrustsCount = counts[3];
 
 		parent.addChild("abbr", new String[]{"title", "class"},
 				new String[]{ l10n().getString("Common.WebOfTrust.PositiveGivenTrustsCount.Description"), "trust-count"},

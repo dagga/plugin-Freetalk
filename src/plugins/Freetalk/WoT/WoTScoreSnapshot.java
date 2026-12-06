@@ -3,9 +3,12 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.WoT;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 
 import freenet.node.FSParseException;
 import freenet.support.SimpleFieldSet;
@@ -22,8 +25,32 @@ import freenet.support.SimpleFieldSet;
  *
  * Once an own identity was polled, the snapshot answers for it without asking WoT, see {@link #lookup(String, String)}: an identity
  * which WoT did not list has no score in its view, i.e. is not in its trust tree, and has no trust from it.
+ *
+ * The replies also hold the request URI and nickname of each identity, from which {@link WoTIdentityManager} imports the identities,
+ * see {@link #getImportableIdentityIDs()}.
  */
 public final class WoTScoreSnapshot {
+
+	/** The fields of an identity which {@link WoTIdentityManager} needs to import it, as WoT sent them. */
+	public static final class IdentityData {
+		/** The request URI of the identity, null if WoT did not send it. */
+		public final String requestURI;
+		/**
+		 * The nickname of the identity, null or empty if WoT did not send one: WoT sends an empty nickname for an identity which
+		 * published an invalid one in its first inserts, until it publishes a valid one.
+		 */
+		public final String nickname;
+
+		IdentityData(final String requestURI, final String nickname) {
+			this.requestURI = requestURI;
+			this.nickname = nickname;
+		}
+
+		/** Whether the identity can be imported, see {@link #nickname}. */
+		public boolean hasNickname() {
+			return nickname != null && nickname.length() != 0;
+		}
+	}
 
 	/** The values which an own identity gives to an identity. */
 	public static final class Values {
@@ -73,16 +100,24 @@ public final class WoTScoreSnapshot {
 	 */
 	private final HashMap<String, HashMap<String, Values>> mValues;
 
+	/**
+	 * Key = ID of an identity listed for at least one own identity, value = its fields. Shared between a snapshot and its copies by
+	 * {@link #withTrust(String, String, byte)}: it must not be modified once the snapshot is built.
+	 */
+	private final HashMap<String, IdentityData> mIdentities;
+
 	/** True if this snapshot is a copy made by {@link #withTrust(String, String, byte)}: it cannot be built further. */
 	private final boolean mIsCopy;
 
 	/** Creates an empty snapshot, to be built with {@link #addReply(String, SimpleFieldSet)}. */
 	public WoTScoreSnapshot() {
-		this(new HashMap<String, HashMap<String, Values>>(), false);
+		this(new HashMap<String, HashMap<String, Values>>(), new HashMap<String, IdentityData>(), false);
 	}
 
-	private WoTScoreSnapshot(final HashMap<String, HashMap<String, Values>> values, final boolean isCopy) {
+	private WoTScoreSnapshot(final HashMap<String, HashMap<String, Values>> values, final HashMap<String, IdentityData> identities,
+			final boolean isCopy) {
 		mValues = values;
+		mIdentities = identities;
 		mIsCopy = isCopy;
 	}
 
@@ -92,7 +127,8 @@ public final class WoTScoreSnapshot {
 	 * @param ownIdentityID The ID of the own identity which was sent as {@code Truster}.
 	 * @param reply The {@code Identities} message sent by WoT, with {@code WantTrustValues=true}. The identities have the fields
 	 *     {@code Identity<i>}, {@code Score<i>} and {@code Trust<i>}, which WoT keeps for older clients and which Freetalk already
-	 *     parses in {@link WoTIdentityManager}.
+	 *     parses in {@link WoTIdentityManager}, and also {@code RequestURI<i>} and {@code Nickname<i>}, like the reply to
+	 *     {@code GetOwnIdentities}.
 	 * @throws FSParseException If a field is missing or invalid, or if the number of identities does not match {@code Amount}.
 	 */
 	public void addReply(final String ownIdentityID, final SimpleFieldSet reply) throws FSParseException {
@@ -125,6 +161,7 @@ public final class WoTScoreSnapshot {
 			} catch(NumberFormatException e) {
 				throw new FSParseException("Invalid score or trust of identity " + identityID, e);
 			}
+			mIdentities.put(identityID, new IdentityData(reply.get("RequestURI" + idx), reply.get("Nickname" + idx)));
 		}
 
 		if(idx != amount)
@@ -176,7 +213,7 @@ public final class WoTScoreSnapshot {
 		newValues.put(identityID, old != null ? new Values(old.score, trust, old.mHasScore, true) : new Values(0, trust, false, true));
 		final HashMap<String, HashMap<String, Values>> newAllValues = new HashMap<String, HashMap<String, Values>>(mValues);
 		newAllValues.put(ownIdentityID, newValues);
-		return new WoTScoreSnapshot(newAllValues, true);
+		return new WoTScoreSnapshot(newAllValues, mIdentities, true);
 	}
 
 	/**
@@ -191,6 +228,41 @@ public final class WoTScoreSnapshot {
 				if(entry.getValue().hasScore() && entry.getValue().score >= 0)
 					result.add(entry.getKey());
 			}
+		}
+		return result;
+	}
+
+	/**
+	 * Gets the IDs of the identities which {@link WoTIdentityManager} imports and keeps: the ones from which at least one own identity
+	 * wants messages, see {@link #getWantedIdentityIDs()}, and which have a nickname, see {@link IdentityData#hasNickname()}. That is
+	 * the union of the replies with {@code Selection} {@code +}, the set which the {@code GetIdentitiesByScore} without
+	 * {@code Truster} returned before: WoT listed in it, for each own identity, the identities with a score of 0 or more.
+	 */
+	public HashSet<String> getImportableIdentityIDs() {
+		final HashSet<String> result = getWantedIdentityIDs();
+		for(Iterator<String> i = result.iterator(); i.hasNext(); ) {
+			final IdentityData identity = mIdentities.get(i.next());
+			if(identity == null || !identity.hasNickname())
+				i.remove();
+		}
+		return result;
+	}
+
+	/** Gets the fields of the given identity, null if it was not listed for any own identity. */
+	public IdentityData getIdentityData(final String identityID) {
+		return mIdentities.get(identityID);
+	}
+
+	/**
+	 * Gets the given IDs which are not in the known ones, all of them if {@code known} is null.
+	 * {@link WoTIdentityManager} uses it to only look up in its database the identities which it did not import or find at the
+	 * previous poll.
+	 */
+	public static ArrayList<String> getUnknownIDs(final Set<String> ids, final Set<String> known) {
+		final ArrayList<String> result = new ArrayList<String>(ids.size());
+		for(String id : ids) {
+			if(known == null || !known.contains(id))
+				result.add(id);
 		}
 		return result;
 	}

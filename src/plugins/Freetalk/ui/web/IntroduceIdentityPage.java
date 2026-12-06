@@ -7,6 +7,7 @@ import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.WoT.WoTIdentityManager;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
 import plugins.Freetalk.exceptions.NoSuchTaskException;
+import plugins.Freetalk.tasks.PersistentTaskManager;
 import plugins.Freetalk.tasks.WoT.IntroduceIdentityTask;
 import freenet.clients.http.RedirectException;
 import freenet.l10n.BaseL10n;
@@ -33,57 +34,71 @@ public final class IntroduceIdentityPage extends TaskPage {
 
 	public IntroduceIdentityPage(WebInterface myWebInterface, WoTOwnIdentity viewer, HTTPRequest request, BaseL10n _baseL10n) {
 		super(myWebInterface, viewer, request, _baseL10n);
-		
+
 		mIdentityManager = (WoTIdentityManager)mFreetalk.getIdentityManager();
-		
-		synchronized(mFreetalk.getTaskManager()) {
-			IntroduceIdentityTask myTask;
-			
-			try {
-				myTask = (IntroduceIdentityTask)mFreetalk.getTaskManager().getTask(mTaskID);
-			} catch(NoSuchTaskException e) {
-				throw new IllegalArgumentException(e);
-			}
-			
+
+		final PersistentTaskManager taskManager = mFreetalk.getTaskManager();
+
+		synchronized(taskManager) {
+			final IntroduceIdentityTask myTask = getTask(taskManager);
+
 			if(request.isPartSet("Postpone")) {
 				myTask.onHideForSomeTime();
 				mNumberOfPuzzles = 0;
 				mWasPostponed = true;
 				return;
-			} else
-				mWasPostponed = false;
-			
-			if(!request.isPartSet("SolvePuzzles")) {
-				// We received an invalid request
-				mNumberOfPuzzles = 0;
-				return;
 			}
+		}
 
-			int idx = 0;
+		mWasPostponed = false;
 
-			while(request.isPartSet("PuzzleID" + idx)) {
-				String id = request.getPartAsString("PuzzleID" + idx, 128);
-				String solution = request.getPartAsString("Solution" + id, 32); /* TODO: replace "32" with the maximal solution length */
+		if(!request.isPartSet("SolvePuzzles")) {
+			// We received an invalid request
+			mNumberOfPuzzles = 0;
+			return;
+		}
 
-				if(!solution.trim().equals("")) {
+		// Not while holding the lock of the task manager: Each solution is sent to WoT, which may be slow.
+		int solvedCount = 0;
+		int idx = 0;
 
-					try {
-						mIdentityManager.solveIntroductionPuzzle((WoTOwnIdentity)mOwnIdentity, id, solution);
+		while(request.isPartSet("PuzzleID" + idx)) {
+			String id = request.getPartAsString("PuzzleID" + idx, 128);
+			String solution = request.getPartAsString("Solution" + id, 32); /* TODO: replace "32" with the maximal solution length */
 
-						myTask.onPuzzleSolved();
-					}
-					catch(Exception e) {
-						/* The identity or the puzzle might have been deleted here */
-						Logger.error(this, "solveIntroductionPuzzle() failed", e);
-					}
+			if(!solution.trim().equals("")) {
+
+				try {
+					mIdentityManager.solveIntroductionPuzzle((WoTOwnIdentity)mOwnIdentity, id, solution);
+					++solvedCount;
 				}
-				++idx;
+				catch(Exception e) {
+					/* The identity or the puzzle might have been deleted here */
+					Logger.error(this, "solveIntroductionPuzzle() failed", e);
+				}
 			}
-			
+			++idx;
+		}
+
+		synchronized(taskManager) {
+			final IntroduceIdentityTask myTask = getTask(taskManager);
+
+			for(int i = 0; i < solvedCount; ++i)
+				myTask.onPuzzleSolved();
+
 			mNumberOfPuzzles = myTask.getNumberOfPuzzlesToSolve();
 		}
 	}
-	
+
+	/** You have to synchronize on the task manager when using this function. */
+	private IntroduceIdentityTask getTask(PersistentTaskManager taskManager) {
+		try {
+			return (IntroduceIdentityTask)taskManager.getTask(mTaskID);
+		} catch(NoSuchTaskException e) {
+			throw new IllegalArgumentException(e);
+		}
+	}
+
 	protected void showPuzzles() throws RedirectException {
 		HTMLNode contentBox = addAlertBox(l10n().getString("IntroduceIdentityPage.IntroduceIdentity.Header"));
 		

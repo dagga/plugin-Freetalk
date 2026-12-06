@@ -13,6 +13,7 @@ import plugins.Freetalk.WoT.WoTMessageManager;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
 import plugins.Freetalk.exceptions.NoSuchBoardException;
 import plugins.Freetalk.exceptions.NoSuchFetchFailedMarkerException;
+import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 import plugins.Freetalk.exceptions.NotInTrustTreeException;
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
@@ -110,6 +111,8 @@ public class NotFetchedMessagesPage extends WebPageImpl {
 							authorScore = Integer.toString(score);
 					} catch(NotInTrustTreeException e) {
 						authorScore = l10n().getString("Common.WebOfTrust.ScoreNull");
+					} catch(NotFetchedFromWoTYetException e) {
+						// Shown as "?": Being fetched in the background, it must not be fetched while holding the lock.
 					} catch(Exception e) {
 						Logger.error(this, "getScoreFor() failed", e);
 					}

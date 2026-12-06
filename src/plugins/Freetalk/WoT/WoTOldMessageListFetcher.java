@@ -18,6 +18,7 @@ import plugins.Freetalk.MessageList;
 import plugins.Freetalk.MessageListFetcher;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NoSuchMessageListException;
+import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 import plugins.Freetalk.exceptions.WoTDisconnectedException;
 import freenet.client.FetchContext;
 import freenet.client.FetchException;
@@ -169,9 +170,9 @@ public final class WoTOldMessageListFetcher extends TransferThread implements Me
 	 * Finds the identities which have an old message list which was not fetched yet, which an own identity wants messages from,
 	 * and which we did not fetch from recently (see {@link #mIdentities}).
 	 * 
-	 * It queries the database first, and asks for the scores (cached by the identity manager, else from WoT) only for the
-	 * identities which have such a list. It does not search while the identity manager is not connected to WoT, and stops if
-	 * the connection is lost, to avoid an error for each identity.
+	 * It queries the database first, and asks for the scores (from the identity manager, which fetches the unknown ones in the
+	 * background) only for the identities which have such a list. It does not search while the identity manager is not connected to
+	 * WoT, and stops if the connection is lost, to avoid an error for each identity.
 	 * 
 	 * Must be called without holding the lock of this fetcher.
 	 */
@@ -233,6 +234,8 @@ public final class WoTOldMessageListFetcher extends TransferThread implements Me
 				throw e;
 			} catch(NoSuchIdentityException e) {
 				// The own identity was deleted meanwhile, ignore
+			} catch(NotFetchedFromWoTYetException e) {
+				// Being fetched in the background, the next search finds it
 			} catch(Exception e) {
 				Logger.error(WoTOldMessageListFetcher.class, "wantsMessagesFrom() failed, skipping the own identity " + ownIdentity, e);
 			}

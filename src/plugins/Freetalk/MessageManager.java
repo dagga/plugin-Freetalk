@@ -732,15 +732,15 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	}
 	
 	/**
-	 * Asks the identity manager whether the subscriber wants messages from each of the given authors. The identity manager caches
-	 * the answers, so adding or checking their messages afterwards, while holding the database lock, does not need to call WoT for
-	 * each message. Must be called without holding any lock: it can call WoT for each author.
+	 * Makes the identity manager get from WoT whether the subscriber wants messages from each of the given authors, if it does not know
+	 * it yet, see {@link IdentityManager#prefetchWantedState(OwnIdentity, Identity)}: Adding or checking their messages afterwards,
+	 * while holding the database lock, must not wait for WoT. Must be called without holding any lock: it can call WoT for each author.
 	 * Failures are ignored: The check is done again when the message is added or checked.
 	 */
-	protected static void prefetchWantedStates(final OwnIdentity subscriber, final Collection<Identity> authors) {
+	private void prefetchWantedStates(final OwnIdentity subscriber, final Collection<Identity> authors) {
 		for(Identity author : authors) {
 			try {
-				subscriber.wantsMessagesFrom(author);
+				mIdentityManager.prefetchWantedState(subscriber, author);
 			} catch(Exception e) {
 				if(logDEBUG) Logger.debug(MessageManager.class, "wantsMessagesFrom() failed for " + author, e);
 			}

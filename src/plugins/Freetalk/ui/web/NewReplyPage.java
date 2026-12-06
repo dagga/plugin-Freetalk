@@ -15,6 +15,7 @@ import plugins.Freetalk.Quoting;
 import plugins.Freetalk.SubscribedBoard;
 import plugins.Freetalk.SubscribedBoard.BoardThreadLink;
 import plugins.Freetalk.WoT.WoTIdentity;
+import plugins.Freetalk.WoT.WoTIdentityManager;
 import plugins.Freetalk.WoT.WoTMessage;
 import plugins.Freetalk.WoT.WoTMessageManager;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
@@ -232,7 +233,10 @@ public class NewReplyPage extends WebPageImpl {
 		Byte currentTrust = null;
 
 		try {
-			currentTrust = mFreetalk.getIdentityManager().getTrust((WoTOwnIdentity)mOwnIdentity, (WoTIdentity)identity);
+			final WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
+			// No lock is held here, so we may wait for WoT if the trust is neither in the last poll nor in the cache.
+			identityManager.fetchValuesIfUnknown((WoTOwnIdentity)mOwnIdentity, (WoTIdentity)identity);
+			currentTrust = identityManager.getTrust((WoTOwnIdentity)mOwnIdentity, (WoTIdentity)identity);
 		} catch(NotTrustedException e) {
 
 		} catch (Exception e) {

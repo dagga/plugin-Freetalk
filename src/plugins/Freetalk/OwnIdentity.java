@@ -48,7 +48,13 @@ public interface OwnIdentity extends Identity {
 
 	
 	/**
-	 * @throws Exception If the decision cannot be made right now. Practically this means that the connection to the WoT plugin is not working right now.
+	 * Never waits for WoT: It is called while holding locks, for example the ones of a board and of the database while adding a
+	 * message. Call {@link IdentityManager#prefetchWantedState(OwnIdentity, Identity)} before, without holding any lock, to make it
+	 * able to answer.
+	 *
+	 * @throws Exception If the decision cannot be made right now, for example
+	 *     {@link plugins.Freetalk.exceptions.NotFetchedFromWoTYetException} if the identity manager did not get the score from WoT
+	 *     yet: it gets it in the background.
 	 */
 	public boolean wantsMessagesFrom(Identity identity) throws Exception;
 }

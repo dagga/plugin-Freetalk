@@ -16,6 +16,7 @@ import plugins.Freetalk.WoT.WoTIdentityManager;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
 import plugins.Freetalk.exceptions.NoSuchBoardException;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
+import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 import plugins.Freetalk.exceptions.NotInTrustTreeException;
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
@@ -139,6 +140,8 @@ public final class BoardPage extends WebPageImpl {
 					} catch(NoSuchIdentityException e) { 
 					} catch(NotInTrustTreeException e) {
 						authorScore = l10n().getString("Common.WebOfTrust.ScoreNull");
+					} catch(NotFetchedFromWoTYetException e) {
+						// Shown as "?": Being fetched in the background, it must not be fetched while holding the locks.
 					} catch(Exception e) {
 						Logger.error(this, "getScoreFor() failed", e);
 					}

@@ -73,15 +73,26 @@ public abstract class PersistentTask extends Persistent {
 	}
 
 	/**
+	 * Called by the task manager before {@link #process()}, without holding any lock: Gets from WoT what {@link #process()} needs,
+	 * since it runs while holding the locks of the identity manager, the message manager and the task manager, and must not wait for
+	 * WoT then. Must not modify the database. The default implementation does nothing.
+	 */
+	protected void prepareProcessing() {
+	}
+
+	/**
 	 * ATTENTION: The process method must synchronize on this PersistentTask and then on the database lock when storing
 	 * modifications to itself.
+	 *
+	 * Must not wait for WoT, see {@link #prepareProcessing()}.
 	 */
 	protected abstract void process();
 	
 	/**
-	 * ATTENTION: Returned web page objects MUST NOT synchronize on the identity manager or message manager.
+	 * ATTENTION: The constructor of the returned web page object MUST NOT synchronize on the identity manager or message manager.
 	 * The reason is that WebPageImpl.toHTML() locks the PersistentTaskManager before calling display() but does not lock
 	 * the IdentityManager and MessageManager before - the locking order requires those to be locked before the task manager.
+	 * WebPageImpl.toHTML() shows the returned page after freeing the lock of the task manager, so the page may ask WoT.
 	 */
 	public abstract WebPage display(WebInterface myWebInterface);
 	

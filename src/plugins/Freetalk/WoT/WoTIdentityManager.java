@@ -24,6 +24,7 @@ import plugins.Freetalk.Persistent;
 import plugins.Freetalk.exceptions.DuplicateIdentityException;
 import plugins.Freetalk.exceptions.InvalidParameterException;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
+import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 import plugins.Freetalk.exceptions.NotInTrustTreeException;
 import plugins.Freetalk.exceptions.NotTrustedException;
 import plugins.Freetalk.exceptions.WoTDisconnectedException;
@@ -183,20 +184,41 @@ public final class WoTIdentityManager extends IdentityManager
 	
 	/**
 	 * Taken to replace {@link #mSnapshot} and to increment {@link #mTrustChangeCount}, so a poll and a
-	 * {@link #setTrust(OwnIdentity, Identity, byte, String)} cannot overwrite each other's snapshot, and to cache the trust in
-	 * {@link #mWoTCache}. No other lock is taken and no FCP message is sent while holding it, except the one of the cache, so it can be
-	 * taken while holding any other lock.
+	 * {@link #setTrust(OwnIdentity, Identity, byte, String)} cannot overwrite each other's snapshot. Also taken to cache the values
+	 * which depend on that count, see {@link #fetchValuesFromWoT(String, String)}. No other lock is taken, except the one of the cache,
+	 * and no FCP message is sent while holding it, so it can be taken while holding any other lock.
 	 */
 	private final Object mSnapshotLock = new Object();
 	
 	/**
 	 * Incremented by {@link #setTrust(OwnIdentity, Identity, byte, String)}, under {@link #mSnapshotLock}. A snapshot polled while
 	 * it changed may hold the score from before the new trust: {@link #updateFetchedIdentities(boolean)} then does not publish it, and the
-	 * main loop polls again at once. Likewise, {@link #getTrustFromWoT(WoTOwnIdentity, WoTIdentity)} does not cache a reply received
-	 * while it changed.
+	 * main loop polls again at once. Likewise, {@link #fetchValuesFromWoT(String, String)} does not cache a reply received while it
+	 * changed.
 	 */
 	private final AtomicInteger mTrustChangeCount = new AtomicInteger();
 	
+	/** The maximal amount of pairs in {@link #mValuesToFetch}. Each needs one FCP call. */
+	private static final int MAX_QUEUED_VALUE_FETCHES = 1024;
+
+	/**
+	 * The pairs of identities whose score and trust {@link #getScore(WoTOwnIdentity, WoTIdentity)} or
+	 * {@link #getTrust(WoTOwnIdentity, WoTIdentity)} could not answer without asking WoT, which they must not do since their callers may
+	 * hold locks of Freetalk. {@link #mValueFetcher} fetches them in the background.
+	 */
+	private final FetchQueue<ValueRequest> mValuesToFetch = new FetchQueue<ValueRequest>(MAX_QUEUED_VALUE_FETCHES);
+
+	/** Fetches the values queued in {@link #mValuesToFetch}, see {@link #fetchQueuedValues()}. */
+	private final PrioRunnable mValueFetcher = new PrioRunnable() {
+		@Override public void run() {
+			fetchQueuedValues();
+		}
+
+		@Override public int getPriority() {
+			return NativeThread.LOW_PRIORITY;
+		}
+	};
+
 	
 	/* These booleans are used for preventing the construction of log-strings if logging is disabled (for saving some cpu cycles) */
 	
@@ -270,7 +292,13 @@ public final class WoTIdentityManager extends IdentityManager
 		return result;
 	}
 
-	@Override public synchronized WoTOwnIdentity createOwnIdentity(String newNickname,
+	/**
+	 * Creates the identity in WoT, with the Freetalk context, then stores it.
+	 * 
+	 * Not synchronized: The FCP call must not be done while holding the lock of this identity manager, see
+	 * {@link #storeCreatedOwnIdentity(FCPPluginMessage, String, boolean, boolean)}.
+	 */
+	@Override public WoTOwnIdentity createOwnIdentity(String newNickname,
 			boolean publishesTrustList, boolean publishesIntroductionPuzzles,
 			boolean autoSubscribeToNewBoards, boolean displayImages) throws Exception  {
 		
@@ -284,42 +312,16 @@ public final class WoTIdentityManager extends IdentityManager
 		params.putOverwrite("Context", Freetalk.WOT_CONTEXT);
 		FCPPluginMessage result = sendFCPMessageBlocking(params, null, "IdentityCreated");
 		
-		WoTOwnIdentity identity = new WoTOwnIdentity(result.params.get("ID"),
-				new FreenetURI(result.params.get("RequestURI")),
-				new FreenetURI(result.params.get("InsertURI")),
-				newNickname, autoSubscribeToNewBoards, displayImages);
-		
-		identity.initializeTransient(mFreetalk);
-		// FIXME: If mOwnIdentityFetchInProgress is true, then mLastOwnIdentityFetchIDs will be
-		// replaced at the end of the fetch, possibly *after* we have finished here, by a set which
-		// might not contain this identity. The garbage collector would then delete it at its next
-		// iteration, until the next fetch from WoT. This was already the case when the fetch ID
-		// was stored in each identity.
-		if(mLastOwnIdentityFetchIDs != null)
-			mLastOwnIdentityFetchIDs.add(identity.getID());
-		
-		Logger.normal(this, "Created WoTOwnidentity via FCP, now storing... " + identity);
-		
-		synchronized(mFreetalk.getTaskManager()) { // Required by onNewOwnidentityAdded
-		synchronized(Persistent.transactionLock(db)) {
-			try {
-				identity.initializeTransient(mFreetalk);
-				identity.storeWithoutCommit();
-				onNewOwnIdentityAdded(identity);
-				identity.checkedCommit(this);
-				Logger.normal(this, "Stored new WoTOwnIdentity " + identity);
-				
-			}
-			catch(RuntimeException e) {
-				Persistent.checkedRollbackAndThrow(db, this, e);
-			}
-		}
-		}
-		
-		return identity;
+		return storeCreatedOwnIdentity(result, newNickname, autoSubscribeToNewBoards, displayImages);
 	}
 
-	@Override public synchronized WoTOwnIdentity createOwnIdentity(String newNickname,
+	/**
+	 * Creates the identity in WoT, with the Freetalk context, then stores it.
+	 * 
+	 * Not synchronized: The FCP call must not be done while holding the lock of this identity manager, see
+	 * {@link #storeCreatedOwnIdentity(FCPPluginMessage, String, boolean, boolean)}.
+	 */
+	@Override public WoTOwnIdentity createOwnIdentity(String newNickname,
 			boolean publishesTrustList, boolean publishesIntroductionPuzzles,
 			boolean autoSubscribeToNewBoards, boolean displayImages, FreenetURI newRequestURI,
 			FreenetURI newInsertURI) throws Exception {
@@ -336,6 +338,21 @@ public final class WoTIdentityManager extends IdentityManager
 		params.putOverwrite("InsertURI", newInsertURI.toString());
 		FCPPluginMessage result = sendFCPMessageBlocking(params, null, "IdentityCreated");
 		
+		return storeCreatedOwnIdentity(result, newNickname, autoSubscribeToNewBoards, displayImages);
+	}
+	
+	/**
+	 * Stores the own identity which WoT created, at once, so {@link #ownIdentityIterator()} returns it without waiting for the main
+	 * loop. WoT added the Freetalk context already: it is a parameter of {@code CreateIdentity}.
+	 * 
+	 * The main loop may have imported the identity meanwhile, since the lock of this identity manager is not held during the FCP call:
+	 * Then only the settings of the user are stored.
+	 * 
+	 * @param result The reply of WoT to {@code CreateIdentity}.
+	 */
+	private WoTOwnIdentity storeCreatedOwnIdentity(FCPPluginMessage result, String newNickname, boolean autoSubscribeToNewBoards,
+			boolean displayImages) throws Exception {
+		
 		/* We take the URIs which were returned by the WoT plugin instead of the requested ones because this allows the identity to work
 		 * even if the WoT plugin ignores our requested URIs: If we just stored the URIs we requested, we would store an identity with
 		 * wrong URIs which would result in the identity not being useable. */
@@ -345,30 +362,48 @@ public final class WoTIdentityManager extends IdentityManager
 				newNickname, autoSubscribeToNewBoards, displayImages);
 		
 		identity.initializeTransient(mFreetalk);
-		// FIXME: If mOwnIdentityFetchInProgress is true, then mLastOwnIdentityFetchIDs will be
-		// replaced at the end of the fetch, possibly *after* we have finished here, by a set which
-		// might not contain this identity. The garbage collector would then delete it at its next
-		// iteration, until the next fetch from WoT. This was already the case when the fetch ID
-		// was stored in each identity.
-		if(mLastOwnIdentityFetchIDs != null)
-			mLastOwnIdentityFetchIDs.add(identity.getID());
 		
-		Logger.normal(this, "Created WoTOwnidentity via FCP, now storing... " + identity);
-		
-		synchronized(mFreetalk.getTaskManager()) {
-		synchronized(Persistent.transactionLock(db)) {
+		synchronized(this) {
+			// FIXME: If mOwnIdentityFetchInProgress is true, then mLastOwnIdentityFetchIDs will be
+			// replaced at the end of the fetch, possibly *after* we have finished here, by a set which
+			// might not contain this identity. The garbage collector would then delete it at its next
+			// iteration, until the next fetch from WoT. This was already the case when the fetch ID
+			// was stored in each identity.
+			if(mLastOwnIdentityFetchIDs != null)
+				mLastOwnIdentityFetchIDs.add(identity.getID());
+
 			try {
-				identity.storeWithoutCommit();
-				onNewOwnIdentityAdded(identity);
-				identity.checkedCommit(this);
-				Logger.normal(this, "Stored new WoTOwnIdentity " + identity);
+				final WoTOwnIdentity imported = getOwnIdentity(identity.getID());
+				Logger.normal(this, "Created WoTOwnIdentity was imported meanwhile, storing its settings: " + imported);
+				synchronized(imported) {
+					imported.setAutoSubscribeToNewboards(autoSubscribeToNewBoards);
+					imported.setWantsImageDisplay(displayImages);
+					imported.storeAndCommit();
+				}
+				return imported;
+			} catch(NoSuchIdentityException e) {
+				// Normal case
 			}
-			catch(RuntimeException e) {
-				Persistent.checkedRollbackAndThrow(db, this, e);
+
+			Logger.normal(this, "Created WoTOwnidentity via FCP, now storing... " + identity);
+
+			synchronized(mFreetalk.getTaskManager()) { // Required by onNewOwnidentityAdded
+			synchronized(Persistent.transactionLock(db)) {
+				try {
+					identity.storeWithoutCommit();
+					onNewOwnIdentityAdded(identity);
+					identity.checkedCommit(this);
+					Logger.normal(this, "Stored new WoTOwnIdentity " + identity);
+				}
+				catch(RuntimeException e) {
+					Persistent.checkedRollbackAndThrow(db, this, e);
+				}
+			}
 			}
 		}
-		}
-		
+
+		// Poll its scores soon: Until then, getScore() and getTrust() cannot answer for it without WoT.
+		pollSoon();
 		return identity;
 	}
 
@@ -386,17 +421,27 @@ public final class WoTIdentityManager extends IdentityManager
 		return mConnectedToWoT;
 	}
 	
-	@Override public synchronized ObjectSet<WoTOwnIdentity> ownIdentityIterator() {
-		try {
-			fetchOwnIdentities();
-			garbageCollectIdentities();
-		} 
-		catch(Exception e) {} /* Ignore, return the ones which are in database now */
-		
+	/**
+	 * Returns the own identities which are in the database. Does not ask WoT: The main loop {@link #run()} fetches them every
+	 * {@link #POLL_PERIOD}, and {@link #createOwnIdentity(String, boolean, boolean, boolean, boolean)} stores the ones created through
+	 * Freetalk at once. Before, this fetched them from WoT and garbage collected the identities, while holding the lock of this identity
+	 * manager, at each call: The login page, the board pages and the message list fetchers then waited for WoT.
+	 * 
+	 * Not synchronized, like {@link #getAllIdentities()}: Lock this identity manager while using the result if the identities must not
+	 * be deleted meanwhile.
+	 */
+	@Override public ObjectSet<WoTOwnIdentity> ownIdentityIterator() {
 		final Query q = db.query();
 		q.constrain(WoTOwnIdentity.class);
 		return new Persistent.InitializingObjectSet<WoTOwnIdentity>(mFreetalk, q);
+	}
 
+	/**
+	 * Makes the main loop {@link #run()} fetch the own identities from WoT soon, for example because the login page found none: The
+	 * user may just have created one in WoT. Takes no lock of Freetalk, so it can be called while holding any lock.
+	 */
+	public void fetchOwnIdentitiesSoon() {
+		pollSoon();
 	}
 
 	@SuppressWarnings("unchecked")
@@ -460,16 +505,26 @@ public final class WoTIdentityManager extends IdentityManager
 	/**
 	 * Gets the score from the {@link #mSnapshot}, without FCP call: a trustee which WoT did not list for the truster is not in its
 	 * trust tree. If the snapshot cannot answer, see {@link #getSnapshotValues(WoTOwnIdentity, WoTIdentity)}, or if the score is
-	 * pending after {@link #setTrust(OwnIdentity, Identity, byte, String)}, gets it from the cache, else from WoT, see
-	 * {@link #getScoreFromWoT(WoTOwnIdentity, WoTIdentity)}. A value from the snapshot is as old as the last poll, one from the cache
-	 * can be up to {@link WebOfTrustCache#EXPIRATION_DELAY} old.
+	 * pending after {@link #setTrust(OwnIdentity, Identity, byte, String)}, gets it from the cache. A value from the snapshot is as old
+	 * as the last poll, one from the cache can be up to {@link WebOfTrustCache#EXPIRATION_DELAY} old.
+	 *
+	 * Never waits for WoT, since the callers may hold locks of Freetalk, for example the ones of a board and of the database while
+	 * adding a message: If neither the snapshot nor the cache can answer, fetches the score and trust in the background and throws.
+	 * Callers which hold no lock and need the value now can call {@link #fetchValuesIfUnknown(WoTOwnIdentity, WoTIdentity)} before.
 	 * 
 	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
+	 *
+	 * @throws NotFetchedFromWoTYetException If the score is neither in the snapshot nor in the cache.
 	 */
-	public int getScore(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotInTrustTreeException, Exception {
+	public int getScore(final WoTOwnIdentity truster, final WoTIdentity trustee)
+			throws NotInTrustTreeException, NotFetchedFromWoTYetException {
+
 		if(mIsUnitTest)
 			return 0;
 		
+		if(truster.getID().equals(trustee.getID()))
+			return Integer.MAX_VALUE; // WoT gives each own identity the infinite score in its own view
+
 		final WoTScoreSnapshot.Values values = getSnapshotValues(truster, trustee);
 		if(values != null && !values.isScorePending()) {
 			if(!values.hasScore())
@@ -477,9 +532,11 @@ public final class WoTIdentityManager extends IdentityManager
 			return values.score;
 		}
 		
-		final Object cached = mWoTCache.getScore(truster, trustee);
-		if(ExpiringLRUCache.isMiss(cached))
-			return getScoreFromWoT(truster, trustee);
+		final Object cached = mWoTCache.getScore(truster.getID(), trustee.getID());
+		if(ExpiringLRUCache.isMiss(cached)) {
+			fetchValuesLater(truster, trustee);
+			throw new NotFetchedFromWoTYetException("score of " + trustee + " in the view of " + truster);
+		}
 		if(ExpiringLRUCache.isAbsent(cached))
 			throw new NotInTrustTreeException(truster, trustee);
 		return (Integer)cached;
@@ -489,6 +546,7 @@ public final class WoTIdentityManager extends IdentityManager
 	 * Gets the score from WoT, with a blocking FCP call, and caches it.
 	 * 
 	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
+	 * Must be called without holding any lock of Freetalk: It waits for WoT.
 	 */
 	public int getScoreFromWoT(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotInTrustTreeException, Exception {
 		if(mIsUnitTest)
@@ -509,21 +567,33 @@ public final class WoTIdentityManager extends IdentityManager
 	/**
 	 * Gets the trust from the {@link #mSnapshot}, without FCP call: a trustee which WoT did not list for the truster, or listed without
 	 * trust value, is not trusted by it. If the snapshot cannot answer, see {@link #getSnapshotValues(WoTOwnIdentity, WoTIdentity)},
-	 * gets it from the cache, else from WoT, see {@link #getTrustFromWoT(WoTOwnIdentity, WoTIdentity)}. A value from the snapshot is
-	 * as old as the last poll or {@link #setTrust(OwnIdentity, Identity, byte, String)}, one from the cache can be up to
+	 * gets it from the cache, see {@link #getTrustWithoutFCP(WoTOwnIdentity, WoTIdentity)}. A value from the snapshot is as old as the
+	 * last poll or {@link #setTrust(OwnIdentity, Identity, byte, String)}, one from the cache can be up to
 	 * {@link WebOfTrustCache#EXPIRATION_DELAY} old, but it is updated by {@link #setTrust(OwnIdentity, Identity, byte, String)} too.
+	 *
+	 * Never waits for WoT, like {@link #getScore(WoTOwnIdentity, WoTIdentity)}: If neither the snapshot nor the cache knows the trust,
+	 * fetches it in the background and throws. Callers which hold no lock and need the value now can call
+	 * {@link #fetchValuesIfUnknown(WoTOwnIdentity, WoTIdentity)} or {@link #getTrustFromWoT(WoTOwnIdentity, WoTIdentity)} before.
 	 * 
 	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
+	 *
+	 * @throws NotFetchedFromWoTYetException If the trust is neither in the snapshot nor in the cache.
 	 */
-	public byte getTrust(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotTrustedException, Exception {
+	public byte getTrust(final WoTOwnIdentity truster, final WoTIdentity trustee)
+			throws NotTrustedException, NotFetchedFromWoTYetException {
+
 		final Byte trust = getTrustWithoutFCP(truster, trustee);
-		return trust != null ? trust : getTrustFromWoT(truster, trustee);
+		if(trust == null) {
+			fetchValuesLater(truster, trustee);
+			throw new NotFetchedFromWoTYetException("trust of " + truster + " in " + trustee);
+		}
+		return trust;
 	}
-	
+
 	/**
 	 * Gets the trust like {@link #getTrust(WoTOwnIdentity, WoTIdentity)}, but only from the {@link #mSnapshot} and the cache: Never
-	 * sends a FCP message to WoT, so it can be called while holding any lock.
-	 * 
+	 * sends a FCP message to WoT and does not fetch the trust in the background, so it can be called while holding any lock.
+	 *
 	 * @return The trust value, or null if neither the snapshot nor the cache knows it: Then the caller must release its locks and use
 	 *     {@link #getTrustFromWoT(WoTOwnIdentity, WoTIdentity)}, which caches the reply.
 	 * @throws NotTrustedException If the truster does not trust the trustee.
@@ -532,6 +602,9 @@ public final class WoTIdentityManager extends IdentityManager
 		if(mIsUnitTest)
 			return 0;
 		
+		if(truster.getID().equals(trustee.getID()))
+			throw new NotTrustedException(truster, trustee); // WoT does not allow an identity to trust itself
+
 		final WoTScoreSnapshot.Values values = getSnapshotValues(truster, trustee);
 		if(values != null) {
 			if(values.trust == null)
@@ -539,7 +612,7 @@ public final class WoTIdentityManager extends IdentityManager
 			return values.trust;
 		}
 		
-		final Object cached = mWoTCache.getTrust(truster, trustee);
+		final Object cached = mWoTCache.getTrust(truster.getID(), trustee.getID());
 		if(ExpiringLRUCache.isMiss(cached))
 			return null;
 		if(ExpiringLRUCache.isAbsent(cached))
@@ -555,35 +628,160 @@ public final class WoTIdentityManager extends IdentityManager
 	 * {@code GetIdentitiesByScore}.
 	 */
 	private WoTScoreSnapshot.Values getSnapshotValues(final WoTOwnIdentity truster, final WoTIdentity trustee) {
+		return getSnapshotValues(truster.getID(), trustee.getID(), trustee instanceof WoTOwnIdentity);
+	}
+
+	/** @see #getSnapshotValues(WoTOwnIdentity, WoTIdentity) */
+	private WoTScoreSnapshot.Values getSnapshotValues(final String trusterID, final String trusteeID, final boolean trusteeIsOwnIdentity) {
 		final WoTScoreSnapshot snapshot = mSnapshot;
-		if(snapshot == null || trustee instanceof WoTOwnIdentity)
+		if(snapshot == null || trusteeIsOwnIdentity)
 			return null;
-		return snapshot.lookup(truster.getID(), trustee.getID());
+		return snapshot.lookup(trusterID, trusteeID);
+	}
+
+	/**
+	 * @return True if {@link #getScore(WoTOwnIdentity, WoTIdentity)} and {@link #getTrust(WoTOwnIdentity, WoTIdentity)} can answer
+	 *     for the given pair without WoT, from the {@link #mSnapshot} or the cache.
+	 */
+	private boolean areValuesKnown(final String trusterID, final String trusteeID, final boolean trusteeIsOwnIdentity) {
+		if(trusterID.equals(trusteeID))
+			return true;
+		final WoTScoreSnapshot.Values values = getSnapshotValues(trusterID, trusteeID, trusteeIsOwnIdentity);
+		final boolean scoreKnown = (values != null && !values.isScorePending())
+			|| !ExpiringLRUCache.isMiss(mWoTCache.getScore(trusterID, trusteeID));
+		final boolean trustKnown = values != null || !ExpiringLRUCache.isMiss(mWoTCache.getTrust(trusterID, trusteeID));
+		return scoreKnown && trustKnown;
+	}
+
+	/**
+	 * Fetches from WoT the score and trust of the trustee in the view of the truster, with one blocking FCP call, if
+	 * {@link #getScore(WoTOwnIdentity, WoTIdentity)} and {@link #getTrust(WoTOwnIdentity, WoTIdentity)} cannot answer them without
+	 * WoT. Usually they can: The snapshot only lacks the scores of other own identities, the ones of own identities created since
+	 * the last poll, and the ones pending after {@link #setTrust(OwnIdentity, Identity, byte, String)}.
+	 *
+	 * Must be called without holding any lock of Freetalk: It waits for WoT.
+	 */
+	public void fetchValuesIfUnknown(final WoTOwnIdentity truster, final WoTIdentity trustee) throws Exception {
+		if(mIsUnitTest)
+			return;
+		if(!areValuesKnown(truster.getID(), trustee.getID(), trustee instanceof WoTOwnIdentity))
+			fetchValuesFromWoT(truster.getID(), trustee.getID());
+	}
+
+	/** Calls {@link #fetchValuesIfUnknown(WoTOwnIdentity, WoTIdentity)}: {@link WoTOwnIdentity#wantsMessagesFrom(Identity)} uses the
+	 * score. */
+	@Override public void prefetchWantedState(final OwnIdentity ownIdentity, final Identity identity) throws Exception {
+		fetchValuesIfUnknown((WoTOwnIdentity)ownIdentity, (WoTIdentity)identity);
+	}
+
+	/**
+	 * Gets the score and trust of the trustee in the view of the truster from WoT, with one blocking FCP call ({@code GetIdentity}), and
+	 * caches them. Does not cache them if a trust was set meanwhile: they might be from before it.
+	 *
+	 * Must be called without holding any lock of Freetalk: It waits for WoT.
+	 *
+	 * @return The trust in the reply, null if the truster does not trust the trustee.
+	 */
+	private Byte fetchValuesFromWoT(final String trusterID, final String trusteeID) throws Exception {
+		final int trustChangeCount = mTrustChangeCount.get();
+
+		final SimpleFieldSet sfs = new SimpleFieldSet(true);
+		sfs.putOverwrite("Message", "GetIdentity");
+		sfs.putOverwrite("Truster", trusterID);
+		sfs.putOverwrite("Identity", trusteeID);
+		final SimpleFieldSet reply = sendFCPMessageBlocking(sfs, null, "Identity").params;
+		final String score = reply.get("Score");
+		final String trust = reply.get("Trust");
+		final Byte trustValue = (trust == null || trust.equals("null")) ? null : Byte.valueOf(trust);
+
+		synchronized(mSnapshotLock) { // setTrust() increments the count, then caches the new trust, under this lock
+			if(mTrustChangeCount.get() != trustChangeCount)
+				return trustValue;
+			if(score == null || score.equals("null"))
+				mWoTCache.putScoreAbsent(trusterID, trusteeID);
+			else
+				mWoTCache.putScore(trusterID, trusteeID, Integer.parseInt(score));
+			if(trustValue == null)
+				mWoTCache.putTrustAbsent(trusterID, trusteeID);
+			else
+				mWoTCache.putTrust(trusterID, trusteeID, trustValue);
+		}
+		return trustValue;
+	}
+
+	/**
+	 * Queues the pair for {@link #mValueFetcher}, which fetches its score and trust from WoT in the background. Takes no lock of
+	 * Freetalk, so it can be called while holding any lock.
+	 */
+	private void fetchValuesLater(final WoTOwnIdentity truster, final WoTIdentity trustee) {
+		if(mTicker == null)
+			return;
+		if(mValuesToFetch.add(new ValueRequest(truster.getID(), trustee.getID(), trustee instanceof WoTOwnIdentity)))
+			mTicker.queueTimedJob(mValueFetcher, "Freetalk " + getClass().getSimpleName() + " value fetcher", 0, false, false);
+	}
+
+	/**
+	 * Fetches the values queued by {@link #fetchValuesLater(WoTOwnIdentity, WoTIdentity)}, one after the other, skipping the ones which
+	 * are known meanwhile, for example because the main loop polled WoT. Holds no lock of Freetalk. If WoT fails, drops the queue: the
+	 * next reads queue their values again.
+	 */
+	private void fetchQueuedValues() {
+		int fetched = 0;
+		for(ValueRequest request; (request = mValuesToFetch.take()) != null; ) {
+			if(areValuesKnown(request.mTrusterID, request.mTrusteeID, request.mTrusteeIsOwnIdentity))
+				continue;
+			try {
+				fetchValuesFromWoT(request.mTrusterID, request.mTrusteeID);
+				++fetched;
+			} catch(NoSuchIdentityException e) {
+				// One of them was deleted in WoT, the garbage collection deletes it soon
+			} catch(Exception e) {
+				Logger.normal(this, "Fetching a score and trust from WoT failed, dropping the " + mValuesToFetch.size()
+					+ " queued ones, the next reads queue them again", e);
+				mValuesToFetch.clear();
+				return;
+			}
+		}
+		if(fetched > 0 && logMINOR) Logger.minor(this, "Fetched " + fetched + " scores and trusts from WoT in the background");
+	}
+
+	/** A pair queued in {@link WoTIdentityManager#mValuesToFetch}. Equal if the IDs are. */
+	private static final class ValueRequest {
+		final String mTrusterID;
+		final String mTrusteeID;
+		final boolean mTrusteeIsOwnIdentity;
+
+		ValueRequest(final String trusterID, final String trusteeID, final boolean trusteeIsOwnIdentity) {
+			mTrusterID = trusterID;
+			mTrusteeID = trusteeID;
+			mTrusteeIsOwnIdentity = trusteeIsOwnIdentity;
+		}
+
+		@Override public boolean equals(final Object o) {
+			if(!(o instanceof ValueRequest))
+				return false;
+			final ValueRequest other = (ValueRequest)o;
+			return mTrusterID.equals(other.mTrusterID) && mTrusteeID.equals(other.mTrusteeID);
+		}
+
+		@Override public int hashCode() {
+			return mTrusterID.hashCode() * 31 + mTrusteeID.hashCode();
+		}
 	}
 	
 	/**
-	 * Gets the trust from WoT, with a blocking FCP call, and caches it. It is not cached if a
-	 * {@link #setTrust(OwnIdentity, Identity, byte, String)} finished during the call: The reply may hold the trust from before it.
-	 * 
+	 * Gets the trust from WoT, with a blocking FCP call, and caches it with the score, see {@link #fetchValuesFromWoT(String, String)}:
+	 * They are not cached if a {@link #setTrust(OwnIdentity, Identity, byte, String)} finished during the call, since the reply may hold
+	 * the trust from before it.
+	 *
 	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
+	 * Must be called without holding any lock of Freetalk: It waits for WoT.
 	 */
 	public byte getTrustFromWoT(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotTrustedException, Exception {
 		if(mIsUnitTest)
 			return 0;
-		
-		final int trustChangeCount = mTrustChangeCount.get();
-		final String trust = getProperty(truster, trustee, "Trust");
-		final Byte value = trust.equals("null") ? null : Byte.valueOf(trust);
-		
-		synchronized(mSnapshotLock) {
-			if(mTrustChangeCount.get() == trustChangeCount) {
-				if(value == null)
-					mWoTCache.putTrustAbsent(truster, trustee);
-				else
-					mWoTCache.putTrust(truster, trustee, value);
-			}
-		}
-		
+
+		final Byte value = fetchValuesFromWoT(truster.getID(), trustee.getID());
 		if(value == null)
 			throw new NotTrustedException(truster, trustee);
 		return value;
@@ -605,12 +803,14 @@ public final class WoTIdentityManager extends IdentityManager
 		request.putOverwrite("Comment", comment);
 
 		sendFCPMessageBlocking(request, null, "TrustSet");
-		mWoTCache.removeScore(wotTruster, wotTrustee); // WoT computes the new score
 		synchronized(mSnapshotLock) {
-			// Under the lock, so getTrustFromWoT() cannot cache an older reply after this.
-			mWoTCache.putTrust(wotTruster, wotTrustee, trust);
 			mTrustChangeCount.incrementAndGet();
-			// A copy: Readers may hold the current snapshot. The score of the pair is pending, getScore() asks WoT until the next poll.
+			// After incrementing the count, under the lock: fetchValuesFromWoT(), so getTrustFromWoT() too, then does not overwrite
+			// them with older values.
+			mWoTCache.putTrust(wotTruster, wotTrustee, trust);
+			mWoTCache.removeScore(wotTruster, wotTrustee); // WoT computes the new score
+			// A copy: Readers may hold the current snapshot. The score of the pair is pending, getScore() gets it from the cache or
+			// fetches it in the background until the next poll.
 			final WoTScoreSnapshot snapshot = mSnapshot;
 			if(snapshot != null)
 				mSnapshot = snapshot.withTrust(wotTruster.getID(), wotTrustee.getID(), trust);
@@ -826,10 +1026,15 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 	
 
-	private synchronized void addFreetalkContext(WoTIdentity oid) throws Exception {
+	/**
+	 * Adds the Freetalk context to the own identity in WoT, see {@link #parseOwnIdentities(SimpleFieldSet)}.
+	 *
+	 * Must be called without holding any lock of Freetalk: It waits for WoT.
+	 */
+	private void addFreetalkContext(String ownIdentityID) throws Exception {
 		SimpleFieldSet params = new SimpleFieldSet(true);
 		params.putOverwrite("Message", "AddContext");
-		params.putOverwrite("Identity", oid.getID());
+		params.putOverwrite("Identity", ownIdentityID);
 		params.putOverwrite("Context", Freetalk.WOT_CONTEXT);
 		sendFCPMessageBlocking(params, null, "ContextAdded");
 	}
@@ -950,21 +1155,15 @@ public final class WoTIdentityManager extends IdentityManager
 	 * 
 	 * You have to lock this WoTIdentityManager, the PersistentTaskManager and the database before calling this function.
 	 * 
-	 * @param newIdentity
-	 * @throws Exception If adding the Freetalk context to the identity in WoT failed.
+	 * Does not add the Freetalk context to the identity in WoT, since that would wait for WoT while holding these locks: The callers
+	 * did it before, see {@link #parseOwnIdentities(SimpleFieldSet)} and {@link #createOwnIdentity(String, boolean, boolean, boolean,
+	 * boolean)}.
 	 */
 	private void onNewOwnIdentityAdded(OwnIdentity identity) {
 		Logger.normal(this, "onNewOwnIdentityAdded " + identity);
 		
 		WoTOwnIdentity newIdentity = (WoTOwnIdentity)identity;
 		
-		// TODO: Do after an own message is posted. I have not decided at which place to do this :|
-		try {
-			addFreetalkContext(newIdentity);
-		} catch (Exception e) {
-			throw new RuntimeException(e);
-		}
-			
 		PersistentTask introductionTask = new IntroduceIdentityTask((WoTOwnIdentity)newIdentity);
 		mFreetalk.getTaskManager().storeTaskWithoutCommit(introductionTask);
 		
@@ -999,10 +1198,8 @@ public final class WoTIdentityManager extends IdentityManager
 	 */
 	private WoTScoreSnapshot pollSnapshot() throws Exception {
 		final ArrayList<String> ownIdentityIDs = new ArrayList<String>();
-		synchronized(this) { // Not ownIdentityIterator(): it would send GetOwnIdentities while holding the lock.
-			final Query q = db.query();
-			q.constrain(WoTOwnIdentity.class);
-			for(WoTOwnIdentity ownIdentity : new Persistent.InitializingObjectSet<WoTOwnIdentity>(mFreetalk, q))
+		synchronized(this) {
+			for(WoTOwnIdentity ownIdentity : ownIdentityIterator())
 				ownIdentityIDs.add(ownIdentity.getID());
 		}
 		
@@ -1216,6 +1413,33 @@ public final class WoTIdentityManager extends IdentityManager
 		}
 	}
 	
+	/** @return True if the identity is in the database as an own identity. Takes the lock of this identity manager for a moment. */
+	private boolean isStoredAsOwnIdentity(String identityID) {
+		try {
+			getOwnIdentity(identityID);
+			return true;
+		} catch(NoSuchIdentityException e) {
+			return false;
+		}
+	}
+
+	/** @return True if the reply to {@code GetOwnIdentities} lists the Freetalk context for the own identity with the given index. */
+	static boolean hasFreetalkContext(SimpleFieldSet ownIdentities, int index) {
+		for(int i = 0; ; ++i) {
+			final String context = ownIdentities.get("Contexts" + index + ".Context" + i);
+			if(context == null)
+				return false;
+			if(context.equals(Freetalk.WOT_CONTEXT))
+				return true;
+		}
+	}
+
+	/**
+	 * Imports the own identities received from WoT which are not in the database. Adds the Freetalk context to the ones which will be
+	 * imported before, see {@link #addFreetalkContext(String)}.
+	 *
+	 * Must be called without holding any lock of Freetalk: It may wait for WoT.
+	 */
 	private void parseOwnIdentities(SimpleFieldSet params) {
 		Logger.normal(this, "Parsing received own identities...");
 	
@@ -1244,6 +1468,17 @@ public final class WoTIdentityManager extends IdentityManager
 			
 			receivedIDs.add(identityID);
 			
+			if(!isStoredAsOwnIdentity(identityID) && !hasFreetalkContext(params, idx)) {
+				// It will be imported: Add the context before, without holding a lock, since importing it holds the locks of this
+				// identity manager, the task manager and the database. If it fails, the identity is not imported, the next fetch retries.
+				try {
+					addFreetalkContext(identityID);
+				} catch(Exception e) {
+					Logger.error(this, "Adding the Freetalk context to the own identity " + identityID + " failed, not importing it", e);
+					continue;
+				}
+			}
+
 			switch(storeReceivedIdentity(true, identityID, requestURI, insertURI, nickname, fetchID)) {
 				case NEW:
 					++newCount;
@@ -1698,19 +1933,31 @@ public final class WoTIdentityManager extends IdentityManager
 		private final ExpiringLRUCache<TrustKey, Integer> mScoreCache = new ExpiringLRUCache<TrustKey, Integer>(MAX_SIZE, EXPIRATION_DELAY);
 		
 		/** @see ExpiringLRUCache#get(Object) */
-		public Object getTrust(final WoTOwnIdentity truster, final WoTIdentity trustee) {
-			return mTrustCache.get(new TrustKey(truster, trustee));
+		public Object getTrust(final String trusterID, final String trusteeID) {
+			return mTrustCache.get(new TrustKey(trusterID, trusteeID));
 		}
 		
 		/** @see ExpiringLRUCache#get(Object) */
-		public Object getScore(final WoTOwnIdentity truster, final WoTIdentity trustee) {
-			return mScoreCache.get(new TrustKey(truster, trustee));
+		public Object getScore(final String trusterID, final String trusteeID) {
+			return mScoreCache.get(new TrustKey(trusterID, trusteeID));
 		}
 		
 		public void putTrust(final WoTIdentity truster, final WoTIdentity trustee, final byte value) {
 			mTrustCache.put(new TrustKey(truster, trustee), value);
 		}
 		
+		public void putTrust(final String trusterID, final String trusteeID, final byte value) {
+			mTrustCache.put(new TrustKey(trusterID, trusteeID), value);
+		}
+
+		public void putTrustAbsent(final String trusterID, final String trusteeID) {
+			mTrustCache.putAbsent(new TrustKey(trusterID, trusteeID));
+		}
+
+		public void putScoreAbsent(final String trusterID, final String trusteeID) {
+			mScoreCache.putAbsent(new TrustKey(trusterID, trusteeID));
+		}
+
 		public void putTrust(final WoTTrust trust) {
 			mTrustCache.put(new TrustKey(trust), trust.getValue());
 		}

@@ -47,6 +47,12 @@ public class IntroduceIdentityTask extends OwnMessageTask {
 	 */
 	protected boolean mWasHidden;
 	
+	/**
+	 * The amount of identities which trust the owner, got from WoT by {@link #prepareProcessing()} for {@link #process()}, which must
+	 * not wait for WoT. Null if getting it failed. Not stored in the database.
+	 */
+	private transient Integer mTrusterCount = null;
+
 	public IntroduceIdentityTask(WoTOwnIdentity myOwner) {
 		super(myOwner);
 		
@@ -76,12 +82,31 @@ public class IntroduceIdentityTask extends OwnMessageTask {
 	}
 
 	/**
+	 * Gets the amount of identities which trust the owner from WoT, for {@link #process()}. Not synchronized: It waits for WoT. If it
+	 * fails, {@link #process()} tries again soon.
+	 */
+	@Override protected void prepareProcessing() {
+		final WoTIdentityManager identityManager = (WoTIdentityManager)mFreetalk.getIdentityManager();
+		Integer trusterCount = null;
+		try {
+			trusterCount = identityManager.getReceivedTrustsCount(getOwner());
+		} catch(Exception e) {
+			Logger.normal(this, "Getting the amount of trusters of the owner of " + this + " from WoT failed", e);
+		}
+		synchronized(this) {
+			mTrusterCount = trusterCount;
+		}
+	}
+
+	/**
 	 * Will be executed
 	 * - upon timeout of the mNextProcessingTime
 	 * - when an own message is posted of the owning identity.
+	 * Uses the amount of trusters which {@link #prepareProcessing()} got just before.
 	 */
 	@Override public synchronized void process() {
-		WoTIdentityManager identityManager = (WoTIdentityManager)mFreetalk.getIdentityManager();
+		final Integer trusterCount = mTrusterCount;
+		mTrusterCount = null; // Only use it once, the next processing gets a new one
 		
 		checkedActivate(1);
 		
@@ -102,7 +127,10 @@ public class IntroduceIdentityTask extends OwnMessageTask {
 				int minimumTrusterCount = mFreetalk.getConfig().getInt(Configuration.MINIMUM_TRUSTER_COUNT); 
 				
 				// ... and if he has not received enough trust values.
-				if(identityManager.getReceivedTrustsCount(mOwner) < minimumTrusterCount) {
+				if(trusterCount == null)
+					throw new Exception("The amount of trusters was not got from WoT, see prepareProcessing()");
+
+				if(trusterCount < minimumTrusterCount) {
 					mPuzzlesToSolve = minimumTrusterCount * 2;  
 					mNextDisplayTime = now;
 					mNextProcessingTime = now + PROCESSING_INTERVAL; // schedule this task again for processing because introductions are not the only way to get onto trust lists

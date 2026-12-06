@@ -3,6 +3,7 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.tasks;
 
+import java.util.ArrayList;
 import java.util.Random;
 
 import plugins.Freetalk.Freetalk;
@@ -130,6 +131,22 @@ public class PersistentTaskManager implements PrioRunnable, OwnIdentityDeletedCa
 	protected void proccessTasks(Query query, long time) {
 		deleteExpiredTasks(time);
 		
+		// Without holding the locks which process() holds: prepareProcessing() may wait for WoT. Keeping the tasks referenced makes the
+		// query below return the same objects, with what prepareProcessing() got.
+		final ArrayList<PersistentTask> tasks = new ArrayList<PersistentTask>();
+		synchronized(this) {
+			for(PersistentTask task : new Persistent.InitializingObjectSet<PersistentTask>(mFreetalk, query))
+				tasks.add(task);
+		}
+		for(PersistentTask task : tasks) {
+			try {
+				task.prepareProcessing();
+			}
+			catch(RuntimeException e) {
+				Logger.error(this, "Error while preparing the processing of a task", e);
+			}
+		}
+
 		synchronized(mFreetalk.getIdentityManager()) {
 		synchronized(mFreetalk.getMessageManager()) {
 		synchronized(this) {
@@ -144,7 +161,8 @@ public class PersistentTaskManager implements PrioRunnable, OwnIdentityDeletedCa
 				Logger.error(this, "Error while processing a task", e);
 			}
 		}
-		Logger.normal(this, "Processing pending tasks finished.");
+		// Also keeps the prepared tasks referenced until here
+		Logger.normal(this, "Processing pending tasks finished, " + tasks.size() + " were prepared.");
 		}
 		}
 		}

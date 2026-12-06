@@ -5,6 +5,7 @@ package plugins.Freetalk.ui.web;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.ArrayList;
 import java.util.SortedMap;
 import java.util.Map.Entry;
 
@@ -130,10 +131,14 @@ public abstract class WebPageImpl implements WebPage {
 			
 			// TODO: Use a timeout here when trying to acquire the lock, the tasks are being displayed on every page anyway, so it does not matter if they are not
 			// being displayed once due to the task manager being locked.
+			final ArrayList<WebPage> taskPages = new ArrayList<WebPage>();
 			synchronized(taskManager) { 
 				for(PersistentTask task :taskManager.getVisibleTasks(mOwnIdentity))
-					task.display(mWebInterface).addToPage(page.content);
+					taskPages.add(task.display(mWebInterface));
 			}
+			// Not while holding the lock: A task page may ask WoT, for example the introduction puzzles.
+			for(WebPage taskPage : taskPages)
+				taskPage.addToPage(page.content);
 		}
 		
 		addToPage(page.content);

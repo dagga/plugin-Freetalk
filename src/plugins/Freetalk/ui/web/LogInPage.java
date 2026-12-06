@@ -23,6 +23,8 @@ public final class LogInPage extends WebPageImpl {
 			makeLoginBox();
 			makeCreateIdentityBox();
 		} else {
+			// The user may just have created one in WoT: ownIdentityIterator() does not ask WoT, the identity manager does it every minute.
+			mFreetalk.getIdentityManager().fetchOwnIdentitiesSoon();
 			new CreateIdentityWizard(mWebInterface, mRequest, l10n()).addToPage(mContentNode);
 		}
 	}

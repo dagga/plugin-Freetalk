@@ -6,6 +6,7 @@ package plugins.Freetalk;
 import java.util.ArrayList;
 
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
+import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 
 import plugins.Freetalk.db4o.ObjectSet;
 import plugins.Freetalk.db4o.ext.ExtObjectContainer;
@@ -78,11 +79,23 @@ public abstract class IdentityManager {
 		return q.execute().size();
 	}
 
+	/**
+	 * Returns the own identities which are in the database, without asking WoT: Callers may hold locks of Freetalk.
+	 */
 	public abstract ObjectSet<? extends OwnIdentity> ownIdentityIterator();
 	
 	public abstract Identity getIdentity(String id) throws NoSuchIdentityException;
 	
 	public abstract OwnIdentity getOwnIdentity(String id) throws NoSuchIdentityException;
+
+	/**
+	 * Gets from WoT what {@link OwnIdentity#wantsMessagesFrom(Identity)} needs to answer for the given identities, if the identity
+	 * manager does not know it yet: {@link OwnIdentity#wantsMessagesFrom(Identity)} never waits for WoT, since its callers may hold
+	 * locks, it throws if it cannot answer.
+	 *
+	 * Must be called without holding any lock: It may wait for WoT.
+	 */
+	public abstract void prefetchWantedState(OwnIdentity ownIdentity, Identity identity) throws Exception;
 
 	public synchronized boolean anyOwnIdentityWantsMessagesFrom(Identity identity) {		
 		for(final OwnIdentity oid : ownIdentityIterator()) {
@@ -91,6 +104,9 @@ public abstract class IdentityManager {
 					return true;
 			} catch(NoSuchIdentityException e) {
 				// The own identity was deleted meanwhile, ignore
+			} catch(NotFetchedFromWoTYetException e) {
+				// Being fetched in the background, the caller tries again later
+				if(logDEBUG) Logger.debug(this, "anyOwnIdentityWantsMessagesFrom: " + e.getMessage());
 			} catch(Exception e) {
 				Logger.error(this, "anyOwnIdentityWantsMessagesFrom: wantsMessagesFrom() failed, skipping the current OwnIdentity.", e);
 			}

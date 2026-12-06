@@ -3,6 +3,7 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.WoT;
 
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
@@ -26,10 +27,13 @@ import plugins.Freetalk.Persistent;
 import plugins.Freetalk.Persistent.InitializingObjectSet;
 import plugins.Freetalk.exceptions.DuplicateElementException;
 import plugins.Freetalk.exceptions.NoSuchFetchFailedMarkerException;
+import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
 import plugins.Freetalk.exceptions.NoSuchMessageListException;
 import plugins.Freetalk.exceptions.NoSuchMessageRatingException;
 import plugins.Freetalk.exceptions.NoSuchObjectException;
+import plugins.Freetalk.exceptions.NotTrustedException;
+import plugins.Freetalk.exceptions.WoTDisconnectedException;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 
 import plugins.Freetalk.db4o.ObjectContainer;
@@ -38,10 +42,12 @@ import plugins.Freetalk.db4o.ext.ExtObjectContainer;
 import plugins.Freetalk.db4o.query.Query;
 
 import freenet.keys.FreenetURI;
+import freenet.node.PrioRunnable;
 import freenet.node.RequestClient;
 import freenet.pluginmanager.PluginRespirator;
 import plugins.Freetalk.util.CurrentTimeUTC;
 import freenet.support.Logger;
+import freenet.support.io.NativeThread;
 
 public final class WoTMessageManager extends MessageManager {
 	
@@ -55,6 +61,27 @@ public final class WoTMessageManager extends MessageManager {
 	 * FIXME: Code quality: Update "developer-documentation/RequestClient and priority map.txt" at
 	 * the WoT repository to reflect this. */
 	final RequestClient mRequestClient;
+	
+	/**
+	 * After a failure of {@link #sendPendingTrustChanges(TrustSetter)}, {@link #mTrustChangeSender} runs again after a delay which
+	 * starts at this and doubles at each failure, up to {@link #MAXIMAL_TRUST_CHANGE_RETRY_DELAY}: WoT may be busy for a long time,
+	 * and each attempt makes it handle one more trust change.
+	 */
+	private static final long MINIMAL_TRUST_CHANGE_RETRY_DELAY = 60 * 1000;
+	
+	/** @see #MINIMAL_TRUST_CHANGE_RETRY_DELAY */
+	private static final long MAXIMAL_TRUST_CHANGE_RETRY_DELAY = 32 * 60 * 1000;
+	
+	/** The comment of the trust values which {@link #sendPendingTrustChanges(TrustSetter)} sets in WoT. */
+	private static final String TRUST_COMMENT = "Freetalk web interface";
+	
+	private static final String TRUST_CHANGE_SENDER_NAME = "Freetalk " + WoTMessageManager.class.getSimpleName() + " trust change sender";
+	
+	/** Makes sure that {@link #mTrustChangeSender} does not run twice at a time. */
+	private final PollGuard mTrustChangeSenderGuard = new PollGuard();
+	
+	/** @see #MINIMAL_TRUST_CHANGE_RETRY_DELAY. Only accessed by {@link #mTrustChangeSender}, which {@link #mTrustChangeSenderGuard} keeps from running twice at a time. */
+	private long mTrustChangeRetryDelay = MINIMAL_TRUST_CHANGE_RETRY_DELAY;
 	
 	/* These booleans are used for preventing the construction of log-strings if logging is disabled (for saving some cpu cycles) */
 	
@@ -462,50 +489,104 @@ public final class WoTMessageManager extends MessageManager {
 		return 0;
 	}
 	
-	public WoTMessageRating rateMessage(final WoTOwnIdentity rater, final WoTMessage message, final byte value) {
-		synchronized(mIdentityManager) {
-		synchronized(this) {
-			// We do not have to re-query the rater/message because MessageRating.storeWithout commit throws if they are not stored anymore
-			
-			try {
-				getMessageRating(rater, message);
-				throw new IllegalArgumentException("The message was already rated");
-			} catch(NoSuchMessageRatingException e) {}
-			
-			final WoTMessageRating rating = new WoTMessageRating(rater, message, value);
-			rating.initializeTransient(mFreetalk);
-			rating.storeAndCommit();
-			
-			return rating;
-		}
+	/**
+	 * Stores a rating of the message, whose trust change is sent to WoT in the background, see {@link WoTMessageRating} and
+	 * {@link #sendPendingTrustChanges(TrustSetter)}: Does not wait for WoT.
+	 *
+	 * The trust value to set in WoT is the one of the pending trust change of the rater and the author of the message, if any, else
+	 * the current one, plus the value of the rating. A pending trust change of the pair is replaced by the new one, which includes it:
+	 * So two ratings of the same author by the same rater add up even if the first was not sent yet.
+	 * The current trust comes from the snapshot or the cache of the {@link WoTIdentityManager}, see
+	 * {@link WoTIdentityManager#getTrustWithoutFCP(WoTOwnIdentity, WoTIdentity)}. Only if they do not know it, it is fetched from
+	 * WoT, without holding any lock: Therefore, the caller must not hold any lock of Freetalk.
+	 *
+	 * @throws IllegalArgumentException If the rater has rated the message already, or if the new trust value would exceed the limit of
+	 *     +/- 100.
+	 * @throws Exception If getting the current trust from WoT failed. Nothing is stored then.
+	 */
+	public WoTMessageRating rateMessage(final WoTOwnIdentity rater, final WoTMessage message, final byte value) throws Exception {
+		final WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
+		final WoTIdentity author = (WoTIdentity)message.getAuthor();
+
+		for(int attempt = 1; ; ++attempt) {
+			synchronized(identityManager) {
+			synchronized(this) {
+				// We do not have to re-query the rater/message because MessageRating.storeWithoutCommit throws if they are not stored anymore
+
+				try {
+					getMessageRating(rater, message);
+					throw new IllegalArgumentException("The message was already rated");
+				} catch(NoSuchMessageRatingException e) {}
+
+				final WoTMessageRating pending = getRatingWithPendingTrustChange(rater, author);
+				final Byte trust = getTrustAfterPendingChange(rater, author, pending);
+				if(trust != null) {
+					final int newTrust = trust + value;
+					WoTMessageRating.checkTrustValue(newTrust);
+
+					final WoTMessageRating rating = new WoTMessageRating(rater, message, value, (byte)newTrust);
+					rating.initializeTransient(mFreetalk);
+					synchronized(Persistent.transactionLock(db)) {
+						try {
+							if(pending != null)
+								pending.clearTrustChangeWithoutCommit(); // The new trust change includes it.
+							rating.storeWithoutCommit();
+							Persistent.checkedCommit(db, this);
+						} catch(RuntimeException e) {
+							Persistent.checkedRollbackAndThrow(db, this, e);
+						}
+					}
+					if(logDEBUG) Logger.debug(this, "Stored rating " + rating);
+
+					scheduleTrustChangeSending();
+					return rating;
+				}
+			}
+			}
+
+			fetchTrustFromWoT(rater, author, attempt);
 		}
 	}
-	
+
 	/**
 	 * This function is not synchronized to allow calls to it when only having locked a {@link Board} and not the whole MessageManager.
+	 *
+	 * Does not return a rating which the user removed, even if it is still stored because its trust change was not sent to WoT yet,
+	 * see {@link WoTMessageRating#isDeleted()}.
 	 */
 	@Override public WoTMessageRating getMessageRating(
 			final OwnIdentity rater, final Message message) throws NoSuchMessageRatingException {
-		
+
 		if(!(rater instanceof WoTOwnIdentity))
 			throw new IllegalArgumentException("No WoT identity: " + rater);
-		
+
 		if(!(message instanceof WoTMessage))
 			throw new IllegalArgumentException("No WoT message: " + message);
-		
+
 		final Query query = db.query();
 		query.constrain(WoTMessageRating.class);
 		query.descend("mRater").constrain(rater).identity();
 		query.descend("mMessage").constrain(message).identity();
-		final InitializingObjectSet<WoTMessageRating> result = new Persistent.InitializingObjectSet<WoTMessageRating>(mFreetalk, query);
-		
-		switch(result.size()) {
-			case 0: throw new NoSuchMessageRatingException();
-			case 1: return result.next();
-			default: throw new DuplicateElementException("Duplicate rating from " + rater + " of " + message);
+
+		// Filtered here, not by the query: The ratings stored by 0.1-RC5 and older do not have the field.
+		WoTMessageRating result = null;
+		for(final WoTMessageRating rating : new Persistent.InitializingObjectSet<WoTMessageRating>(mFreetalk, query)) {
+			if(rating.isDeleted())
+				continue;
+			if(result != null)
+				throw new DuplicateElementException("Duplicate rating from " + rater + " of " + message);
+			result = rating;
 		}
+
+		if(result == null)
+			throw new NoSuchMessageRatingException();
+		return result;
 	}
 
+	/**
+	 * Gets all ratings of the message, also those which the user removed but which are still stored because their trust change was not
+	 * sent to WoT yet.
+	 */
 	@Override public ObjectSet<WoTMessageRating> getAllMessageRatings(final Message message) {
 		final Query query = db.query();
 		query.constrain(WoTMessageRating.class);
@@ -513,6 +594,10 @@ public final class WoTMessageManager extends MessageManager {
 		return new Persistent.InitializingObjectSet<WoTMessageRating>(mFreetalk, query);
 	}
 
+	/**
+	 * Gets all ratings by the rater, also those which the user removed but which are still stored because their trust change was not
+	 * sent to WoT yet.
+	 */
 	@Override public ObjectSet<? extends MessageRating> getAllMessageRatingsBy(OwnIdentity rater) {
 		final Query query = db.query();
 		query.constrain(WoTMessageRating.class);
@@ -520,26 +605,316 @@ public final class WoTMessageManager extends MessageManager {
 		return new Persistent.InitializingObjectSet<WoTMessageRating>(mFreetalk, query);
 	}
 
-	private void deleteMessageRating(final MessageRating rating, boolean undoTrustChange) {
-		if(!(rating instanceof WoTMessageRating))
-			throw new IllegalArgumentException("No WoT rating: " + rating);
-		
-		final WoTMessageRating realRating = (WoTMessageRating)rating;
-		
-		synchronized(this) {
-			realRating.initializeTransient(mFreetalk);
-			realRating.deleteAndCommit(undoTrustChange);
+	/**
+	 * Gets the rating by the rater of a message of the author which has a pending trust change, see {@link WoTMessageRating}.
+	 * You must synchronize on this message manager when using this function.
+	 *
+	 * @return The rating, or null if no trust change of the pair is pending.
+	 */
+	private WoTMessageRating getRatingWithPendingTrustChange(final WoTOwnIdentity rater, final WoTIdentity author) {
+		final Query query = db.query();
+		query.constrain(WoTMessageRating.class);
+		query.descend("mRater").constrain(rater).identity();
+		query.descend("mMessageAuthor").constrain(author).identity();
+
+		// Filtered here, not by the query: The ratings stored by 0.1-RC5 and older do not have the field.
+		WoTMessageRating result = null;
+		for(final WoTMessageRating rating : new Persistent.InitializingObjectSet<WoTMessageRating>(mFreetalk, query)) {
+			if(!rating.isTrustChangePending())
+				continue;
+			if(result != null)
+				throw new DuplicateElementException("Two pending trust changes of " + author + " by " + rater);
+			result = rating;
+		}
+		return result;
+	}
+
+	/**
+	 * Gets the trust value which the rater will have for the author in WoT once the pending trust change of the pair, if any, is sent:
+	 * its value, else the current trust from {@link WoTIdentityManager#getTrustWithoutFCP(WoTOwnIdentity, WoTIdentity)}, 0 if the
+	 * rater does not trust the author. Sends no FCP message.
+	 * You must synchronize on this message manager when using this function.
+	 *
+	 * @param pending The result of {@link #getRatingWithPendingTrustChange(WoTOwnIdentity, WoTIdentity)}.
+	 * @return The trust value, or null if it is not known without asking WoT, see
+	 *     {@link #fetchTrustFromWoT(WoTOwnIdentity, WoTIdentity, int)}.
+	 */
+	private Byte getTrustAfterPendingChange(final WoTOwnIdentity rater, final WoTIdentity author, final WoTMessageRating pending) {
+		if(pending != null)
+			return pending.getTrustToSet();
+
+		try {
+			return mFreetalk.getIdentityManager().getTrustWithoutFCP(rater, author);
+		} catch(NotTrustedException e) {
+			return 0;
 		}
 	}
 
+	/**
+	 * Gets the trust of the author by the rater from WoT, so the cache of the {@link WoTIdentityManager} knows it at the next attempt
+	 * of {@link #getTrustAfterPendingChange(WoTOwnIdentity, WoTIdentity, WoTMessageRating)}. The caller must not hold any lock.
+	 *
+	 * @param attempt How many times the caller tried already. The cache may not take the reply if a trust was set during the call,
+	 *     see {@link WoTIdentityManager#getTrustFromWoT(WoTOwnIdentity, WoTIdentity)}, so the caller may need to try again.
+	 * @throws Exception If WoT did not reply, or if the caller tried too many times.
+	 */
+	private void fetchTrustFromWoT(final WoTOwnIdentity rater, final WoTIdentity author, final int attempt) throws Exception {
+		if(attempt > 3)
+			throw new Exception("Getting the trust of " + author + " by " + rater + " from WoT failed " + attempt + " times.");
+
+		try {
+			mFreetalk.getIdentityManager().getTrustFromWoT(rater, author);
+		} catch(NotTrustedException e) {
+			// Cached too.
+		}
+	}
+
+	private void deleteMessageRating(final MessageRating rating, boolean undoTrustChange) {
+		if(!(rating instanceof WoTMessageRating))
+			throw new IllegalArgumentException("No WoT rating: " + rating);
+
+		final WoTMessageRating realRating = (WoTMessageRating)rating;
+
+		if(undoTrustChange) {
+			try {
+				markRatingAsDeleted(realRating);
+			} catch(RuntimeException e) {
+				throw e;
+			} catch(Exception e) {
+				throw new RuntimeException(e);
+			}
+			return;
+		}
+
+		synchronized(this) {
+			realRating.initializeTransient(mFreetalk);
+			synchronized(Persistent.transactionLock(db)) {
+				try {
+					if(realRating.isTrustChangePending())
+						Logger.warning(this, "Deleting a rating whose trust change was not sent to WoT yet, it is dropped: " + realRating);
+					if(logDEBUG) Logger.debug(this, "Deleting rating " + realRating);
+					realRating.deleteWithoutCommit();
+					Persistent.checkedCommit(db, this);
+				} catch(RuntimeException e) {
+					Persistent.checkedRollbackAndThrow(db, this, e);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Marks the rating as removed, with the trust change which reverts it, see {@link WoTMessageRating}: It is deleted once the trust
+	 * change was sent to WoT, in the background. Like {@link #rateMessage(WoTOwnIdentity, WoTMessage, byte)}, the new trust value is
+	 * computed from the pending trust change of the rater and author, if any, else from the current trust, and the caller must not hold
+	 * any lock of Freetalk.
+	 *
+	 * @throws IllegalArgumentException If the new trust value would exceed the limit of +/- 100, which happens if the trust was changed
+	 *     in WoT since the rating.
+	 */
+	private void markRatingAsDeleted(final WoTMessageRating rating) throws Exception {
+		final WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
+		final WoTOwnIdentity rater;
+		final WoTIdentity author;
+		synchronized(this) {
+			rating.initializeTransient(mFreetalk);
+			rater = (WoTOwnIdentity)rating.getRater();
+			author = (WoTIdentity)rating.getMessageAuthor();
+		}
+
+		for(int attempt = 1; ; ++attempt) {
+			synchronized(identityManager) {
+			synchronized(this) {
+				if(!db.isStored(rating) || rating.isDeleted()) {
+					if(logDEBUG) Logger.debug(this, "Rating was removed already: " + rating);
+					return;
+				}
+
+				final WoTMessageRating pending = getRatingWithPendingTrustChange(rater, author);
+				final Byte trust = getTrustAfterPendingChange(rater, author, pending);
+				if(trust != null) {
+					final int newTrust = trust - rating.getValue();
+					WoTMessageRating.checkTrustValue(newTrust);
+
+					synchronized(Persistent.transactionLock(db)) {
+						try {
+							if(pending != null && pending != rating)
+								pending.clearTrustChangeWithoutCommit(); // The new trust change includes it.
+							rating.markAsDeletedWithoutCommit((byte)newTrust);
+							Persistent.checkedCommit(db, this);
+						} catch(RuntimeException e) {
+							Persistent.checkedRollbackAndThrow(db, this, e);
+						}
+					}
+					if(logDEBUG) Logger.debug(this, "Marked rating as removed: " + rating);
+
+					scheduleTrustChangeSending();
+					return;
+				}
+			}
+			}
+
+			fetchTrustFromWoT(rater, author, attempt);
+		}
+	}
+
+	/**
+	 * Deletes the rating at once. If its trust change was not sent to WoT yet, it is dropped: This is only used when the rater or the
+	 * author of the message is deleted, then all ratings of the pair are deleted, including those whose effect the pending trust
+	 * change includes.
+	 */
 	@Override
 	public void deleteMessageRatingWithoutRevertingEffect(MessageRating rating) {
 		deleteMessageRating(rating, false);
 	}
 
+	/**
+	 * Marks the rating as removed, see {@link #markRatingAsDeleted(WoTMessageRating)}: Does not wait for WoT, but the caller must not
+	 * hold any lock of Freetalk.
+	 */
 	@Override
 	public void deleteMessageRatingAndRevertEffect(MessageRating rating) {
 		deleteMessageRating(rating, true);
 	}
-	
+
+	/**
+	 * Sends a trust value to WoT. An interface so unit tests can replace WoT, see
+	 * {@link WoTMessageManager#sendPendingTrustChanges(TrustSetter)}.
+	 */
+	interface TrustSetter {
+		/** @see WoTIdentityManager#setTrust(OwnIdentity, Identity, byte, String) */
+		void setTrust(WoTOwnIdentity truster, WoTIdentity trustee, byte trust) throws Exception;
+	}
+
+	/** Sends the trust values of the ratings to WoT, see {@link #sendPendingTrustChanges(TrustSetter)}. */
+	private final TrustSetter mWoTTrustSetter = new TrustSetter() {
+		@Override public void setTrust(WoTOwnIdentity truster, WoTIdentity trustee, byte trust) throws Exception {
+			mFreetalk.getIdentityManager().setTrust(truster, trustee, trust, TRUST_COMMENT);
+		}
+	};
+
+	/**
+	 * Sends the pending trust changes of the ratings to WoT, see {@link WoTMessageRating}, and clears them. Holds no lock of Freetalk
+	 * while it waits for WoT: It takes the lock of this message manager and the transaction lock only to read the ratings, and after
+	 * WoT replied, to clear the trust change, if it was not replaced meanwhile by the one of a newer rating or removal of a rating of
+	 * the same pair. That one is sent next, and since the values are absolute, they are applied in the right order.
+	 *
+	 * A trust change which failed stays pending: It is sent again later, which does not apply it twice since its value is absolute,
+	 * also if WoT applied the first one after it timed out. If WoT does not know the rater or the author anymore, the trust change is
+	 * dropped.
+	 *
+	 * The caller must not hold any lock. Must not run twice at a time, see {@link #mTrustChangeSender}: Unit tests call it directly.
+	 *
+	 * @return True if all pending trust changes were sent, false if some must be sent again later.
+	 */
+	boolean sendPendingTrustChanges(final TrustSetter setter) {
+		final ArrayList<WoTMessageRating> pending = new ArrayList<WoTMessageRating>();
+		synchronized(this) {
+			final Query query = db.query();
+			query.constrain(WoTMessageRating.class);
+			// Filtered here, not by the query: The ratings stored by 0.1-RC5 and older do not have the field.
+			for(final WoTMessageRating rating : new Persistent.InitializingObjectSet<WoTMessageRating>(mFreetalk, query)) {
+				if(rating.isTrustChangePending())
+					pending.add(rating);
+			}
+		}
+
+		if(logDEBUG) Logger.debug(this, "Sending " + pending.size() + " pending trust changes to WoT...");
+
+		boolean allSent = true;
+		for(final WoTMessageRating rating : pending) {
+			final WoTOwnIdentity rater;
+			final WoTIdentity author;
+			final byte trust;
+			synchronized(this) {
+				if(!db.isStored(rating) || !rating.isTrustChangePending())
+					continue; // Replaced by the trust change of a newer rating or removal of a rating of the pair.
+				rater = (WoTOwnIdentity)rating.getRater();
+				author = (WoTIdentity)rating.getMessageAuthor();
+				trust = rating.getTrustToSet();
+			}
+
+			try {
+				setter.setTrust(rater, author, trust);
+			} catch(NoSuchIdentityException e) {
+				Logger.warning(this, "WoT does not know the rater or the author anymore, dropping the trust change of " + rating, e);
+			} catch(WoTDisconnectedException e) {
+				Logger.warning(this, "WoT did not reply to the trust change, sending it again later: " + rating, e);
+				return false; // WoT is busy or not loaded: The other trust changes would fail too.
+			} catch(Exception e) {
+				Logger.error(this, "Sending the trust change to WoT failed, sending it again later: " + rating, e);
+				allSent = false;
+				continue;
+			}
+
+			synchronized(this) {
+			synchronized(Persistent.transactionLock(db)) {
+				try {
+					// If it was replaced meanwhile, the new trust change is sent next.
+					if(db.isStored(rating) && rating.isTrustChangePending() && rating.getTrustToSet() == trust) {
+						rating.clearTrustChangeWithoutCommit();
+						Persistent.checkedCommit(db, this);
+						if(logDEBUG) Logger.debug(this, "Sent trust " + trust + " of " + rating);
+					}
+				} catch(RuntimeException e) {
+					Persistent.checkedRollback(db, this, e);
+					allSent = false;
+				}
+			}
+			}
+		}
+		return allSent;
+	}
+
+	/**
+	 * Runs {@link #sendPendingTrustChanges(TrustSetter)} on the ticker of the message manager, see
+	 * {@link #scheduleTrustChangeSending()}: When a rating is stored or removed, at startup for the trust changes which a previous
+	 * run did not send, and again after a failure, with a delay which doubles from {@link #MINIMAL_TRUST_CHANGE_RETRY_DELAY} to
+	 * {@link #MAXIMAL_TRUST_CHANGE_RETRY_DELAY}.
+	 */
+	private final PrioRunnable mTrustChangeSender = new PrioRunnable() {
+		@Override public int getPriority() {
+			return NativeThread.NORM_PRIORITY;
+		}
+
+		@Override public void run() {
+			if(!mTrustChangeSenderGuard.tryStart())
+				return; // The running one will run again.
+
+			boolean allSent = false;
+			try {
+				allSent = sendPendingTrustChanges(mWoTTrustSetter);
+			} catch(RuntimeException e) {
+				Logger.error(WoTMessageManager.this, "Sending the pending trust changes failed", e);
+			} finally {
+				if(mTrustChangeSenderGuard.finish()) {
+					// A rating was stored or removed meanwhile.
+					mTicker.queueTimedJob(this, TRUST_CHANGE_SENDER_NAME, 0, false, true);
+				} else if(!allSent) {
+					final long delay = mTrustChangeRetryDelay;
+					mTrustChangeRetryDelay = Math.min(2 * mTrustChangeRetryDelay, MAXIMAL_TRUST_CHANGE_RETRY_DELAY);
+					if(logDEBUG) Logger.debug(WoTMessageManager.this, "Sending trust changes again in " + delay/1000 + " seconds.");
+					mTicker.queueTimedJob(this, TRUST_CHANGE_SENDER_NAME, delay, false, true);
+				} else
+					mTrustChangeRetryDelay = MINIMAL_TRUST_CHANGE_RETRY_DELAY;
+			}
+		}
+	};
+
+	/**
+	 * Makes {@link #mTrustChangeSender} run at once, or again once it is finished if it is running.
+	 * Takes no lock of Freetalk, only the one of the ticker for a moment, so it can be called while holding any lock.
+	 */
+	private void scheduleTrustChangeSending() {
+		if(mTicker != null) // Unit tests call sendPendingTrustChanges() directly.
+			mTicker.rescheduleTimedJob(mTrustChangeSender, TRUST_CHANGE_SENDER_NAME, 0);
+	}
+
+	/**
+	 * Also sends the trust changes which were not sent before the last shutdown, see {@link #sendPendingTrustChanges(TrustSetter)}.
+	 */
+	@Override public void start() {
+		super.start();
+		scheduleTrustChangeSending();
+	}
+
 }

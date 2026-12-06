@@ -101,7 +101,8 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	
 	public static final int MAXIMAL_MESSAGELIST_FETCH_RETRY_DELAY_AT_RETRY_COUNT = (int)(Math.log(MAXIMAL_MESSAGELIST_FETCH_RETRY_DELAY / MINIMAL_MESSAGELIST_FETCH_RETRY_DELAY) / Math.log(2));
 	
-	private final TrivialTicker mTicker;
+	/** Null in unit tests. */
+	protected final TrivialTicker mTicker;
 	private final Random mRandom;
 	
 	/* These booleans are used for preventing the construction of log-strings if logging is disabled (for saving some cpu cycles) */

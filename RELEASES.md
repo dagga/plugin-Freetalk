@@ -17,6 +17,8 @@ identities whose messages are wanted (#34 to #38), see CHANGELOG.md.
 | Freetalk-0.1-RC5-src.zip (sources) | `09aa8785c847a90d20cd01b416d19ac592331edad7f1f122dfca9dffefe4cafd` | `CHK@n18qygzNboKraG0g5ozr6TBJEvcRVoq6mOkFB3~KT~o,ZhoNdF9jIGlr7ofiNAAufraCS0Ckc00IdfyqELIEDHY,AAMC--8/Freetalk-0.1-RC5-src.zip` |
 | Freetalk-0.1-RC4-to-0.1-RC5.diff.zip (diff from 0.1-RC4) | `f49de79ae9cb621ff1606ac3df8dc130ceff9a5b7764c7a840e9cb51a6220c51` | `CHK@NNmZn2OJ7xawphZ8zs71KtvaH06~EHdtdDatZ48a2Zo,eoePxqKZtHp7FUTmamCSM1GJNjyxYnazFWyEXgpmMjc,AAMC--8/Freetalk-0.1-RC4-to-0.1-RC5.diff.zip` |
 
+Tag `v0.1-RC5` (`d3749e51`). Diff from 0.1-RC4: 13 files changed, 805 insertions(+), 157 deletions(-).
+
 ## 0.1-RC4 (2026-12-06)
 
 Fourth release candidate: Freetalk uses its own copy of db4o instead of the one of the node, which fixes

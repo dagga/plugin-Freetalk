@@ -3,6 +3,9 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.WoT;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collection;
@@ -15,6 +18,7 @@ import plugins.Freetalk.MessageList;
 import plugins.Freetalk.MessageListFetcher;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NoSuchMessageListException;
+import plugins.Freetalk.exceptions.WoTDisconnectedException;
 import freenet.client.FetchContext;
 import freenet.client.FetchException;
 import freenet.client.FetchResult;
@@ -70,6 +74,13 @@ public final class WoTOldMessageListFetcher extends TransferThread implements Me
 	private final RequestClient mRequestClient;
 	
 	private final LRUQueue<String> mIdentities = new LRUQueue<String>();
+	
+	/**
+	 * IDs of the identities to fetch an old message list from next, found by {@link #findCandidates()} in {@link #iterate()}.
+	 * {@link #onSuccess(FetchResult, ClientGetter)} and {@link #onFailure(FetchException, ClientGetter)} start the next fetches from
+	 * this queue instead of searching all identities again. Synchronized on this fetcher.
+	 */
+	private final ArrayDeque<String> mCandidates = new ArrayDeque<String>();
 	
 	private final Random mRandom;
 	
@@ -127,7 +138,27 @@ public final class WoTOldMessageListFetcher extends TransferThread implements Me
 	}
 
 	@Override protected void iterate() {
-		fetchMessageLists();
+		// The search can call WoT, so it runs without the lock of this fetcher: onSuccess() and onFailure() do not wait for it.
+		List<String> candidates = findCandidates();
+		
+		if(candidates.isEmpty() && fetchCount() == 0) {
+			// Nothing left to fetch apart from the identities which we fetched from recently: allow them again
+			boolean cleared = false;
+			synchronized(mIdentities) {
+				if(!mIdentities.isEmpty()) {
+					mIdentities.clear();
+					cleared = true;
+				}
+			}
+			if(cleared)
+				candidates = findCandidates();
+		}
+		
+		synchronized(this) {
+			mCandidates.clear();
+			mCandidates.addAll(candidates);
+			fetchMessageLists();
+		}
 	}
 	
 	@Override public int getRunningFetchCount() {
@@ -135,52 +166,101 @@ public final class WoTOldMessageListFetcher extends TransferThread implements Me
 	}
 
 	/**
-	 * Starts fetches of MessageLists from MAX_PARALLEL_MESSAGELIST_FETCH_COUNT different identities. For each identity, it is attempted to start a fetch
-	 * of the latest old message list.
+	 * Finds the identities which have an old message list which was not fetched yet, which an own identity wants messages from,
+	 * and which we did not fetch from recently (see {@link #mIdentities}).
 	 * 
-	 * The identities are put in a LRU queue, so in the next iteration, fetches will not be allowed from identities of the previous iteration.
+	 * It queries the database first, and asks for the scores (cached by the identity manager, else from WoT) only for the
+	 * identities which have such a list. It does not search while the identity manager is not connected to WoT, and stops if
+	 * the connection is lost, to avoid an error for each identity.
+	 * 
+	 * Must be called without holding the lock of this fetcher.
 	 */
-	private synchronized void fetchMessageLists() {
-		final int fetchCount = fetchCount();
+	private List<String> findCandidates() {
+		final ArrayList<String> result = new ArrayList<String>();
 		
-		if(fetchCount >= MAX_PARALLEL_MESSAGELIST_FETCH_COUNT) { // Check before we do the expensive database query.
-			if(logDEBUG) Logger.debug(this, "Got " + fetchCount + " fetches, not fetching any more.");
-			return;
+		if(!mIdentityManager.isConnectedToWoT()) {
+			Logger.normal(this, "Not connected to WoT, not searching for old message lists to fetch.");
+			return result;
 		}
 		
-		if(logDEBUG) Logger.debug(this, "Trying to start more message list fetches, amount of fetches now: " + fetchCount);
+		final ArrayList<WoTIdentity> identities = new ArrayList<WoTIdentity>();
+		final ArrayList<WoTOwnIdentity> ownIdentities = new ArrayList<WoTOwnIdentity>();
+		synchronized(mIdentityManager) {
+			for(WoTIdentity identity : mIdentityManager.getAllIdentities())
+				identities.add(identity);
+			for(WoTOwnIdentity ownIdentity : mIdentityManager.ownIdentityIterator())
+				ownIdentities.add(ownIdentity);
+		}
 		
-		fetchMessageListsCore();
-		
-		if(fetchCount() == 0 && !mIdentities.isEmpty()) {
+		for(WoTIdentity identity : identities) {
 			synchronized(mIdentities) {
-				mIdentities.clear();
-				fetchMessageListsCore();
+				if(mIdentities.contains(identity.getID()))
+					continue;
+			}
+			
+			try {
+				mMessageManager.getUnavailableOldMessageListIndex(identity);
+			} catch(NoSuchMessageListException e) {
+				continue; // This identity has no unavailable old list
+			} catch(RuntimeException e) {
+				continue; // For example if the identity was deleted meanwhile
+			}
+			
+			try {
+				if(anyWantsMessagesFrom(ownIdentities, identity))
+					result.add(identity.getID());
+			} catch(WoTDisconnectedException e) {
+				Logger.normal(this, "Lost the connection to WoT, stopping the search for old message lists to fetch.");
+				break;
 			}
 		}
+		
+		if(logDEBUG) Logger.debug(this, "Identities with old message lists to fetch: " + result.size());
+		return result;
 	}
 	
-	private void fetchMessageListsCore() {
-		// TODO: Order the identities by date of modification
-		
-		synchronized(mIdentities) {
-			for(WoTIdentity identity : mIdentityManager.getAllIdentities()) {
-				if(!mIdentities.contains(identity.getID()) && mIdentityManager.anyOwnIdentityWantsMessagesFrom(identity)) {
-					try {
-						long unavailableIndex = mMessageManager.getUnavailableOldMessageListIndex(identity);
-						
-						fetchMessageList((WoTIdentity)identity, unavailableIndex);
-						
-						if(fetchCount() >= MAX_PARALLEL_MESSAGELIST_FETCH_COUNT)
-							break;
-					}
-					catch(NoSuchMessageListException e) {
-						// This identity has no unavailable old list, we skip it
-					}
-					catch(Exception e) {
-						Logger.error(this, "Fetching of MessageList failed for " + identity, e);
-					}
-				}
+	/**
+	 * Like {@link plugins.Freetalk.IdentityManager#anyOwnIdentityWantsMessagesFrom(plugins.Freetalk.Identity)}, but throws if
+	 * WoT is disconnected instead of logging an error.
+	 */
+	private static boolean anyWantsMessagesFrom(final List<WoTOwnIdentity> ownIdentities, final WoTIdentity identity)
+			throws WoTDisconnectedException {
+		for(WoTOwnIdentity ownIdentity : ownIdentities) {
+			try {
+				if(ownIdentity.wantsMessagesFrom(identity))
+					return true;
+			} catch(WoTDisconnectedException e) {
+				throw e;
+			} catch(NoSuchIdentityException e) {
+				// The own identity was deleted meanwhile, ignore
+			} catch(Exception e) {
+				Logger.error(WoTOldMessageListFetcher.class, "wantsMessagesFrom() failed, skipping the own identity " + ownIdentity, e);
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Starts fetches of the latest unavailable old message list of the identities in {@link #mCandidates}, until
+	 * MAX_PARALLEL_MESSAGELIST_FETCH_COUNT fetches are running. Does not call WoT.
+	 */
+	private synchronized void fetchMessageLists() {
+		while(fetchCount() < MAX_PARALLEL_MESSAGELIST_FETCH_COUNT && !mCandidates.isEmpty()) {
+			final String identityID = mCandidates.poll();
+			try {
+				final WoTIdentity identity = mIdentityManager.getIdentity(identityID);
+				// Get it again: It might have changed since findCandidates()
+				final long unavailableIndex = mMessageManager.getUnavailableOldMessageListIndex(identity);
+				fetchMessageList(identity, unavailableIndex);
+			}
+			catch(NoSuchIdentityException e) {
+				// The identity was deleted meanwhile
+			}
+			catch(NoSuchMessageListException e) {
+				// This identity has no unavailable old list anymore
+			}
+			catch(Exception e) {
+				Logger.error(this, "Fetching of MessageList failed for " + identityID, e);
 			}
 		}
 	}

@@ -63,14 +63,15 @@ public final class WoTIdentityManager extends IdentityManager
 		implements PrioRunnable, ClientSideFCPMessageHandler {
 	
 	/**
-	 * The average amount of time between two runs of the garbage collection of identities, and of the hourly fetch of identities, by
-	 * the main loop {@link #run()}. Each period is chosen at random between half and one and a half times this.
+	 * The average amount of time between two runs of the garbage collection of identities by the main loop {@link #run()}. Each
+	 * period is chosen at random between half and one and a half times this.
 	 */
 	private static final int THREAD_PERIOD = Freetalk.FAST_DEBUG_MODE ? (3 * 60 * 1000) : (5 * 60 * 1000);
 	
 	/**
 	 * The amount of time between two polls of WoT by the main loop {@link #run()}: {@code GetOwnIdentities}, then the
-	 * {@link WoTScoreSnapshot}, like Sone does. {@link #setTrust(OwnIdentity, Identity, byte, String)} starts the next poll at once.
+	 * {@link WoTScoreSnapshot}, like Sone does, from which the identities are imported. These are the only messages which Freetalk
+	 * sends to WoT periodically. {@link #setTrust(OwnIdentity, Identity, byte, String)} starts the next poll at once.
 	 */
 	private static final int POLL_PERIOD = Freetalk.FAST_DEBUG_MODE ? (30 * 1000) : (60 * 1000);
 	
@@ -93,12 +94,6 @@ public final class WoTIdentityManager extends IdentityManager
 	 * open a new connection, which is cheap. */
 	private static final long WOT_PING_TIMEOUT = TimeUnit.SECONDS.toNanos(10);
 	
-	/**
-	 * The minimal amount of time between fetching identities.
-	 * FIXME: Ignore this after the user manually distrusts an Identity. May not be necessary to
-	 * fix this anymore though as this logic will be replaced by branch event-notifications soon. */
-	private static final int MINIMAL_IDENTITY_FETCH_DELAY = 60 * 60 * 1000;
-	
 	/** The minimal amount of time between fetching own identities */
 	private static final int MINIMAL_OWN_IDENTITY_FETCH_DELAY = 1000;
 	
@@ -106,13 +101,14 @@ public final class WoTIdentityManager extends IdentityManager
 	
 	private boolean mIdentityFetchInProgress = false;
 	private boolean mOwnIdentityFetchInProgress = false;
-	private long mLastIdentityFetchTime = 0;
 	private long mLastOwnIdentityFetchTime = 0;
 	
 	/**
-	 * The IDs of the identities, and of the own identities, received by the last complete fetch from WoT, see
-	 * {@link #parseIdentities(SimpleFieldSet, boolean)}. {@link #garbageCollectIdentities(boolean)} deletes the other ones.
-	 * Null if the last fetch failed or there was none since Freetalk started: no garbage collection then.
+	 * The IDs of the identities received by the last complete poll of WoT, see {@link #importIdentities(WoTScoreSnapshot)}, and of the
+	 * own identities received by the last complete fetch, see {@link #parseOwnIdentities(SimpleFieldSet)}.
+	 * {@link #garbageCollectIdentities(boolean)} deletes the other ones.
+	 * Null if the last import or fetch failed or there was none since Freetalk started: no garbage collection then. A poll which
+	 * fails keeps the identities of the previous one.
 	 * 
 	 * They are kept in memory only: Storing them in each identity would write and commit every identity at each fetch, and the
 	 * value would be useless after a restart anyway since garbage collection waits for a new complete fetch.
@@ -123,7 +119,7 @@ public final class WoTIdentityManager extends IdentityManager
 	/**
 	 * The IDs of the identities, not own identities, whose message lists are fetched: the "should fetch" state of
 	 * {@link IdentityManager.ShouldFetchStateChangedCallback} is true for them. These are the identities from which an own identity
-	 * wants messages, i.e. which have a score of 0 or more, as of the last {@link #updateFetchedIdentities()}.
+	 * wants messages, i.e. which have a score of 0 or more, as of the last {@link #updateFetchedIdentities(boolean)}.
 	 * Own identities are always fetched and not in this set. Empty after a restart: the fetcher starts with own identities only.
 	 */
 	private final HashSet<String> mFetchedIdentityIDs = new HashSet<String>();
@@ -132,8 +128,8 @@ public final class WoTIdentityManager extends IdentityManager
 	private final PollGuard mPollGuard = new PollGuard();
 	
 	/**
-	 * When the main loop {@link #run()} next fetches identities and garbage collects them, see {@link #THREAD_PERIOD}. Only accessed by
-	 * the main loop, which {@link #mPollGuard} keeps from running twice at a time.
+	 * When the main loop {@link #run()} next garbage collects identities, see {@link #THREAD_PERIOD}. Only accessed by the main loop,
+	 * which {@link #mPollGuard} keeps from running twice at a time.
 	 */
 	private long mNextGarbageCollectionTime = 0;
 	
@@ -177,7 +173,7 @@ public final class WoTIdentityManager extends IdentityManager
 	
 	/**
 	 * The scores and trusts of the identities with the Freetalk context in the view of each own identity, as of the last
-	 * {@link #updateFetchedIdentities()}, with the trusts which {@link #setTrust(OwnIdentity, Identity, byte, String)} set since.
+	 * {@link #updateFetchedIdentities(boolean)}, with the trusts which {@link #setTrust(OwnIdentity, Identity, byte, String)} set since.
 	 * Null before the first poll succeeded. Read without lock by {@link #getScore(WoTOwnIdentity, WoTIdentity)} and
 	 * {@link #getTrust(WoTOwnIdentity, WoTIdentity)}, which ask WoT only for what it cannot answer, see
 	 * {@link #getSnapshotValues(WoTOwnIdentity, WoTIdentity)}. A published snapshot is never modified: it is replaced, under
@@ -194,7 +190,7 @@ public final class WoTIdentityManager extends IdentityManager
 	
 	/**
 	 * Incremented by {@link #setTrust(OwnIdentity, Identity, byte, String)}, under {@link #mSnapshotLock}. A snapshot polled while
-	 * it changed may hold the score from before the new trust: {@link #updateFetchedIdentities()} then does not publish it, and the
+	 * it changed may hold the score from before the new trust: {@link #updateFetchedIdentities(boolean)} then does not publish it, and the
 	 * main loop polls again at once.
 	 */
 	private final AtomicInteger mTrustChangeCount = new AtomicInteger();
@@ -817,47 +813,62 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 	
 	/**
-	 * Fetches the identities with positive score from WoT and stores them in the database.
-	 * @throws Exception 
+	 * Imports the identities of the snapshot from which an own identity wants messages, see
+	 * {@link WoTScoreSnapshot#getImportableIdentityIDs()}: the same set as the reply to the {@code GetIdentitiesByScore} without
+	 * {@code Truster} which Freetalk sent every hour before. Then replaces {@link #mLastIdentityFetchIDs} with it, for the garbage
+	 * collection.
+	 * 
+	 * Only looks up in the database the identities which are not in the previous {@link #mLastIdentityFetchIDs}, all of them after a
+	 * restart or a failed poll: the other ones were imported or found by a previous poll, and only the garbage collection, which keeps
+	 * them, deletes identities which are not own identities. Nothing else must be updated: WoT does not change the nickname of an
+	 * identity once it has one, and an identity which loses the Freetalk context is not listed anymore, so it is garbage collected.
+	 * 
+	 * Takes and frees the lock of this identity manager for each identity to allow other threads to access it meanwhile.
 	 */
-	private void fetchIdentities() throws Exception {		
-		// parseIdentities() acquires and frees the WoTIdentityManager-lock for each identity to allow other threads to access the identity manager while the
-		// parsing is in progress. Therefore, we do not take the lock for the whole execution of this function.
+	private void importIdentities(final WoTScoreSnapshot snapshot) {
+		final HashSet<String> receivedIDs = snapshot.getImportableIdentityIDs();
+		final HashSet<String> knownIDs;
 		synchronized(this) {
 			if(mIdentityFetchInProgress)
 				return;
-			
-			long now = CurrentTimeUTC.getInMillis();
-			if((now - mLastIdentityFetchTime) < MINIMAL_IDENTITY_FETCH_DELAY)
-				return;
-			
+			// Keeps garbageCollectIdentities() from running before mLastIdentityFetchIDs contains the identities imported meanwhile.
 			mIdentityFetchInProgress = true;
+			knownIDs = mLastIdentityFetchIDs;
 		}
 		
+		final long startTime = CurrentTimeUTC.getInMillis();
+		final long fetchID = mRandom.nextLong();
+		final ArrayList<String> lookedUpIDs = WoTScoreSnapshot.getUnknownIDs(receivedIDs, knownIDs);
+		int newCount = 0;
+		boolean complete = false;
 		try {
-			Logger.normal(this, "Requesting identities with positive score from WoT ...");
-			SimpleFieldSet p1 = new SimpleFieldSet(true);
-			p1.putOverwrite("Message", "GetIdentitiesByScore");
-			p1.putOverwrite("Selection", "+");
-			p1.putOverwrite("Context", Freetalk.WOT_CONTEXT);
-			parseIdentities(sendFCPMessageBlocking(p1, null, "Identities").params, false);
-		} catch(Exception e) {
-			synchronized(this) {
-				// Disable garbage collection for the next iteration since importing failed
-				mLastIdentityFetchIDs = null;
+			for(String identityID : lookedUpIDs) {
+				final WoTScoreSnapshot.IdentityData identity = snapshot.getIdentityData(identityID);
+				switch(storeReceivedIdentity(false, identityID, identity.requestURI, null, identity.nickname, fetchID)) {
+					case NEW:
+						++newCount;
+						break;
+					case FAILED:
+						receivedIDs.remove(identityID); // So the next poll tries again
+						break;
+					case EXISTING:
+						break;
+				}
+				Thread.yield();
 			}
-			throw e;
+			complete = true;
 		} finally {
 			synchronized(this) {
+				// Disable garbage collection until the next complete import if this one failed
+				mLastIdentityFetchIDs = complete ? receivedIDs : null;
 				mIdentityFetchInProgress = false;
-				mLastIdentityFetchTime = CurrentTimeUTC.getInMillis();
 			}
 		}
-	
-			
-		// We usually call garbageCollectIdentities() after calling this function, it updates the cache already...
-		// if(mShortestUniqueNicknameCacheNeedsUpdate)
-		//	updateShortestUniqueNicknameCache();
+		
+		if(newCount > 0 || logMINOR) {
+			Logger.normal(this, "Imported identities from the snapshot in " + (CurrentTimeUTC.getInMillis() - startTime) + " ms: "
+				+ receivedIDs.size() + " received, " + lookedUpIDs.size() + " looked up, " + newCount + " new");
+		}
 	}
 	
 	/**
@@ -865,7 +876,7 @@ public final class WoTIdentityManager extends IdentityManager
 	 * @throws Exception 
 	 */
 	private void fetchOwnIdentities() throws Exception {
-		// parseIdentities() acquires and frees the WoTIdentityManager-lock for each identity to allow other threads to access the identity manager while the
+		// parseOwnIdentities() acquires and frees the WoTIdentityManager-lock for each identity to allow other threads to access the identity manager while the
 		// parsing is in progress. Therefore, we do not take the lock for the whole execution of this function.
 		synchronized(this) {
 			if(mOwnIdentityFetchInProgress)
@@ -882,7 +893,7 @@ public final class WoTIdentityManager extends IdentityManager
 			Logger.normal(this, "Requesting own identities from WoT ...");
 			SimpleFieldSet p2 = new SimpleFieldSet(true);
 			p2.putOverwrite("Message","GetOwnIdentities");
-			parseIdentities(sendFCPMessageBlocking(p2, null, "OwnIdentities").params, true);
+			parseOwnIdentities(sendFCPMessageBlocking(p2, null, "OwnIdentities").params);
 		} catch(Exception e) {
 			synchronized(this) {
 				// Disable garbage collection for the next iteration since importing failed
@@ -975,15 +986,25 @@ public final class WoTIdentityManager extends IdentityManager
 		
 		final WoTScoreSnapshot result = new WoTScoreSnapshot();
 		for(String ownIdentityID : ownIdentityIDs) {
-			for(String selection : new String[] { "+", "-" }) {
-				final SimpleFieldSet request = new SimpleFieldSet(true);
-				request.putOverwrite("Message", "GetIdentitiesByScore");
-				request.putOverwrite("Truster", ownIdentityID);
-				request.putOverwrite("Selection", selection);
-				request.putOverwrite("Context", Freetalk.WOT_CONTEXT);
-				request.putOverwrite("WantTrustValues", "true");
-				result.addReply(ownIdentityID, sendFCPMessageBlocking(request, null, "Identities").params);
+			final SimpleFieldSet[] replies = new SimpleFieldSet[2];
+			try {
+				for(int i = 0; i < 2; i++) {
+					final SimpleFieldSet request = new SimpleFieldSet(true);
+					request.putOverwrite("Message", "GetIdentitiesByScore");
+					request.putOverwrite("Truster", ownIdentityID);
+					request.putOverwrite("Selection", i == 0 ? "+" : "-");
+					request.putOverwrite("Context", Freetalk.WOT_CONTEXT);
+					request.putOverwrite("WantTrustValues", "true");
+					replies[i] = sendFCPMessageBlocking(request, null, "Identities").params;
+				}
+			} catch(NoSuchIdentityException e) {
+				// Deleted in WoT, the garbage collection of own identities deletes it soon. Not polling it is right: WoT does not
+				// list the identities which only it wants anymore. The snapshot cannot answer for it meanwhile.
+				Logger.normal(this, "Own identity not in WoT anymore, not polling it: " + ownIdentityID);
+				continue;
 			}
+			for(SimpleFieldSet reply : replies)
+				result.addReply(ownIdentityID, reply);
 		}
 		return result;
 	}
@@ -996,9 +1017,11 @@ public final class WoTIdentityManager extends IdentityManager
 	 * Before, Freetalk subscribed to the message list USK of every known identity, also the ones which never post and the ones
 	 * which no own identity wants messages from.
 	 * 
+	 * @param importIdentities Whether to import the identities of the snapshot, see {@link #importIdentities(WoTScoreSnapshot)}. They are
+	 *     imported before the wanted ones are fetched, also if a trust was changed during the poll.
 	 * @return True if a trust was changed during the poll: The snapshot was not kept, and the caller must poll again at once.
 	 */
-	private boolean updateFetchedIdentities() {
+	private boolean updateFetchedIdentities(boolean importIdentities) {
 		final WoTScoreSnapshot snapshot;
 		final int trustChangeCount = mTrustChangeCount.get();
 		final long pollStart = CurrentTimeUTC.getInMillis();
@@ -1019,6 +1042,13 @@ public final class WoTIdentityManager extends IdentityManager
 		Logger.normal(this, "Polled WoT in " + (CurrentTimeUTC.getInMillis() - pollStart) + " ms: " + snapshot.size() + " scores of "
 			+ snapshot.getIdentityCount() + " identities for " + snapshot.getOwnIdentityCount() + " own identities, " + wanted.size()
 			+ " wanted" + (trustChanged ? "; a trust changed meanwhile, not keeping it" : ""));
+		if(importIdentities) {
+			try {
+				importIdentities(snapshot);
+			} catch(RuntimeException e) {
+				Logger.error(this, "Importing the identities of the snapshot failed, will retry.", e);
+			}
+		}
 		if(trustChanged)
 			return true; // The scores may be from before the new trust: poll again instead of using them
 		
@@ -1100,12 +1130,72 @@ public final class WoTIdentityManager extends IdentityManager
 		}
 	}
 	
+	/** The result of {@link WoTIdentityManager#storeReceivedIdentity(boolean, String, String, String, String, long)}. */
+	private static enum ReceivedIdentityResult {
+		/** The identity was imported. */
+		NEW,
+		/** The identity was in the database already, with the right type. */
+		EXISTING,
+		/** Importing the identity failed, it is not in the database. */
+		FAILED
+	}
+	
+	/**
+	 * Imports an identity received from WoT if it is not in the database, or replaces it if its type changed (own identity or not).
+	 * Takes the lock of this identity manager: the caller must not hold the lock of the database.
+	 */
 	@SuppressWarnings("unchecked")
-	private void parseIdentities(SimpleFieldSet params, boolean bOwnIdentities) {
-		if(bOwnIdentities)
-			Logger.normal(this, "Parsing received own identities...");
-		else
-			Logger.normal(this, "Parsing received identities...");
+	private ReceivedIdentityResult storeReceivedIdentity(boolean ownIdentity, String identityID, String requestURI, String insertURI,
+			String nickname, long fetchID) {
+		
+		synchronized(this) { /* We lock here and not during the whole parsing to allow other threads to execute */
+			Query q = db.query(); // TODO: Encapsulate the query in a function...
+			q.constrain(WoTIdentity.class);
+			q.descend("mID").constrain(identityID);
+			ObjectSet<WoTIdentity> result = q.execute();
+			WoTIdentity id = null; 
+			
+			if(result.size() == 0) {
+				try {
+					importIdentity(ownIdentity, identityID, requestURI, insertURI, nickname, fetchID);
+					return ReceivedIdentityResult.NEW;
+				}
+				catch(Exception e) {
+					Logger.error(this, "Importing a new identity failed.", e);
+					return ReceivedIdentityResult.FAILED;
+				}
+			} else {
+				if(logDEBUG) Logger.debug(this, "Not importing already existing identity " + requestURI);
+				
+				assert(result.size() == 1);
+				id = result.next();
+				id.initializeTransient(mFreetalk);
+				
+				if(ownIdentity != (id instanceof WoTOwnIdentity)) {
+					// The type of the identity changed so we need to delete and re-import it.
+					
+					try {
+						Logger.normal(this, "Identity type changed, replacing it: " + id);
+						// We MUST NOT take the following locks because deleteIdentity does other locks (MessageManager/TaskManager) which must happen before...
+						// synchronized(id)
+						// synchronized(Persistent.transactionLock(db)) 
+						deleteIdentity(id, mFreetalk.getMessageManager(), mFreetalk.getTaskManager());
+						importIdentity(ownIdentity, identityID, requestURI, insertURI, nickname, fetchID);
+					}
+					catch(Exception e) {
+						Logger.error(this, "Replacing a WoTIdentity with WoTOwnIdentity failed.", e);
+						return ReceivedIdentityResult.FAILED;
+					}
+					
+				}
+				// Normal case: Nothing to store, the set of received IDs keeps the identity from being garbage collected.
+				return ReceivedIdentityResult.EXISTING;
+			}
+		}
+	}
+	
+	private void parseOwnIdentities(SimpleFieldSet params) {
+		Logger.normal(this, "Parsing received own identities...");
 	
 		int idx;
 		int ignoredCount = 0;
@@ -1119,7 +1209,7 @@ public final class WoTIdentityManager extends IdentityManager
 			if(identityID == null || identityID.equals("")) /* TODO: Figure out whether the second condition is necessary */
 				break;
 			String requestURI = params.get("RequestURI"+idx);
-			String insertURI = bOwnIdentities ? params.get("InsertURI"+idx) : null;
+			String insertURI = params.get("InsertURI"+idx);
 			String nickname = params.get("Nickname"+idx);
 			
 			if(nickname == null || nickname.length() == 0) {
@@ -1132,47 +1222,15 @@ public final class WoTIdentityManager extends IdentityManager
 			
 			receivedIDs.add(identityID);
 			
-			synchronized(this) { /* We lock here and not during the whole function to allow other threads to execute */
-				Query q = db.query(); // TODO: Encapsulate the query in a function...
-				q.constrain(WoTIdentity.class);
-				q.descend("mID").constrain(identityID);
-				ObjectSet<WoTIdentity> result = q.execute();
-				WoTIdentity id = null; 
-				
-				if(result.size() == 0) {
-					try {
-						importIdentity(bOwnIdentities, identityID, requestURI, insertURI, nickname, fetchID);
-						++newCount;
-					}
-					catch(Exception e) {
-						Logger.error(this, "Importing a new identity failed.", e);
-					}
-				} else {
-					if(logDEBUG) Logger.debug(this, "Not importing already existing identity " + requestURI);
+			switch(storeReceivedIdentity(true, identityID, requestURI, insertURI, nickname, fetchID)) {
+				case NEW:
+					++newCount;
+					break;
+				case EXISTING:
 					++ignoredCount;
-					
-					assert(result.size() == 1);
-					id = result.next();
-					id.initializeTransient(mFreetalk);
-					
-					if(bOwnIdentities != (id instanceof WoTOwnIdentity)) {
-						// The type of the identity changed so we need to delete and re-import it.
-						
-						try {
-							Logger.normal(this, "Identity type changed, replacing it: " + id);
-							// We MUST NOT take the following locks because deleteIdentity does other locks (MessageManager/TaskManager) which must happen before...
-							// synchronized(id)
-							// synchronized(Persistent.transactionLock(db)) 
-							deleteIdentity(id, mFreetalk.getMessageManager(), mFreetalk.getTaskManager());
-							importIdentity(bOwnIdentities, identityID, requestURI, insertURI, nickname, fetchID);
-						}
-						catch(Exception e) {
-							Logger.error(this, "Replacing a WoTIdentity with WoTOwnIdentity failed.", e);
-						}
-						
-					}
-					// Normal case: Nothing to store, receivedIDs keeps the identity from being garbage collected.
-				}
+					break;
+				case FAILED:
+					break;
 			}
 			
 			Thread.yield();
@@ -1184,27 +1242,21 @@ public final class WoTIdentityManager extends IdentityManager
 				// We must update the fetch-ID after the parsing and only if the parsing succeeded:
 				// If we updated before the parsing and parsing failed then the garbage collector would delete identities.
 				synchronized(this) {
-				if(bOwnIdentities)
 					mLastOwnIdentityFetchIDs = receivedIDs;
-				else
-					mLastIdentityFetchIDs = receivedIDs;
 				}
 			} else { // Importing failed - we received a corrupted data set
 				Logger.error(this, "Parsed identity count does not match expected amount: expected: " + expectedIdentityAmount + "; actual amount: " + idx);
 				
 				// Disable garbage collection for the next iteration since importing failed
 				synchronized(this) {
-				if(bOwnIdentities)
 					mLastOwnIdentityFetchIDs = null;
-				else
-					mLastIdentityFetchIDs = null;
 				}
 			}
 		} catch(FSParseException e) {
-			Logger.error(this, "GetIdentitiesByScore did not specify Amount of identities! Maybe WOT older than build0012?", e);
+			Logger.error(this, "GetOwnIdentities did not specify Amount of identities! Maybe WOT older than build0012?", e);
 		}
 		
-		Logger.normal(this, "parseIdentities(bOwnIdentities==" + bOwnIdentities + " received " + idx + " identities. Ignored " + ignoredCount + "; New: " + newCount );
+		Logger.normal(this, "parseOwnIdentities() received " + idx + " identities. Ignored " + ignoredCount + "; New: " + newCount );
 	}
 
 	private void garbageCollectIdentities() {
@@ -1390,7 +1442,8 @@ public final class WoTIdentityManager extends IdentityManager
 
 	/**
 	 * The main loop: Every {@link #POLL_PERIOD}, polls WoT, i.e. fetches the own identities and then the {@link WoTScoreSnapshot}, see
-	 * {@link #updateFetchedIdentities()}. Every {@link #THREAD_PERIOD} on average, also fetches the identities and garbage collects them.
+	 * {@link #updateFetchedIdentities(boolean)}, and imports the identities from it. Every {@link #THREAD_PERIOD} on average, also
+	 * garbage collects the identities.
 	 * 
 	 * Never runs twice at a time, see {@link #mPollGuard}: {@link #setTrust(OwnIdentity, Identity, byte, String)} may run it while it
 	 * is running already.
@@ -1408,19 +1461,24 @@ public final class WoTIdentityManager extends IdentityManager
 			mConnectedToWoT = connectToWoT();
 		
 			if(mConnectedToWoT) {
+				boolean ownIdentitiesFetched = false;
 				try {
-					fetchOwnIdentities(); // Fetch the own identities first to prevent own-identities from being imported as normal identity...
-					
-					final long now = CurrentTimeUTC.getInMillis();
-					if(now >= mNextGarbageCollectionTime) {
-						mNextGarbageCollectionTime = now + THREAD_PERIOD/2 + mRandom.nextInt(THREAD_PERIOD);
-						fetchIdentities();
-						garbageCollectIdentities();
-					}
+					// Fetch the own identities first to prevent own-identities from being imported as normal identity, and to poll
+					// the snapshot for all of them.
+					fetchOwnIdentities();
+					ownIdentitiesFetched = true;
 				} catch (Exception e) {
-					Logger.error(this, "Fetching identities failed.", e);
+					Logger.error(this, "Fetching own identities failed.", e);
 				}
-				pollAgain = updateFetchedIdentities();
+				// Without the own identities, the snapshot may miss identities which only a new own identity wants: do not import
+				// nor garbage collect then.
+				pollAgain = updateFetchedIdentities(ownIdentitiesFetched);
+				
+				final long now = CurrentTimeUTC.getInMillis();
+				if(ownIdentitiesFetched && now >= mNextGarbageCollectionTime) {
+					mNextGarbageCollectionTime = now + THREAD_PERIOD/2 + mRandom.nextInt(THREAD_PERIOD);
+					garbageCollectIdentities();
+				}
 			}
 		} finally {
 			pollAgain |= mPollGuard.finish();

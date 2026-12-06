@@ -149,6 +149,46 @@ public final class WoTScoreSnapshotTest {
 		assertEquals(100, polled.lookup("own1", "new").score);
 	}
 
+	/** Adds the RequestURI and Nickname fields which WoT sends for each identity to a reply built by {@link #reply(String...)}. */
+	private static SimpleFieldSet withIdentityFields(SimpleFieldSet reply, String... nicknames) {
+		for(int i = 0; i < nicknames.length; i++) {
+			reply.putOverwrite("RequestURI" + i, "USK@" + reply.get("Identity" + i) + "/WebOfTrust/1");
+			if(nicknames[i] != null)
+				reply.putOverwrite("Nickname" + i, nicknames[i]);
+		}
+		return reply;
+	}
+
+	@Test public void testImportableIdentities() throws FSParseException {
+		final WoTScoreSnapshot snapshot = new WoTScoreSnapshot();
+		snapshot.addReply("own1", withIdentityFields(reply("a", "100", "75", "b", "0", "null", "noNick", "5", "null", "emptyNick", "5",
+			"null"), "Alice", "Bob", null, ""));
+		snapshot.addReply("own1", withIdentityFields(reply("c", "-5", "-100", "d", "-1", "null"), "Carol", "Dave"));
+		snapshot.addReply("own2", withIdentityFields(reply("c", "20", "null"), "Carol"));
+
+		// The union of the + replies, without the identities which have no nickname yet: c is wanted by own2, d by nobody
+		assertEquals(new HashSet<String>(Arrays.asList("a", "b", "c")), snapshot.getImportableIdentityIDs());
+
+		assertEquals("Alice", snapshot.getIdentityData("a").nickname);
+		assertEquals("USK@a/WebOfTrust/1", snapshot.getIdentityData("a").requestURI);
+		assertTrue(snapshot.getIdentityData("a").hasNickname());
+		assertFalse(snapshot.getIdentityData("noNick").hasNickname());
+		assertFalse(snapshot.getIdentityData("emptyNick").hasNickname());
+		assertEquals("Dave", snapshot.getIdentityData("d").nickname); // Known, only not imported
+		assertNull(snapshot.getIdentityData("unknown"));
+
+		// A copy made by setTrust() keeps the identity fields
+		final WoTScoreSnapshot changed = snapshot.withTrust("own1", "d", (byte)100);
+		assertEquals("Dave", changed.getIdentityData("d").nickname);
+	}
+
+	@Test public void testGetUnknownIDs() {
+		final HashSet<String> ids = new HashSet<String>(Arrays.asList("a", "b", "c"));
+		assertEquals(Arrays.asList("c"), WoTScoreSnapshot.getUnknownIDs(ids, new HashSet<String>(Arrays.asList("a", "b", "x"))));
+		assertEquals(ids, new HashSet<String>(WoTScoreSnapshot.getUnknownIDs(ids, null))); // Nothing known: look all of them up
+		assertTrue(WoTScoreSnapshot.getUnknownIDs(ids, ids).isEmpty());
+	}
+
 	@Test(expected = FSParseException.class) public void testAmountMismatch() throws FSParseException {
 		final SimpleFieldSet sfs = reply("a", "1", "null");
 		sfs.putOverwrite("Amount", "2");

@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import plugins.Freetalk.Board;
 import plugins.Freetalk.DatabaseBasedTest;
@@ -18,6 +19,7 @@ import plugins.Freetalk.MessageList;
 import plugins.Freetalk.Persistent;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NoSuchMessageRatingException;
+import plugins.Freetalk.exceptions.WoTBusyException;
 import plugins.Freetalk.exceptions.WoTDisconnectedException;
 import plugins.Freetalk.util.CurrentTimeUTC;
 
@@ -43,8 +45,17 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 		/** If not null, run by the next call before it returns, as if the user did something while WoT handles the call. */
 		Runnable mDuringCall = null;
 
-		@Override public void setTrust(WoTOwnIdentity truster, WoTIdentity trustee, byte trust) throws Exception {
+		/** If not null, the next call returns it instead of completing at once: The test completes it, as if WoT replied later. */
+		CompletableFuture<Void> mReply = null;
+
+		@Override public CompletableFuture<Void> setTrust(WoTOwnIdentity truster, WoTIdentity trustee, byte trust) {
 			assertSame(mRater, truster);
+
+			if(mReply != null) {
+				final CompletableFuture<Void> reply = mReply;
+				mReply = null;
+				return reply.thenRun(() -> mCalls.add(call(trustee, trust)));
+			}
 
 			if(mDuringCall != null) {
 				final Runnable duringCall = mDuringCall;
@@ -52,10 +63,14 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 				duringCall.run();
 			}
 
+			final CompletableFuture<Void> result = new CompletableFuture<Void>();
 			if(mFailure != null)
-				throw mFailure;
-
-			mCalls.add(call(trustee, trust));
+				result.completeExceptionally(mFailure);
+			else {
+				mCalls.add(call(trustee, trust));
+				result.complete(null);
+			}
+			return result;
 		}
 	}
 
@@ -167,12 +182,12 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 		assertSame(rating, mMessageManager.getMessageRating(mRater, message));
 		assertTrue(mWoT.mCalls.isEmpty());
 
-		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertEquals(Arrays.asList(call(mAuthor, 10)), mWoT.mCalls);
 		assertApplied(rating);
 
 		// Nothing to send anymore.
-		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertEquals(1, mWoT.mCalls.size());
 	}
 
@@ -196,7 +211,7 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 		assertPending(rating2, 20, false);
 		assertPending(other, -10, false);
 
-		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertEquals(2, mWoT.mCalls.size());
 		assertTrue(mWoT.mCalls.contains(call(mAuthor, 20)));
 		assertTrue(mWoT.mCalls.contains(call(mOtherAuthor, -10)));
@@ -215,7 +230,7 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 		} catch(IllegalArgumentException e) {}
 		assertNotRated(message);
 
-		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertEquals(Arrays.asList(call(mAuthor, 100)), mWoT.mCalls);
 	}
 
@@ -223,7 +238,7 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 	public void testRemovalIsSentInTheBackground() throws Exception {
 		final WoTMessage message = storeMessage(mAuthor);
 		final WoTMessageRating rating = mMessageManager.rateMessage(mRater, message, (byte)-10);
-		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertApplied(rating);
 
 		mMessageManager.deleteMessageRatingAndRevertEffect(rating);
@@ -234,7 +249,7 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 		mMessageManager.deleteMessageRatingAndRevertEffect(rating);
 		assertPending(rating, 10, true);
 
-		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertEquals(Arrays.asList(call(mAuthor, -10), call(mAuthor, 10)), mWoT.mCalls);
 		assertFalse(db.isStored(rating));
 		assertEquals(0, mMessageManager.getAllMessageRatings(message).size());
@@ -253,7 +268,7 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 		assertPending(rating1, 0, true);
 		assertFalse(db.isStored(rating2)); // Its trust change was included in the one of rating1.
 
-		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertEquals(Arrays.asList(call(mAuthor, 0)), mWoT.mCalls);
 		assertFalse(db.isStored(rating1));
 	}
@@ -270,7 +285,7 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 		assertSame(rating2, mMessageManager.getMessageRating(mRater, message));
 		assertEquals(1, mMessageManager.getAllMessageRatings(message).size());
 
-		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertEquals(Arrays.asList(call(mAuthor, -10)), mWoT.mCalls);
 	}
 
@@ -279,11 +294,11 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 		final WoTMessageRating rating = mMessageManager.rateMessage(mRater, storeMessage(mAuthor), (byte)10);
 
 		mWoT.mFailure = new WoTDisconnectedException();
-		assertFalse(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertFalse(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertPending(rating, 10, false);
 
 		mWoT.mFailure = new Exception("WoT replied with an error");
-		assertFalse(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertFalse(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertPending(rating, 10, false);
 
 		// A timeout does not apply the rating twice: The next rating adds to the pending value, not to the trust in WoT.
@@ -291,7 +306,7 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 		assertPending(rating2, 20, false);
 
 		mWoT.mFailure = null;
-		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertEquals(Arrays.asList(call(mAuthor, 20)), mWoT.mCalls);
 		assertApplied(rating);
 		assertApplied(rating2);
@@ -302,8 +317,44 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 		final WoTMessageRating rating = mMessageManager.rateMessage(mRater, storeMessage(mAuthor), (byte)10);
 
 		mWoT.mFailure = new NoSuchIdentityException("UnknownIdentityException");
-		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertApplied(rating);
+	}
+
+	/**
+	 * The trust changes are sent without waiting for WoT: The result completes when WoT replied, and the trust change stays pending
+	 * until then.
+	 */
+	public void testTrustChangeIsAppliedWhenWoTReplies() throws Exception {
+		final WoTMessageRating rating = mMessageManager.rateMessage(mRater, storeMessage(mAuthor), (byte)10);
+
+		final CompletableFuture<Void> reply = new CompletableFuture<Void>();
+		mWoT.mReply = reply;
+		final CompletableFuture<Boolean> result = mMessageManager.sendPendingTrustChanges(mWoT);
+		assertFalse(result.isDone());
+		assertPending(rating, 10, false);
+
+		reply.complete(null);
+		assertTrue(result.get());
+		assertEquals(Arrays.asList(call(mAuthor, 10)), mWoT.mCalls);
+		assertApplied(rating);
+	}
+
+	/** While WoT is busy, the trust changes stay pending and the next ones are not sent: they would fail too. */
+	public void testTrustChangesAreNotSentWhileWoTIsBusy() throws Exception {
+		final WoTMessageRating rating1 = mMessageManager.rateMessage(mRater, storeMessage(mAuthor), (byte)10);
+		final WoTMessageRating rating2 = mMessageManager.rateMessage(mRater, storeMessage(mOtherAuthor), (byte)-10);
+
+		mWoT.mFailure = new WoTBusyException();
+		assertFalse(mMessageManager.sendPendingTrustChanges(mWoT).get());
+		assertPending(rating1, 10, false);
+		assertPending(rating2, -10, false);
+
+		mWoT.mFailure = null;
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
+		assertEquals(2, mWoT.mCalls.size());
+		assertApplied(rating1);
+		assertApplied(rating2);
 	}
 
 	/**
@@ -324,12 +375,12 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 			}
 		};
 
-		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertEquals(Arrays.asList(call(mAuthor, 10)), mWoT.mCalls);
 		assertApplied(rating1);
 		assertPending(rating2[0], 20, false);
 
-		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertEquals(Arrays.asList(call(mAuthor, 10), call(mAuthor, 20)), mWoT.mCalls);
 		assertApplied(rating2[0]);
 	}
@@ -341,7 +392,7 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 		mMessageManager.deleteMessageRatingWithoutRevertingEffect(rating);
 		assertFalse(db.isStored(rating));
 
-		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertTrue(mWoT.mCalls.isEmpty());
 	}
 
@@ -361,7 +412,7 @@ public class WoTMessageRatingTest extends DatabaseBasedTest {
 		final WoTMessageRating rating = mMessageManager.getMessageRating(mRater, mMessageManager.get(messageID));
 		assertPending(rating, 10, false);
 
-		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT));
+		assertTrue(mMessageManager.sendPendingTrustChanges(mWoT).get());
 		assertEquals(Arrays.asList(call(mAuthor, 10)), mWoT.mCalls);
 	}
 }

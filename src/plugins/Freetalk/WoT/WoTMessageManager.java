@@ -7,6 +7,9 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import plugins.Freetalk.Board;
 import plugins.Freetalk.FetchFailedMarker;
@@ -782,32 +785,52 @@ public final class WoTMessageManager extends MessageManager {
 	 * {@link WoTMessageManager#sendPendingTrustChanges(TrustSetter)}.
 	 */
 	interface TrustSetter {
-		/** @see WoTIdentityManager#setTrust(OwnIdentity, Identity, byte, String) */
-		void setTrust(WoTOwnIdentity truster, WoTIdentity trustee, byte trust) throws Exception;
+		/**
+		 * Sends the trust value, without waiting for WoT.
+		 *
+		 * @return Completes when WoT has set it. Fails if WoT failed, see
+		 *     {@link WoTIdentityManager#setTrust(OwnIdentity, Identity, byte, String)}.
+		 */
+		CompletableFuture<Void> setTrust(WoTOwnIdentity truster, WoTIdentity trustee, byte trust);
 	}
 
 	/** Sends the trust values of the ratings to WoT, see {@link #sendPendingTrustChanges(TrustSetter)}. */
 	private final TrustSetter mWoTTrustSetter = new TrustSetter() {
-		@Override public void setTrust(WoTOwnIdentity truster, WoTIdentity trustee, byte trust) throws Exception {
-			mFreetalk.getIdentityManager().setTrust(truster, trustee, trust, TRUST_COMMENT);
+		@Override public CompletableFuture<Void> setTrust(WoTOwnIdentity truster, WoTIdentity trustee, byte trust) {
+			return mFreetalk.getIdentityManager().setTrust(truster, trustee, trust, TRUST_COMMENT);
 		}
 	};
 
 	/**
-	 * Sends the pending trust changes of the ratings to WoT, see {@link WoTMessageRating}, and clears them. Holds no lock of Freetalk
-	 * while it waits for WoT: It takes the lock of this message manager and the transaction lock only to read the ratings, and after
-	 * WoT replied, to clear the trust change, if it was not replaced meanwhile by the one of a newer rating or removal of a rating of
-	 * the same pair. That one is sent next, and since the values are absolute, they are applied in the right order.
+	 * Runs the steps of {@link #sendPendingTrustChanges(TrustSetter)} after WoT replied, on the ticker of the message manager, not in
+	 * the thread of fred which delivered the reply. Unit tests run them at once.
+	 */
+	private final Executor mTrustChangeExecutor = new Executor() {
+		@Override public void execute(final Runnable command) {
+			if(mTicker != null)
+				mTicker.queueTimedJob(command, TRUST_CHANGE_SENDER_NAME, 0, false, false);
+			else
+				command.run();
+		}
+	};
+
+	/**
+	 * Sends the pending trust changes of the ratings to WoT, see {@link WoTMessageRating}, and clears them. One after the other: each
+	 * is sent when WoT replied to the previous one. Does not wait for WoT and holds no lock of Freetalk while WoT handles a trust change:
+	 * It takes the lock of this message manager and the transaction lock only to read the ratings, and after WoT replied, to clear the
+	 * trust change, if it was not replaced meanwhile by the one of a newer rating or removal of a rating of the same pair. That one is
+	 * sent next, and since the values are absolute, they are applied in the right order.
 	 *
 	 * A trust change which failed stays pending: It is sent again later, which does not apply it twice since its value is absolute,
-	 * also if WoT applied the first one after it timed out. If WoT does not know the rater or the author anymore, the trust change is
+	 * also if WoT applied the first one after it failed. If WoT does not know the rater or the author anymore, the trust change is
 	 * dropped.
 	 *
 	 * The caller must not hold any lock. Must not run twice at a time, see {@link #mTrustChangeSender}: Unit tests call it directly.
 	 *
-	 * @return True if all pending trust changes were sent, false if some must be sent again later.
+	 * @return Completes with true if all pending trust changes were sent, false if some must be sent again later. At once if the
+	 *     {@link TrustSetter} completes at once.
 	 */
-	boolean sendPendingTrustChanges(final TrustSetter setter) {
+	CompletableFuture<Boolean> sendPendingTrustChanges(final TrustSetter setter) {
 		final ArrayList<WoTMessageRating> pending = new ArrayList<WoTMessageRating>();
 		synchronized(this) {
 			final Query query = db.query();
@@ -821,34 +844,61 @@ public final class WoTMessageManager extends MessageManager {
 
 		if(logDEBUG) Logger.debug(this, "Sending " + pending.size() + " pending trust changes to WoT...");
 
-		boolean allSent = true;
+		final AtomicBoolean allSent = new AtomicBoolean(true);
+		CompletableFuture<Boolean> chain = CompletableFuture.completedFuture(true);
 		for(final WoTMessageRating rating : pending) {
-			final WoTOwnIdentity rater;
-			final WoTIdentity author;
-			final byte trust;
-			synchronized(this) {
-				if(!db.isStored(rating) || !rating.isTrustChangePending())
-					continue; // Replaced by the trust change of a newer rating or removal of a rating of the pair.
-				rater = (WoTOwnIdentity)rating.getRater();
-				author = (WoTIdentity)rating.getMessageAuthor();
-				trust = rating.getTrustToSet();
-			}
+			chain = chain.thenCompose(sendNext -> sendNext ? sendPendingTrustChange(setter, rating, allSent)
+				: CompletableFuture.completedFuture(false));
+		}
+		return chain.thenApply(sendNext -> allSent.get());
+	}
 
-			try {
-				setter.setTrust(rater, author, trust);
-			} catch(NoSuchIdentityException e) {
-				Logger.warning(this, "WoT does not know the rater or the author anymore, dropping the trust change of " + rating, e);
-			} catch(WoTBusyException e) {
-				// No stack trace: The identity manager logged the request which timed out.
-				Logger.warning(this, "WoT is busy, sending the trust change again later: " + rating);
-				return false;
-			} catch(WoTDisconnectedException e) {
-				Logger.warning(this, "WoT did not reply to the trust change, sending it again later: " + rating, e);
-				return false; // WoT is busy or not loaded: The other trust changes would fail too.
-			} catch(Exception e) {
-				Logger.error(this, "Sending the trust change to WoT failed, sending it again later: " + rating, e);
-				allSent = false;
-				continue;
+	/**
+	 * Sends the pending trust change of the rating, see {@link #sendPendingTrustChanges(TrustSetter)}.
+	 *
+	 * @param allSent Set to false if the trust change must be sent again later.
+	 * @return Completes with false if the next trust changes must not be sent now: WoT is busy or not loaded, they would fail too.
+	 */
+	private CompletableFuture<Boolean> sendPendingTrustChange(final TrustSetter setter, final WoTMessageRating rating,
+			final AtomicBoolean allSent) {
+		final WoTOwnIdentity rater;
+		final WoTIdentity author;
+		final byte trust;
+		synchronized(this) {
+			if(!db.isStored(rating) || !rating.isTrustChangePending())
+				return CompletableFuture.completedFuture(true); // Replaced by the trust change of a newer rating or removal of a rating of the pair.
+			rater = (WoTOwnIdentity)rating.getRater();
+			author = (WoTIdentity)rating.getMessageAuthor();
+			trust = rating.getTrustToSet();
+		}
+
+		CompletableFuture<Void> sent;
+		try {
+			sent = setter.setTrust(rater, author, trust);
+		} catch(RuntimeException e) {
+			sent = new CompletableFuture<Void>();
+			sent.completeExceptionally(e);
+		}
+
+		return sent.handleAsync((v, failure) -> {
+			if(failure != null) {
+				final Throwable e = WoTIdentityManager.unwrap(failure);
+				if(e instanceof NoSuchIdentityException) {
+					Logger.warning(this, "WoT does not know the rater or the author anymore, dropping the trust change of " + rating, e);
+				} else if(e instanceof WoTBusyException) {
+					// No stack trace: The identity manager logged the request which keeps WoT busy.
+					Logger.warning(this, "WoT is busy, sending the trust change again later: " + rating);
+					allSent.set(false);
+					return false;
+				} else if(e instanceof WoTDisconnectedException) {
+					Logger.warning(this, "WoT did not reply to the trust change, sending it again later: " + rating, e);
+					allSent.set(false);
+					return false; // WoT is busy or not loaded: The other trust changes would fail too.
+				} else {
+					Logger.error(this, "Sending the trust change to WoT failed, sending it again later: " + rating, e);
+					allSent.set(false);
+					return true;
+				}
 			}
 
 			synchronized(this) {
@@ -862,19 +912,20 @@ public final class WoTMessageManager extends MessageManager {
 					}
 				} catch(RuntimeException e) {
 					Persistent.checkedRollback(db, this, e);
-					allSent = false;
+					allSent.set(false);
 				}
 			}
 			}
-		}
-		return allSent;
+			return true;
+		}, mTrustChangeExecutor);
 	}
 
 	/**
 	 * Runs {@link #sendPendingTrustChanges(TrustSetter)} on the ticker of the message manager, see
 	 * {@link #scheduleTrustChangeSending()}: When a rating is stored or removed, at startup for the trust changes which a previous
 	 * run did not send, and again after a failure, with a delay which doubles from {@link #MINIMAL_TRUST_CHANGE_RETRY_DELAY} to
-	 * {@link #MAXIMAL_TRUST_CHANGE_RETRY_DELAY}.
+	 * {@link #MAXIMAL_TRUST_CHANGE_RETRY_DELAY}. Does not wait for WoT: A run is finished when WoT replied to its trust changes, see
+	 * {@link #finishTrustChangeSending(boolean)}.
 	 */
 	private final PrioRunnable mTrustChangeSender = new PrioRunnable() {
 		@Override public int getPriority() {
@@ -885,25 +936,34 @@ public final class WoTMessageManager extends MessageManager {
 			if(!mTrustChangeSenderGuard.tryStart())
 				return; // The running one will run again.
 
-			boolean allSent = false;
+			CompletableFuture<Boolean> sending;
 			try {
-				allSent = sendPendingTrustChanges(mWoTTrustSetter);
+				sending = sendPendingTrustChanges(mWoTTrustSetter);
 			} catch(RuntimeException e) {
 				Logger.error(WoTMessageManager.this, "Sending the pending trust changes failed", e);
-			} finally {
-				if(mTrustChangeSenderGuard.finish()) {
-					// A rating was stored or removed meanwhile.
-					mTicker.queueTimedJob(this, TRUST_CHANGE_SENDER_NAME, 0, false, true);
-				} else if(!allSent) {
-					final long delay = mTrustChangeRetryDelay;
-					mTrustChangeRetryDelay = Math.min(2 * mTrustChangeRetryDelay, MAXIMAL_TRUST_CHANGE_RETRY_DELAY);
-					if(logDEBUG) Logger.debug(WoTMessageManager.this, "Sending trust changes again in " + delay/1000 + " seconds.");
-					mTicker.queueTimedJob(this, TRUST_CHANGE_SENDER_NAME, delay, false, true);
-				} else
-					mTrustChangeRetryDelay = MINIMAL_TRUST_CHANGE_RETRY_DELAY;
+				sending = CompletableFuture.completedFuture(false);
 			}
+			sending.whenComplete((allSent, failure) -> {
+				if(failure != null)
+					Logger.error(WoTMessageManager.this, "Sending the pending trust changes failed", failure);
+				finishTrustChangeSending(failure == null && allSent);
+			});
 		}
 	};
+
+	/** Ends a run of {@link #mTrustChangeSender}: Runs it again at once, or later if not all trust changes were sent. */
+	private void finishTrustChangeSending(final boolean allSent) {
+		if(mTrustChangeSenderGuard.finish()) {
+			// A rating was stored or removed meanwhile.
+			mTicker.queueTimedJob(mTrustChangeSender, TRUST_CHANGE_SENDER_NAME, 0, false, true);
+		} else if(!allSent) {
+			final long delay = mTrustChangeRetryDelay;
+			mTrustChangeRetryDelay = Math.min(2 * mTrustChangeRetryDelay, MAXIMAL_TRUST_CHANGE_RETRY_DELAY);
+			if(logDEBUG) Logger.debug(WoTMessageManager.this, "Sending trust changes again in " + delay/1000 + " seconds.");
+			mTicker.queueTimedJob(mTrustChangeSender, TRUST_CHANGE_SENDER_NAME, delay, false, true);
+		} else
+			mTrustChangeRetryDelay = MINIMAL_TRUST_CHANGE_RETRY_DELAY;
+	}
 
 	/**
 	 * Makes {@link #mTrustChangeSender} run at once, or again once it is finished if it is running.

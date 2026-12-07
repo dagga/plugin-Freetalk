@@ -14,6 +14,9 @@ import freenet.support.api.HTTPRequest;
 
 public class CreateIdentityWizard extends WebPageImpl {
 	
+	/** The last step of the wizard: Step 4 creates the identity. */
+	static final int LAST_STEP = 4;
+
 	/* Step 1: Choose URI */
 	private Boolean mGenerateRandomSSK = null; 
 	private FreenetURI[] mIdentityURI = null; /* insert URI at index 0 and request URI at index 1 */
@@ -58,7 +61,7 @@ public class CreateIdentityWizard extends WebPageImpl {
 		
 		/* ======== Stage 1: Parse the passed form data ====================================================================================== */
 		
-		int requestedStep = mRequest.isPartSet("Step") ? Integer.parseInt(mRequest.getPartAsStringFailsafe("Step", 1)) : 1;
+		int requestedStep = parseStep(mRequest.isPartSet("Step") ? mRequest.getPartAsStringFailsafe("Step", 10) : null);
 		
 		/* Parse the "Generate random SSK?" boolean specified in step 1 */
 		if(mRequest.isPartSet("GenerateRandomSSK"))
@@ -315,6 +318,25 @@ public class CreateIdentityWizard extends WebPageImpl {
 			createForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "submit", "submit", l10n().getString("CreateIdentityWizard.ContinueButton") });
 		else // There was an error creating the identity
 			createForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "submit", "submit", l10n().getString("CreateIdentityWizard.RetryButton") });
+	}
+
+	/**
+	 * Parses the value of the "Step" form field.
+	 *
+	 * @param step
+	 *            The value of the field, or null if it is not set.
+	 * @return The step, from 1 to {@link #LAST_STEP}. 1 if the value is not set, is not a number or is out of range.
+	 */
+	static int parseStep(String step) {
+		if(step == null)
+			return 1;
+
+		try {
+			int result = Integer.parseInt(step);
+			return (result >= 1 && result <= LAST_STEP) ? result : 1;
+		} catch(NumberFormatException e) {
+			return 1;
+		}
 	}
 
 	/**

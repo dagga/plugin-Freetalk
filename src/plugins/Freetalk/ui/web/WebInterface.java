@@ -308,18 +308,8 @@ public final class WebInterface {
 			super(client, wi, core, pageTitle);
 		}
 
-		/** Waits at most a few seconds for WoT, see {@link WoTIdentityManager#useWebInterfaceTimeoutInThisThread()}. */
+		/** Does not wait for WoT, see {@link WoTMessageManager#rateMessage(WoTOwnIdentity, WoTMessage, byte)}. */
 		@Override public void handleMethodPOST(URI uri, HTTPRequest request, ToadletContext context)
-				throws ToadletContextClosedException, IOException, RedirectException {
-			WoTIdentityManager.useWebInterfaceTimeoutInThisThread();
-			try {
-				changeTrust(request, context);
-			} finally {
-				WoTIdentityManager.useNormalTimeoutInThisThread();
-			}
-		}
-
-		private void changeTrust(HTTPRequest request, ToadletContext context)
 				throws ToadletContextClosedException, IOException, RedirectException {
 			
 		    if(!context.checkFullAccess(this))
@@ -598,18 +588,11 @@ public final class WebInterface {
 			super(client, wi, core, pageTitle);
 		}
 
-		/** Waits at most a few seconds for WoT, see {@link WoTIdentityManager#useWebInterfaceTimeoutInThisThread()}. */
+		/**
+		 * Sends a puzzle which the introduction page got, see {@link WoTIdentityManager#getIntroductionPuzzle(String)}. Does not wait
+		 * for WoT.
+		 */
 		@Override public void handleMethodGET(URI uri, HTTPRequest req, ToadletContext ctx)
-				throws ToadletContextClosedException, IOException {
-			WoTIdentityManager.useWebInterfaceTimeoutInThisThread();
-			try {
-				getPuzzle(uri, req, ctx);
-			} finally {
-				WoTIdentityManager.useNormalTimeoutInThisThread();
-			}
-		}
-
-		private void getPuzzle(URI uri, HTTPRequest req, ToadletContext ctx)
 				throws ToadletContextClosedException, IOException {
 			
 			// ATTENTION: The same code is used in WoT's WebInterface.java. Please synchronize any changes which happen there.
@@ -625,6 +608,8 @@ public final class WebInterface {
 			FilterStatus filterStatus = null;
 			try {
 				IntroductionPuzzle puzzle = identityManager.getIntroductionPuzzle(req.getParam("PuzzleID"));
+				if(puzzle == null)
+					throw new Exception("The puzzle is not known anymore, please reload the page.");
 				
 				// TODO: Store the list of allowed mime types in a constant. Also consider that we might have introduction puzzles with "Type=Audio" in the future.
 				if(!puzzle.MimeType.equalsIgnoreCase("image/jpeg") &&

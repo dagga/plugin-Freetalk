@@ -12,6 +12,8 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -30,7 +32,6 @@ import plugins.Freetalk.MessageManager;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.Persistent;
 import plugins.Freetalk.exceptions.DuplicateIdentityException;
-import plugins.Freetalk.exceptions.InvalidParameterException;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 import plugins.Freetalk.exceptions.NotInTrustTreeException;
@@ -89,9 +90,9 @@ public final class WoTIdentityManager extends IdentityManager
 	private static final int WOT_RECONNECT_DELAY = 5 * 1000; 
 	
 	/**
-	 * How long a caller of {@link #sendFCPMessageBlocking(SimpleFieldSet, String)} waits for the reply of WoT, in milliseconds. WoT
-	 * usually replies within seconds, also to the largest message (GetIdentitiesByScore). If it does not reply, the caller gets a
-	 * {@link WoTBusyException} and tries again later. The request is not cancelled: its reply is matched when it arrives, see
+	 * How long a caller of {@link #await(CompletableFuture, String)} waits for the reply of WoT, in milliseconds: Only the creation of
+	 * an own identity waits for WoT, see {@link #createOwnIdentity(SimpleFieldSet, String, boolean, boolean)}. If WoT does not reply,
+	 * the caller gets a {@link WoTBusyException}. The request is not cancelled: its reply is matched when it arrives, see
 	 * {@link #mPendingRequests}.
 	 */
 	private static final long WOT_FCP_TIMEOUT = TimeUnit.MINUTES.toMillis(1);
@@ -105,9 +106,9 @@ public final class WoTIdentityManager extends IdentityManager
 
 	/**
 	 * How long the web interface waits for the reply of WoT to a FCP message, in milliseconds, see
-	 * {@link #useWebInterfaceTimeoutInThisThread()}: A busy WoT must not block the pages of Freetalk. WoT usually replies within
-	 * milliseconds to the messages which the pages send. If it does not reply in time, it is busy: The other requests are not sent
-	 * until it replies, see {@link #WOT_BUSY_DELAY}, so the next pages do not wait at all.
+	 * {@link #useWebInterfaceTimeoutInThisThread()}: A busy WoT must not block the pages of Freetalk. Only the identity creation wizard
+	 * waits for WoT, the other pages use the snapshot and the caches. WoT usually replies within seconds. If it does not reply in
+	 * time, it is busy, see {@link #WOT_BUSY_DELAY}.
 	 */
 	private static final long WOT_WEB_INTERFACE_TIMEOUT = TimeUnit.SECONDS.toMillis(3);
 
@@ -291,6 +292,31 @@ public final class WoTIdentityManager extends IdentityManager
 	/** The IDs of the identities whose trust counts {@link #mTrustCountsFetcher} must fetch. */
 	private final FetchQueue<String> mTrustCountsToFetch = new FetchQueue<String>(MAX_QUEUED_TRUST_COUNTS_FETCHES);
 
+	/**
+	 * The introduction puzzles of the last fetch from WoT for each own identity, by ID of the own identity, see
+	 * {@link #getIntroductionPuzzles(WoTOwnIdentity, int)}. Also the lock of {@link #mIntroductionPuzzleFetches}.
+	 */
+	private final HashMap<String, List<IntroductionPuzzle>> mIntroductionPuzzles = new HashMap<String, List<IntroductionPuzzle>>();
+
+	/** The IDs of the own identities whose introduction puzzles are being fetched. */
+	private final HashSet<String> mIntroductionPuzzleFetches = new HashSet<String>();
+
+	/** Enough for the puzzles of the pages which the users see at a time. A puzzle needs a few KiB. */
+	private static final int INTRODUCTION_PUZZLE_CACHE_SIZE = 256;
+
+	/**
+	 * The last fetched introduction puzzles, by ID, see {@link #getIntroductionPuzzle(String)}: A page still shows a puzzle after the
+	 * next fetch replaced it in {@link #mIntroductionPuzzles}. Synchronized on {@link #mIntroductionPuzzles}.
+	 */
+	private final LinkedHashMap<String, IntroductionPuzzle> mIntroductionPuzzleCache =
+		new LinkedHashMap<String, IntroductionPuzzle>(16, 0.75f, true) {
+			private static final long serialVersionUID = 1L;
+
+			@Override protected boolean removeEldestEntry(Map.Entry<String, IntroductionPuzzle> eldest) {
+				return size() > INTRODUCTION_PUZZLE_CACHE_SIZE;
+			}
+		};
+
 	/** Fetches the trust counts queued in {@link #mTrustCountsToFetch}, see {@link #fetchQueuedTrustCounts()}. */
 	private final PrioRunnable mTrustCountsFetcher = new PrioRunnable() {
 		@Override public void run() {
@@ -406,28 +432,6 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * Sends a request to WoT, see {@link #sendRequest(SimpleFieldSet, String, boolean)}, and waits for the reply, at most
-	 * {@link #WOT_FCP_TIMEOUT}, or {@link #WOT_WEB_INTERFACE_TIMEOUT} in the web interface. Checks whether the reply is the expected
-	 * one, see {@link PendingWoTRequests#parseReply(PendingWoTRequests.Request, FCPPluginMessage)}. Therefore, the caller can assume
-	 * that no errors occurred if no exception is thrown.
-	 *
-	 * Does not send the message if WoT is busy, see {@link PendingWoTRequests#isBusy(long)}: WoT does not cancel a request which
-	 * timed out, the new one would only wait behind it.
-	 *
-	 * @param params The params of the FCP message.
-	 * @param expectedReply The excepted content of the "Message" field of the reply.
-	 * @return The params of the reply of WoT.
-	 * @throws WoTBusyException If WoT did not reply in time, or is busy with a previous request.
-	 * @throws WoTDisconnectedException If the connection to WoT was lost.
-	 * @throws NoSuchIdentityException If WoT does not know an identity of the request.
-	 * @throws Exception If the WoT plugin replied with an error or not with the expected message.
-	 */
-	private SimpleFieldSet sendFCPMessageBlocking(SimpleFieldSet params, String expectedReply) throws Exception {
-		final PendingWoTRequests.Request request = sendRequest(params, expectedReply, false);
-		return await(request.getResult(), request.toString());
-	}
-
-	/**
 	 * Waits for the result of requests to WoT, at most {@link #WOT_FCP_TIMEOUT}, or {@link #WOT_WEB_INTERFACE_TIMEOUT} in the web
 	 * interface.
 	 *
@@ -476,10 +480,8 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * Creates the identity in WoT, with the Freetalk context, then stores it.
-	 * 
-	 * Not synchronized: The FCP call must not be done while holding the lock of this identity manager, see
-	 * {@link #storeCreatedOwnIdentity(SimpleFieldSet, String, boolean, boolean)}.
+	 * Creates the identity in WoT, with the Freetalk context, then stores it, see {@link #createOwnIdentity(SimpleFieldSet, String,
+	 * boolean, boolean)}.
 	 */
 	@Override public WoTOwnIdentity createOwnIdentity(String newNickname,
 			boolean publishesTrustList, boolean publishesIntroductionPuzzles,
@@ -493,16 +495,12 @@ public final class WoTIdentityManager extends IdentityManager
 		params.putOverwrite("PublishTrustList", publishesTrustList ? "true" : "false");
 		params.putOverwrite("PublishIntroductionPuzzles", publishesIntroductionPuzzles ? "true" : "false");
 		params.putOverwrite("Context", Freetalk.WOT_CONTEXT);
-		SimpleFieldSet result = sendFCPMessageBlocking(params, "IdentityCreated");
-		
-		return storeCreatedOwnIdentity(result, newNickname, autoSubscribeToNewBoards, displayImages);
+		return createOwnIdentity(params, newNickname, autoSubscribeToNewBoards, displayImages);
 	}
 
 	/**
-	 * Creates the identity in WoT, with the Freetalk context, then stores it.
-	 * 
-	 * Not synchronized: The FCP call must not be done while holding the lock of this identity manager, see
-	 * {@link #storeCreatedOwnIdentity(SimpleFieldSet, String, boolean, boolean)}.
+	 * Creates the identity in WoT, with the Freetalk context, then stores it, see {@link #createOwnIdentity(SimpleFieldSet, String,
+	 * boolean, boolean)}.
 	 */
 	@Override public WoTOwnIdentity createOwnIdentity(String newNickname,
 			boolean publishesTrustList, boolean publishesIntroductionPuzzles,
@@ -519,11 +517,38 @@ public final class WoTIdentityManager extends IdentityManager
 		params.putOverwrite("Context", Freetalk.WOT_CONTEXT);
 		params.putOverwrite("RequestURI", newRequestURI.toString());
 		params.putOverwrite("InsertURI", newInsertURI.toString());
-		SimpleFieldSet result = sendFCPMessageBlocking(params, "IdentityCreated");
-		
-		return storeCreatedOwnIdentity(result, newNickname, autoSubscribeToNewBoards, displayImages);
+		return createOwnIdentity(params, newNickname, autoSubscribeToNewBoards, displayImages);
 	}
 	
+	/**
+	 * Sends {@code CreateIdentity} to WoT, also if WoT is busy: WoT creates it once it is done with its current work. Stores the
+	 * identity when WoT replied, see {@link #storeCreatedOwnIdentity(SimpleFieldSet, String, boolean, boolean)}, also if the caller
+	 * stopped waiting meanwhile, with the settings of the user. Waits at most {@link #WOT_WEB_INTERFACE_TIMEOUT} in the web interface:
+	 * The user waits for the result, there is nothing else to show meanwhile.
+	 *
+	 * Not synchronized: Waiting for WoT must not be done while holding the lock of this identity manager.
+	 *
+	 * @throws WoTBusyException If WoT did not reply in time: It will probably still create the identity, which is stored then.
+	 */
+	private WoTOwnIdentity createOwnIdentity(final SimpleFieldSet params, final String newNickname,
+			final boolean autoSubscribeToNewBoards, final boolean displayImages) throws Exception {
+		final PendingWoTRequests.Request request = sendRequest(params, "IdentityCreated", true);
+		final CompletableFuture<WoTOwnIdentity> stored = request.getResult().thenApply(result -> {
+			try {
+				return storeCreatedOwnIdentity(result, newNickname, autoSubscribeToNewBoards, displayImages);
+			} catch(RuntimeException e) {
+				throw e;
+			} catch(Exception e) {
+				throw new CompletionException(e);
+			}
+		});
+		stored.whenComplete((identity, failure) -> {
+			if(failure != null)
+				Logger.error(this, "Creating the own identity " + newNickname + " failed", unwrap(failure));
+		});
+		return await(stored, request.toString());
+	}
+
 	/**
 	 * Stores the own identity which WoT created, at once, so {@link #ownIdentityIterator()} returns it without waiting for the main
 	 * loop. WoT added the Freetalk context already: it is a parameter of {@code CreateIdentity}.
@@ -674,18 +699,6 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
-	 */
-	private String getProperty(OwnIdentity truster, Identity target, String property) throws Exception {
-		SimpleFieldSet sfs = new SimpleFieldSet(true);
-		sfs.putOverwrite("Message", "GetIdentity");
-		sfs.putOverwrite("Truster", truster.getID());
-		sfs.putOverwrite("Identity", target.getID());
-
-		return sendFCPMessageBlocking(sfs, "Identity").get(property);
-	}
-
-	/**
 	 * Gets the score from the {@link #mSnapshot}, without FCP call: a trustee which WoT did not list for the truster is not in its
 	 * trust tree. If the snapshot cannot answer, see {@link #getSnapshotValues(WoTOwnIdentity, WoTIdentity)}, or if the score is
 	 * pending after {@link #setTrust(OwnIdentity, Identity, byte, String)}, gets it from the cache. A value from the snapshot is as old
@@ -725,28 +738,6 @@ public final class WoTIdentityManager extends IdentityManager
 		if(ExpiringLRUCache.isAbsent(cached))
 			throw new NotInTrustTreeException(truster, trustee);
 		return (Integer)cached;
-	}
-	
-	/**
-	 * Gets the score from WoT, with a blocking FCP call, and caches it.
-	 * 
-	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
-	 * Must be called without holding any lock of Freetalk: It waits for WoT.
-	 */
-	public int getScoreFromWoT(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotInTrustTreeException, Exception {
-		if(mIsUnitTest)
-			return 0;
-		
-		final String score = getProperty(truster, trustee, "Score");
-		
-		if(score.equals("null")) {
-			mWoTCache.putScoreAbsent(truster, trustee);
-			throw new NotInTrustTreeException(truster, trustee);
-		}
-		
-		final int value = Integer.parseInt(score);
-		mWoTCache.putScore(truster, trustee, value);
-		return value;
 	}
 
 	/**
@@ -1032,85 +1023,10 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * Not synchronized, the involved identity might be deleted during the query - which is not really a problem.
-	 */
-	public List<WoTTrust> getReceivedTrusts(Identity trustee) throws Exception {
-		List<WoTTrust> result = new ArrayList<WoTTrust>();
-
-		SimpleFieldSet request = new SimpleFieldSet(true);
-		request.putOverwrite("Message", "GetTrusters");
-		request.putOverwrite("Context", "");
-		request.putOverwrite("Identity", trustee.getID());
-		try {
-			SimpleFieldSet answer = sendFCPMessageBlocking(request, "Identities");
-			for(int idx = 0; ; idx++) {
-				String id = answer.get("Identity"+idx);
-				if(id == null || id.equals("")) /* TODO: Figure out whether the second condition is necessary */
-					break;
-				try {
-					final WoTTrust trust = new WoTTrust(getIdentity(id), trustee, (byte)Integer.parseInt(answer.get("Value"+idx)), 
-							answer.get("Comment"+idx));
-					mWoTCache.putTrust(trust);
-					result.add(trust);
-				} catch (NoSuchIdentityException e) {
-				} catch (InvalidParameterException e) {
-				}
-			}
-		}
-		catch(PluginNotFoundException e) {
-			throw new WoTDisconnectedException();
-		}
-		return result;
-	}
-	
-	/**
-	 * Not synchronized, the involved identity might be deleted during the query - which is not really a problem.
-	 */
-	public int getReceivedTrustsCount(Identity trustee) throws Exception {
-		SimpleFieldSet request = new SimpleFieldSet(true);
-		request.putOverwrite("Message", "GetTrustersCount");
-		request.putOverwrite("Identity", trustee.getID());
-		request.putOverwrite("Context", Freetalk.WOT_CONTEXT);		
-		
-		try {
-			SimpleFieldSet answer = sendFCPMessageBlocking(request, "TrustersCount");
-			return Integer.parseInt(answer.get("Value"));
-		}
-		catch(PluginNotFoundException e) {
-			throw new WoTDisconnectedException();
-		}
-
-	}
-	
-	/**
-	 * Get the number of trust values for a given identity with the ability to select which values should be counted.
-	 * 
-	 * Not synchronized, the involved identity might be deleted during the query - which is not really a problem.
-	 * 
-	 * @param selection Use 1 for counting trust values greater than or equal to zero, 0 for counting trust values exactly equal to 0 and -1 for counting trust
-	 * 		values less than zero.
-	 */
-	public int getReceivedTrustsCount(Identity trustee, int selection) throws Exception {
-		return getTrustCountFromWoT("GetTrustersCount", "TrustersCount", trustee.getID(), selection);
-	}
-
-	public int getGivenTrustsCount(Identity trustee, int selection) throws Exception {
-		return getTrustCountFromWoT("GetTrusteesCount", "TrusteesCount", trustee.getID(), selection);
-	}
-
-	/**
-	 * Sends {@code GetTrustersCount} or {@code GetTrusteesCount} to WoT and waits for the reply.
-	 *
-	 * @param selection See {@link #getReceivedTrustsCount(Identity, int)}.
-	 */
-	private int getTrustCountFromWoT(String message, String expectedReply, String identityID, int selection) throws Exception {
-		return await(requestTrustCount(message, expectedReply, identityID, selection), message);
-	}
-
-	/**
 	 * Sends {@code GetTrustersCount} or {@code GetTrusteesCount} to WoT, without waiting for the reply.
 	 *
-	 * @param selection See {@link #getReceivedTrustsCount(Identity, int)}.
+	 * @param selection 1 to count the trust values greater than or equal to zero, 0 for the ones equal to 0, and -1 for the ones less
+	 *     than zero.
 	 * @return Completes with the count. Fails if WoT failed, or with {@link WoTBusyException} if WoT is busy.
 	 */
 	private CompletableFuture<Integer> requestTrustCount(String message, String expectedReply, String identityID, int selection) {
@@ -1244,52 +1160,83 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 	
 	/**
-	 * Get a set of introduction puzzle IDs which the given own identity might solve.
-	 * 
-	 * The puzzle's data is not returned because when generating HTML for displaying the puzzles we must reference them with a IMG-tag and we cannot
-	 * embed the data of the puzzles in the IMG-tag because embedding image-data has only recently been added to browsers and many do not support it yet.
+	 * Gets introduction puzzles which the given own identity might solve, for the web interface: the ones of the last fetch from WoT,
+	 * with their data, see {@link #getIntroductionPuzzle(String)}. Fetches new ones in the background, see
+	 * {@link #fetchIntroductionPuzzles(WoTOwnIdentity, int)}, so the next call gets them. Does not wait for WoT and takes no lock of
+	 * Freetalk.
 	 * 
 	 * @param ownIdentity The identity which wants to solve the puzzles.
 	 * @param amount The amount of puzzles to request.
-	 * @return A list of the IDs of the puzzles. The amount might be less than the requested amount and even zero if WoT has not downloaded puzzles yet.
-	 * @throws Exception 
+	 * @return The puzzles. The amount might be less than the requested amount and even zero if WoT has not downloaded puzzles yet, or
+	 *     if they were never fetched: The page must be reloaded then.
 	 */
-	public List<String> getIntroductionPuzzles(WoTOwnIdentity ownIdentity, int amount) throws Exception {
-		ArrayList<String> puzzleIDs = new ArrayList<String>(amount + 1);
+	public List<IntroductionPuzzle> getIntroductionPuzzles(WoTOwnIdentity ownIdentity, int amount) {
+		final ArrayList<IntroductionPuzzle> puzzles = new ArrayList<IntroductionPuzzle>(amount);
+		synchronized(mIntroductionPuzzles) {
+			final List<IntroductionPuzzle> fetched = mIntroductionPuzzles.get(ownIdentity.getID());
+			if(fetched != null)
+				puzzles.addAll(fetched.subList(0, Math.min(amount, fetched.size())));
+		}
+		fetchIntroductionPuzzles(ownIdentity, amount);
+		return puzzles;
+	}
+
+	/**
+	 * Fetches the IDs of introduction puzzles from WoT, then their data, one puzzle after the other, each when WoT replied to the
+	 * previous request, and replaces the puzzles of the own identity in {@link #mIntroductionPuzzles} with them. Does not wait for
+	 * WoT. Does nothing if a fetch for the own identity is in progress.
+	 */
+	private void fetchIntroductionPuzzles(final WoTOwnIdentity ownIdentity, final int amount) {
+		final String ownIdentityID = ownIdentity.getID();
+		synchronized(mIntroductionPuzzles) {
+			if(!mIntroductionPuzzleFetches.add(ownIdentityID))
+				return;
+		}
 		
 		SimpleFieldSet params = new SimpleFieldSet(true);
 		params.putOverwrite("Message", "GetIntroductionPuzzles");
-		params.putOverwrite("Identity", ownIdentity.getID());
+		params.putOverwrite("Identity", ownIdentityID);
 		params.putOverwrite("Type", "Captcha"); // TODO: Don't hardcode the String
 		params.put("Amount", amount);
 		
-		try {
-			SimpleFieldSet result = sendFCPMessageBlocking(params, "IntroductionPuzzles");
-			
+		request(params, "IntroductionPuzzles").thenCompose(result -> {
+			final ArrayList<IntroductionPuzzle> puzzles = new ArrayList<IntroductionPuzzle>(amount);
+			CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
 			for(int idx = 0; ; idx++) {
-				String id = result.get("Puzzle" + idx);
-				
+				final String id = result.get("Puzzle" + idx);
 				if(id == null || id.equals("")) /* TODO: Figure out whether the second condition is necessary */
 					break;
-				
-				puzzleIDs.add(id);
+				chain = chain.thenCompose(v -> fetchIntroductionPuzzle(id)).thenAccept(puzzle -> {
+					if(puzzle != null)
+						puzzles.add(puzzle);
+				});
 			}
-		}
-		catch(PluginNotFoundException e) {
-			Logger.error(this, "Getting puzzles failed", e);
-		}
-		
-		return puzzleIDs;
+			return chain.thenApply(v -> puzzles);
+		}).whenComplete((puzzles, failure) -> {
+			synchronized(mIntroductionPuzzles) {
+				mIntroductionPuzzleFetches.remove(ownIdentityID);
+				if(puzzles != null) {
+					mIntroductionPuzzles.put(ownIdentityID, puzzles);
+					for(IntroductionPuzzle puzzle : puzzles)
+						mIntroductionPuzzleCache.put(puzzle.ID, puzzle);
+				}
+			}
+			if(failure != null)
+				Logger.normal(this, "Getting introduction puzzles for " + ownIdentity + " from WoT failed", unwrap(failure));
+		});
 	}
 	
-	public IntroductionPuzzle getIntroductionPuzzle(String id) throws Exception {
+	/**
+	 * Fetches the data of an introduction puzzle from WoT, without waiting for WoT.
+	 *
+	 * @return Completes with the puzzle, or with null if WoT did not send valid data.
+	 */
+	private CompletableFuture<IntroductionPuzzle> fetchIntroductionPuzzle(final String id) {
 		SimpleFieldSet params = new SimpleFieldSet(true);
 		params.putOverwrite("Message", "GetIntroductionPuzzle");
 		params.putOverwrite("Puzzle", id);
 		
-		try {
-			SimpleFieldSet result = sendFCPMessageBlocking(params, "IntroductionPuzzle");
-			
+		return request(params, "IntroductionPuzzle").thenApply(result -> {
 			try {
 				return new IntroductionPuzzle(id, result.get("MimeType"), Base64.decodeStandard(result.get("Data")));
 			}
@@ -1299,26 +1246,53 @@ public final class WoTIdentityManager extends IdentityManager
 			catch(IllegalBase64Exception e) {
 				Logger.error(this, "Parsing puzzle failed", e);
 			}
-			
 			return null;
-		}
-		catch(PluginNotFoundException e) {
-			Logger.error(this, "Getting puzzles failed", e);
-			
-			return null;
-		}
+		});
 	}
 	
-	public void solveIntroductionPuzzle(WoTOwnIdentity ownIdentity, String puzzleID, String solution) throws Exception {
+	/**
+	 * Gets an introduction puzzle which {@link #getIntroductionPuzzles(WoTOwnIdentity, int)} returned, with its data, without
+	 * asking WoT.
+	 *
+	 * @return The puzzle, or null if it is not known anymore, see {@link #mIntroductionPuzzleCache}.
+	 */
+	public IntroductionPuzzle getIntroductionPuzzle(String id) {
+		synchronized(mIntroductionPuzzles) {
+			return mIntroductionPuzzleCache.get(id);
+		}
+	}
+
+	/**
+	 * Sends the solution of an introduction puzzle to WoT, without waiting for WoT. Failures are logged: WoT does not tell whether the
+	 * solution is right anyway, the identity which published the puzzle checks it.
+	 *
+	 * @throws WoTBusyException If WoT is busy: The solution is not sent.
+	 * @throws WoTDisconnectedException If WoT is not loaded.
+	 */
+	public void solveIntroductionPuzzle(WoTOwnIdentity ownIdentity, String puzzleID, String solution) throws WoTBusyException,
+			WoTDisconnectedException {
 		SimpleFieldSet params = new SimpleFieldSet(true);
 		params.putOverwrite("Message", "SolveIntroductionPuzzle");
 		params.putOverwrite("Identity", ownIdentity.getID());
 		params.putOverwrite("Puzzle", puzzleID);
 		params.putOverwrite("Solution", solution);
 		
-		sendFCPMessageBlocking(params, "PuzzleSolved");
+		final PendingWoTRequests.Request request = sendRequest(params, "PuzzleSolved", false);
+		request.getResult().whenComplete((result, failure) -> {
+			if(failure != null)
+				Logger.error(this, "Solving the introduction puzzle " + puzzleID + " failed", unwrap(failure));
+		});
+
+		synchronized(mIntroductionPuzzles) {
+			final List<IntroductionPuzzle> puzzles = mIntroductionPuzzles.get(ownIdentity.getID());
+			if(puzzles != null) {
+				for(Iterator<IntroductionPuzzle> i = puzzles.iterator(); i.hasNext(); ) {
+					if(i.next().ID.equals(puzzleID))
+						i.remove();
+				}
+			}
+		}
 	}
-	
 
 	/**
 	 * Adds the Freetalk context in WoT to the own identities of the reply to {@code GetOwnIdentities} which will be imported, see

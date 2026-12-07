@@ -413,8 +413,18 @@ public final class ThreadPage extends WebPageImpl {
 		row = table.addChild("tr", "class", "body");
 		HTMLNode text = row.addChild("td", "align", "left", "");
 		Quoting.TextElement element = Quoting.parseText(message);
-		elementsToHTML(text, element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager());
+		elementsToHTML(addContentNode(text), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager());
 		addReplyButton(text, message.getID());
+	}
+
+	/**
+	 * Adds the element which holds the text of a message. The text is shown with "white-space: pre-wrap" to keep the spaces of its author, so
+	 * the HTML in it must not get the indentation which {@link HTMLNode#generate()} adds into div, td and other block elements: the text is
+	 * put into a span, and {@link #elementsToHTML(HTMLNode, List, OwnIdentity, WoTIdentityManager)} only adds inline elements, which the CSS
+	 * shows as blocks where needed.
+	 */
+	public static HTMLNode addContentNode(HTMLNode parent) {
+		return parent.addChild("span", "class", "content");
 	}
 
 	public static void elementsToHTML(HTMLNode parent, List<Quoting.TextElement> elements, OwnIdentity viewer, WoTIdentityManager identityManager) {
@@ -480,14 +490,14 @@ public final class ThreadPage extends WebPageImpl {
 			}
 
 			case Code: {
-				HTMLNode child = parent.addChild("div", "class", "code");
+				HTMLNode child = parent.addChild("span", "class", "code");
 				elementsToHTML(child, t.mChildren, viewer, identityManager);
 				break;
 			}
 
 			case Quote: {
-				HTMLNode child = parent.addChild("div", "class", "quote");
-				HTMLNode authorNode = child.addChild("div", "class", "author");
+				HTMLNode child = parent.addChild("span", "class", "quote");
+				HTMLNode authorNode = child.addChild("span", "class", "author");
 
 				final String specifiedAuthor = t.mAttributes.get("author");
 				// TODO: Put a link to the message

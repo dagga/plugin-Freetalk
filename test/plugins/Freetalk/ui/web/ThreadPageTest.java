@@ -7,7 +7,10 @@ import java.util.List;
 
 import org.junit.Test;
 
-/** Tests {@link ThreadPage#getDisplayOrder(List, List)}. */
+import plugins.Freetalk.Quoting;
+import freenet.support.HTMLNode;
+
+/** Tests {@link ThreadPage#getDisplayOrder(List, List)} and the HTML of the text of messages. */
 public final class ThreadPageTest {
 
 	private static List<Integer> order(List<String> ids, List<String> parentIDs) {
@@ -42,5 +45,27 @@ public final class ThreadPageTest {
 	@Test public void testCycle() {
 		assertEquals(Arrays.asList(0, 1),
 			order(Arrays.asList("a", "b"), Arrays.asList("b", "a")));
+	}
+
+	/** Renders a message text like the thread page does, in a td as there. */
+	private static String render(String text) {
+		final HTMLNode td = new HTMLNode("table").addChild("tr").addChild("td");
+		final HTMLNode content = ThreadPage.addContentNode(td);
+		ThreadPage.elementsToHTML(content, Quoting.parseText(text).mChildren, null, null);
+		return content.generate();
+	}
+
+	/**
+	 * The text is shown with "white-space: pre-wrap": the indentation which HTMLNode adds into block elements would show as spaces before
+	 * the first line of the message.
+	 */
+	@Test public void testContentIsNotIndented() {
+		assertEquals("<span class=\"content\">First line<br />Second line</span>", render("First line\nSecond line"));
+
+		final String html = render("Before\n[quote]Quoted [b]text[/b][/quote]\n[code]x = 1;[/code]\nAfter");
+		assertFalse(html, html.contains("\t"));
+		assertFalse(html, html.contains("\n"));
+		assertTrue(html, html.contains("<span class=\"quote\"><span class=\"author\"><b>Quote</b>:</span>Quoted <b>text</b></span>"));
+		assertTrue(html, html.contains("<span class=\"code\">x = 1;</span>"));
 	}
 }

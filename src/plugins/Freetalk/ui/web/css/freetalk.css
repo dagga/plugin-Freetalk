@@ -201,11 +201,17 @@
 }
 
 .freetalk .message .body {
-	white-space: pre-wrap;
 	vertical-align: top;
 }
 
+/* Only the text of the message keeps its spaces: the HTML around it is indented */
+.freetalk .message .body .content {
+	display: block;
+	white-space: pre-wrap;
+}
+
 .freetalk .message .body .quote {
+	display: block;
 	background-color: #eaeaea;
 	border-style: dashed;
 	border-width: 1px;
@@ -217,11 +223,13 @@
 }
 
 .freetalk .message .body .quote .author {
+	display: block;
 	font-weight: bold;
 	margin-bottom: 0.1em;
 }
 
 .freetalk .message .body .code {
+	display: block;
 	font-family: monospace;
 	background-color: #fff;
 	border-style: dashed;

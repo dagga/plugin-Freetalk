@@ -30,6 +30,7 @@ import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 import plugins.Freetalk.exceptions.NotInTrustTreeException;
 import plugins.Freetalk.exceptions.NotTrustedException;
+import plugins.Freetalk.exceptions.WoTBusyException;
 import plugins.Freetalk.exceptions.WoTDisconnectedException;
 import plugins.Freetalk.tasks.PersistentTask;
 import plugins.Freetalk.tasks.PersistentTaskManager;
@@ -98,6 +99,13 @@ public final class WoTIdentityManager extends IdentityManager
 	 * cover the delay until the node runs the thread which handles the message. If it expires, we only
 	 * open a new connection, which is cheap. */
 	private static final long WOT_PING_TIMEOUT = TimeUnit.SECONDS.toNanos(10);
+
+	/**
+	 * How long to wait for the late reply of WoT to a request which timed out, in milliseconds, see {@link #mUnansweredRequests}. WoT
+	 * has been seen computing scores under its global lock for more than 50 minutes. The Ping of each poll checks meanwhile that the
+	 * connection is alive, so this only covers a reply which was lost.
+	 */
+	private static final long UNANSWERED_REQUEST_MAX_WAIT = 2 * 60 * 60 * 1000;
 	
 	/** The minimal amount of time between fetching own identities */
 	private static final int MINIMAL_OWN_IDENTITY_FETCH_DELAY = 1000;
@@ -153,6 +161,13 @@ public final class WoTIdentityManager extends IdentityManager
 	 * fred considers the connection as closed once it is garbage collected, so we must keep it here
 	 * instead of opening one for each message. */
 	private FCPPluginConnection mConnection = null;
+
+	/**
+	 * The requests to which WoT did not reply in time. While one of them has no reply, no other request is sent to WoT, see
+	 * {@link #sendFCPMessageBlocking(SimpleFieldSet, Bucket, String)}. Cleared when {@link #mConnection} is dropped or replaced: The
+	 * replies would never arrive then.
+	 */
+	private final UnansweredWoTRequests mUnansweredRequests = new UnansweredWoTRequests(UNANSWERED_REQUEST_MAX_WAIT);
 	
 	/**
 	 * The instance of WoT to which {@link #mConnection} was opened.
@@ -294,18 +309,36 @@ public final class WoTIdentityManager extends IdentityManager
 	 * @param params The params of the FCP message.
 	 * @param expectedReplyMessage The excepted content of the "Message" field of the SimpleFieldSet of the reply message.
 	 * @return The unmodified reply message of WoT.
-	 * @throws WoTDisconnectedException If the connection to WoT was lost or WoT did not reply in time.
+	 * Does not send the message if WoT has not replied to a previous one yet, see {@link #mUnansweredRequests}: WoT does not cancel a
+	 * request which timed out, the new one would only wait behind it.
+	 *
+	 * @throws WoTBusyException If WoT did not reply in time, or has not replied to a previous message yet.
+	 * @throws WoTDisconnectedException If the connection to WoT was lost.
 	 * @throws Exception If the WoT plugin replied with an error message or not with the expected message.
 	 */
 	private FCPPluginMessage sendFCPMessageBlocking(SimpleFieldSet params, Bucket data, String expectedReplyMessage) throws Exception {
 		final FCPPluginConnection connection = getConnection();
-		
+
+		if(mUnansweredRequests.isWaiting(CurrentTimeUTC.getInMillis())) {
+			if(logMINOR) Logger.minor(this, "Not sending " + params.get("Message") + ": WoT has not replied to a previous request yet.");
+			throw new WoTBusyException();
+		}
+
+		final FCPPluginMessage message = FCPPluginMessage.construct(params, data);
 		FCPPluginMessage result;
 		try {
-			result = connection.sendSynchronous(FCPPluginMessage.construct(params, data), WOT_FCP_TIMEOUT);
+			result = connection.sendSynchronous(message, WOT_FCP_TIMEOUT);
 		} catch (IOException e) {
+			if(isCurrentConnection(connection)) {
+				// fred also throws if the reply did not arrive in time. WoT is still loaded: it is busy. Keep the connection, the
+				// reply will arrive in handlePluginFCPMessage(). connectToWoT() checks with a Ping that the connection is alive.
+				mUnansweredRequests.add(message.identifier, params.get("Message"), CurrentTimeUTC.getInMillis());
+				Logger.warning(this, "WoT did not reply to " + params.get("Message") + " in time, sending no other request until it"
+					+ " replies", e);
+				throw new WoTBusyException();
+			}
 			Logger.warning(this, "FCP message " + params.get("Message") + " to WoT failed", e);
-			// fred says that the connection should be considered as dead now.
+			// WoT was unloaded or reloaded: The connection is dead.
 			disconnect(connection);
 			throw new WoTDisconnectedException();
 		}
@@ -1769,6 +1802,7 @@ public final class WoTIdentityManager extends IdentityManager
 					= pr.getNode().getPluginManager().getPluginFCPServer(Freetalk.WOT_PLUGIN_NAME);
 				
 				if(mConnection == null || mConnectedWoT.get() != wot) {
+					mUnansweredRequests.clear(); // Their replies would arrive on the old connection, if ever
 					mConnection = pr.connectToOtherPlugin(Freetalk.WOT_PLUGIN_NAME, this);
 					mConnectedWoT = new WeakReference<ServerSideFCPMessageHandler>(wot);
 					reconnected = true;
@@ -1776,6 +1810,7 @@ public final class WoTIdentityManager extends IdentityManager
 			} catch(PluginNotFoundException e) {
 				mConnection = null;
 				mConnectedWoT = null;
+				mUnansweredRequests.clear();
 			}
 			connection = mConnection;
 		}
@@ -1799,6 +1834,21 @@ public final class WoTIdentityManager extends IdentityManager
 			if(mConnection == connection) {
 				mConnection = null;
 				mConnectedWoT = null;
+				mUnansweredRequests.clear();
+			}
+		}
+	}
+
+	/** @return True if the connection is {@link #mConnection} and WoT was not unloaded or reloaded since it was opened. */
+	private boolean isCurrentConnection(FCPPluginConnection connection) {
+		synchronized(mConnectionLock) {
+			if(mConnection != connection || mConnectedWoT == null)
+				return false;
+			try {
+				return mConnectedWoT.get() == mFreetalk.getPluginRespirator().getNode().getPluginManager()
+					.getPluginFCPServer(Freetalk.WOT_PLUGIN_NAME);
+			} catch(PluginNotFoundException e) {
+				return false;
 			}
 		}
 	}
@@ -1807,10 +1857,24 @@ public final class WoTIdentityManager extends IdentityManager
 	 * Handles the FCP messages from WoT which are not a reply returned by
 	 * {@link FCPPluginConnection#sendSynchronous(FCPPluginMessage, long)}. WoT only sends messages on
 	 * its own for subscriptions, which we do not use. So we can only get replies which arrived after
-	 * the timeout.
+	 * the timeout, see {@link #mUnansweredRequests}. When WoT replied to all of them, polls at once and
+	 * sends the pending trust changes.
 	 */
 	@Override public FCPPluginMessage handlePluginFCPMessage(FCPPluginConnection connection,
 			FCPPluginMessage message) {
+		
+		final String request = message.isReplyMessage() ? mUnansweredRequests.remove(message.identifier) : null;
+		if(request != null) {
+			final long now = CurrentTimeUTC.getInMillis();
+			final boolean stillWaiting = mUnansweredRequests.isWaiting(now);
+			Logger.warning(this, "WoT replied late to " + request + (stillWaiting ? ", still waiting for "
+				+ mUnansweredRequests.size() + " replies" : ", sending requests again"));
+			if(!stillWaiting) {
+				pollSoon();
+				mFreetalk.getMessageManager().sendTrustChangesSoon();
+			}
+			return null;
+		}
 		
 		Logger.warning(this, "Unexpected FCP message from WoT, maybe a reply which arrived too late: "
 			+ message);
@@ -1875,7 +1939,12 @@ public final class WoTIdentityManager extends IdentityManager
 		try {
 			mConnectedToWoT = connectToWoT();
 		
-			if(mConnectedToWoT) {
+			final long oldestTimeout = mUnansweredRequests.getOldestTimeoutTime();
+			if(mConnectedToWoT && mUnansweredRequests.isWaiting(CurrentTimeUTC.getInMillis())) {
+				// The poll would fail at once: handlePluginFCPMessage() polls again when WoT replied.
+				if(logMINOR) Logger.minor(this, "Not polling: WoT has not replied to " + mUnansweredRequests.size()
+					+ " requests, the oldest one timed out " + (CurrentTimeUTC.getInMillis() - oldestTimeout) / 1000 + " s ago.");
+			} else if(mConnectedToWoT) {
 				boolean ownIdentitiesFetched = false;
 				try {
 					// Fetch the own identities first to prevent own-identities from being imported as normal identity, and to poll

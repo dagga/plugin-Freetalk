@@ -33,6 +33,7 @@ import plugins.Freetalk.exceptions.NoSuchMessageListException;
 import plugins.Freetalk.exceptions.NoSuchMessageRatingException;
 import plugins.Freetalk.exceptions.NoSuchObjectException;
 import plugins.Freetalk.exceptions.NotTrustedException;
+import plugins.Freetalk.exceptions.WoTBusyException;
 import plugins.Freetalk.exceptions.WoTDisconnectedException;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 
@@ -837,6 +838,10 @@ public final class WoTMessageManager extends MessageManager {
 				setter.setTrust(rater, author, trust);
 			} catch(NoSuchIdentityException e) {
 				Logger.warning(this, "WoT does not know the rater or the author anymore, dropping the trust change of " + rating, e);
+			} catch(WoTBusyException e) {
+				// No stack trace: The identity manager logged the request which timed out.
+				Logger.warning(this, "WoT is busy, sending the trust change again later: " + rating);
+				return false;
 			} catch(WoTDisconnectedException e) {
 				Logger.warning(this, "WoT did not reply to the trust change, sending it again later: " + rating, e);
 				return false; // WoT is busy or not loaded: The other trust changes would fail too.
@@ -907,6 +912,14 @@ public final class WoTMessageManager extends MessageManager {
 	private void scheduleTrustChangeSending() {
 		if(mTicker != null) // Unit tests call sendPendingTrustChanges() directly.
 			mTicker.rescheduleTimedJob(mTrustChangeSender, TRUST_CHANGE_SENDER_NAME, 0);
+	}
+
+	/**
+	 * Sends the pending trust changes at once instead of after the current retry delay: Called when WoT replied to all the requests
+	 * which it did not reply to in time. Takes no lock of Freetalk.
+	 */
+	public void sendTrustChangesSoon() {
+		scheduleTrustChangeSending();
 	}
 
 	/**

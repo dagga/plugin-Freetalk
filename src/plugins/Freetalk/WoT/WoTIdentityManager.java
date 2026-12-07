@@ -15,7 +15,9 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import plugins.Freetalk.Freetalk;
@@ -57,7 +59,6 @@ import freenet.support.IllegalBase64Exception;
 import freenet.support.Logger;
 import freenet.support.SimpleFieldSet;
 import freenet.support.TrivialTicker;
-import freenet.support.api.Bucket;
 import freenet.support.io.NativeThread;
 
 /**
@@ -85,38 +86,45 @@ public final class WoTIdentityManager extends IdentityManager
 	private static final int WOT_RECONNECT_DELAY = 5 * 1000; 
 	
 	/**
-	 * How long to wait for the reply of WoT to a FCP message, in nanoseconds.
-	 * This is the maximum which {@link FCPPluginConnection#sendSynchronous(FCPPluginMessage, long)}
-	 * allows. The old PluginTalkerBlocking waited 10 minutes, which blocked the callers for that long
-	 * when WoT was unloaded while they were waiting. WoT usually replies within seconds, also to the
-	 * largest message (GetIdentitiesByScore). If it does not reply, the caller gets a
-	 * {@link WoTDisconnectedException}, like before, and the identity fetches are retried later. */
-	private static final long WOT_FCP_TIMEOUT = TimeUnit.MINUTES.toNanos(1);
-	
+	 * How long a caller of {@link #sendFCPMessageBlocking(SimpleFieldSet, String)} waits for the reply of WoT, in milliseconds. WoT
+	 * usually replies within seconds, also to the largest message (GetIdentitiesByScore). If it does not reply, the caller gets a
+	 * {@link WoTBusyException} and tries again later. The request is not cancelled: its reply is matched when it arrives, see
+	 * {@link #mPendingRequests}.
+	 */
+	private static final long WOT_FCP_TIMEOUT = TimeUnit.MINUTES.toMillis(1);
+
 	/**
-	 * How long to wait for the reply of WoT to a Ping, in nanoseconds.
+	 * How long to wait for the reply of WoT to a Ping, in milliseconds.
 	 * WoT replies to Ping without accessing its database or taking its locks, so this only has to
 	 * cover the delay until the node runs the thread which handles the message. If it expires, we only
 	 * open a new connection, which is cheap. */
-	private static final long WOT_PING_TIMEOUT = TimeUnit.SECONDS.toNanos(10);
+	private static final long WOT_PING_TIMEOUT = TimeUnit.SECONDS.toMillis(10);
 
 	/**
-	 * How long the web interface waits for the reply of WoT to a FCP message, in nanoseconds, see
+	 * How long the web interface waits for the reply of WoT to a FCP message, in milliseconds, see
 	 * {@link #useWebInterfaceTimeoutInThisThread()}: A busy WoT must not block the pages of Freetalk. WoT usually replies within
 	 * milliseconds to the messages which the pages send. If it does not reply in time, it is busy: The other requests are not sent
-	 * until it replies, see {@link #mUnansweredRequests}, so the next pages do not wait at all.
+	 * until it replies, see {@link #WOT_BUSY_DELAY}, so the next pages do not wait at all.
 	 */
-	private static final long WOT_WEB_INTERFACE_TIMEOUT = TimeUnit.SECONDS.toNanos(3);
+	private static final long WOT_WEB_INTERFACE_TIMEOUT = TimeUnit.SECONDS.toMillis(3);
 
 	/** True in the threads which wait at most {@link #WOT_WEB_INTERFACE_TIMEOUT} for WoT, see {@link #useWebInterfaceTimeoutInThisThread()}. */
 	private static final ThreadLocal<Boolean> sWebInterfaceTimeout = new ThreadLocal<Boolean>();
 
 	/**
-	 * How long to wait for the late reply of WoT to a request which timed out, in milliseconds, see {@link #mUnansweredRequests}. WoT
-	 * has been seen computing scores under its global lock for more than 50 minutes. The Ping of each poll checks meanwhile that the
-	 * connection is alive, so this only covers a reply which was lost.
+	 * After how long without reply a request makes WoT busy, in milliseconds, see {@link PendingWoTRequests#isBusy(long)}: No other
+	 * request is sent then, except the probe of the main loop, until WoT replied. WoT has been seen computing scores under its global
+	 * lock for more than 50 minutes, each request sent meanwhile would wait for it in a thread of fred. As long as the web interface
+	 * waits for WoT, see {@link #WOT_WEB_INTERFACE_TIMEOUT}.
 	 */
-	private static final long UNANSWERED_REQUEST_MAX_WAIT = 2 * 60 * 60 * 1000;
+	private static final long WOT_BUSY_DELAY = WOT_WEB_INTERFACE_TIMEOUT;
+
+	/**
+	 * How long a request is waited for after WoT replied to one sent after it, in milliseconds, see {@link PendingWoTRequests}: Then
+	 * its reply was lost, and it is failed. The probe which the main loop sends while WoT is busy makes sure that a lost reply is
+	 * noticed, see {@link #sendProbe()}.
+	 */
+	private static final long WOT_LOST_REPLY_DELAY = TimeUnit.MINUTES.toMillis(5);
 	
 	/** The minimal amount of time between fetching own identities */
 	private static final int MINIMAL_OWN_IDENTITY_FETCH_DELAY = 1000;
@@ -174,11 +182,25 @@ public final class WoTIdentityManager extends IdentityManager
 	private FCPPluginConnection mConnection = null;
 
 	/**
-	 * The requests to which WoT did not reply in time. While one of them has no reply, no other request is sent to WoT, see
-	 * {@link #sendFCPMessageBlocking(SimpleFieldSet, Bucket, String)}. Cleared when {@link #mConnection} is dropped or replaced: The
-	 * replies would never arrive then.
+	 * The requests sent to WoT whose reply has not arrived yet, see {@link #sendRequest(SimpleFieldSet, String, boolean)}. While WoT
+	 * is busy with one of them, no other request is sent. Failed when {@link #mConnection} is dropped or replaced: The replies would
+	 * never arrive then.
 	 */
-	private final UnansweredWoTRequests mUnansweredRequests = new UnansweredWoTRequests(UNANSWERED_REQUEST_MAX_WAIT);
+	private final PendingWoTRequests mPendingRequests = new PendingWoTRequests(WOT_BUSY_DELAY, WOT_LOST_REPLY_DELAY,
+		new PendingWoTRequests.Listener() {
+			@Override public void onWoTAvailable() {
+				WoTIdentityManager.this.onWoTAvailable();
+			}
+		});
+
+	/** The last Ping sent by {@link #connectToWoT()}, null if none. Only accessed by the main loop. */
+	private PendingWoTRequests.Request mPing = null;
+
+	/** The last probe sent by {@link #sendProbe()}, null if none. Only accessed by the main loop. */
+	private PendingWoTRequests.Request mProbe = null;
+
+	/** True if the main loop did not poll because WoT was busy: {@link #onWoTAvailable()} then polls at once. */
+	private volatile boolean mPollSkippedWhileBusy = false;
 	
 	/**
 	 * The instance of WoT to which {@link #mConnection} was opened.
@@ -326,72 +348,80 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * Sends a blocking FCP message to the WoT plugin, checks whether the reply is really the expected reply message and throws an exception
-	 * if not. Also checks whether the reply is an error message and throws an exception if it is. Therefore, the purpose of this function
-	 * is that the callee can assume that no errors occurred if no exception is thrown.
-	 * 
-	 * @param params The params of the FCP message.
-	 * @param expectedReplyMessage The excepted content of the "Message" field of the SimpleFieldSet of the reply message.
-	 * @return The unmodified reply message of WoT.
-	 * Does not send the message if WoT has not replied to a previous one yet, see {@link #mUnansweredRequests}: WoT does not cancel a
-	 * request which timed out, the new one would only wait behind it.
+	 * Sends a request to WoT with the asynchronous {@link FCPPluginConnection#send(FCPPluginMessage)}. The reply arrives in
+	 * {@link #handlePluginFCPMessage(FCPPluginConnection, FCPPluginMessage)}, which passes it to the result of the returned request,
+	 * see {@link PendingWoTRequests.Request#getResult()}. Does not wait for WoT and takes no lock of Freetalk.
 	 *
-	 * @throws WoTBusyException If WoT did not reply in time, or has not replied to a previous message yet.
-	 * @throws WoTDisconnectedException If the connection to WoT was lost.
-	 * @throws Exception If the WoT plugin replied with an error message or not with the expected message.
+	 * @param params The params of the FCP message.
+	 * @param expectedReply The excepted content of the "Message" field of the reply: The result fails if WoT replies otherwise.
+	 * @param evenIfBusy If false, does not send the message if WoT is busy, see {@link PendingWoTRequests#isBusy(long)}: the message
+	 *     would only wait for WoT too.
+	 * @throws WoTBusyException If WoT is busy and evenIfBusy is false.
+	 * @throws WoTDisconnectedException If WoT is not loaded.
 	 */
-	private FCPPluginMessage sendFCPMessageBlocking(SimpleFieldSet params, Bucket data, String expectedReplyMessage) throws Exception {
-		final FCPPluginConnection connection = getConnection();
-		final long timeout = Boolean.TRUE.equals(sWebInterfaceTimeout.get()) ? WOT_WEB_INTERFACE_TIMEOUT : WOT_FCP_TIMEOUT;
-
-		if(mUnansweredRequests.isWaiting(CurrentTimeUTC.getInMillis())) {
+	private PendingWoTRequests.Request sendRequest(final SimpleFieldSet params, final String expectedReply, final boolean evenIfBusy)
+			throws WoTDisconnectedException {
+		if(!evenIfBusy && mPendingRequests.isBusy(CurrentTimeUTC.getInMillis())) {
 			if(logMINOR) Logger.minor(this, "Not sending " + params.get("Message") + ": WoT has not replied to a previous request yet.");
 			throw new WoTBusyException();
 		}
 
-		final FCPPluginMessage message = FCPPluginMessage.construct(params, data);
-		FCPPluginMessage result;
+		final FCPPluginConnection connection = getConnection();
+		final FCPPluginMessage message = FCPPluginMessage.construct(params, null);
+		final PendingWoTRequests.Request request = mPendingRequests.add(message, expectedReply, CurrentTimeUTC.getInMillis());
 		try {
-			result = connection.sendSynchronous(message, timeout);
-		} catch (IOException e) {
-			if(isCurrentConnection(connection)) {
-				// fred also throws if the reply did not arrive in time. WoT is still loaded: it is busy. Keep the connection, the
-				// reply will arrive in handlePluginFCPMessage(). connectToWoT() checks with a Ping that the connection is alive.
-				mUnansweredRequests.add(message.identifier, params.get("Message"), CurrentTimeUTC.getInMillis());
-				Logger.warning(this, "WoT did not reply to " + params.get("Message") + " in time, sending no other request until it"
-					+ " replies", e);
-				throw new WoTBusyException();
-			}
-			Logger.warning(this, "FCP message " + params.get("Message") + " to WoT failed", e);
+			connection.send(message);
+		} catch(IOException e) {
+			Logger.warning(this, "Sending " + request + " to WoT failed", e);
+			final WoTDisconnectedException failure = new WoTDisconnectedException();
+			mPendingRequests.onSendFailed(request, failure);
 			// WoT was unloaded or reloaded: The connection is dead.
 			disconnect(connection);
-			throw new WoTDisconnectedException();
+			throw failure;
 		}
-		
-		// fred sends a reply without params if the message handler of WoT threw.
-		if(result.params == null)
-			throw new Exception("FCP message " + params.get("Message") + " failed: " + result.errorMessage);
-		
-		if(result.params.get("Message").equals("Error")) {
-			final String description = result.params.get("Description");
-			
-			if(description.indexOf("UnknownIdentityException") >= 0)
-				throw new NoSuchIdentityException(description);
-			
-			throw new Exception("FCP message " + result.params.get("OriginalMessage") + " failed: " + description);
+		return request;
+	}
+
+	/**
+	 * Sends a request to WoT, see {@link #sendRequest(SimpleFieldSet, String, boolean)}, and waits for the reply, at most
+	 * {@link #WOT_FCP_TIMEOUT}, or {@link #WOT_WEB_INTERFACE_TIMEOUT} in the web interface. Checks whether the reply is the expected
+	 * one, see {@link PendingWoTRequests#parseReply(PendingWoTRequests.Request, FCPPluginMessage)}. Therefore, the caller can assume
+	 * that no errors occurred if no exception is thrown.
+	 *
+	 * Does not send the message if WoT is busy, see {@link PendingWoTRequests#isBusy(long)}: WoT does not cancel a request which
+	 * timed out, the new one would only wait behind it.
+	 *
+	 * @param params The params of the FCP message.
+	 * @param expectedReply The excepted content of the "Message" field of the reply.
+	 * @return The params of the reply of WoT.
+	 * @throws WoTBusyException If WoT did not reply in time, or is busy with a previous request.
+	 * @throws WoTDisconnectedException If the connection to WoT was lost.
+	 * @throws NoSuchIdentityException If WoT does not know an identity of the request.
+	 * @throws Exception If the WoT plugin replied with an error or not with the expected message.
+	 */
+	private SimpleFieldSet sendFCPMessageBlocking(SimpleFieldSet params, String expectedReply) throws Exception {
+		final long timeout = Boolean.TRUE.equals(sWebInterfaceTimeout.get()) ? WOT_WEB_INTERFACE_TIMEOUT : WOT_FCP_TIMEOUT;
+		final PendingWoTRequests.Request request = sendRequest(params, expectedReply, false);
+		try {
+			return request.getResult().get(timeout, TimeUnit.MILLISECONDS);
+		} catch(TimeoutException e) {
+			// WoT is still loaded, it is busy. The reply will arrive in handlePluginFCPMessage(). connectToWoT() checks with a Ping
+			// that the connection is alive.
+			Logger.warning(this, "WoT did not reply in time to " + request + ", sending no other request until it replies");
+			throw new WoTBusyException();
+		} catch(ExecutionException e) {
+			final Throwable cause = e.getCause();
+			if(cause instanceof Exception)
+				throw (Exception)cause;
+			throw new RuntimeException(cause);
 		}
-		
-		if(result.params.get("Message").equals(expectedReplyMessage) == false)
-			throw new Exception("FCP message " + params.get("Message") + " received unexpected reply: " + result.params.get("Message"));
-		
-		return result;
 	}
 
 	/**
 	 * Creates the identity in WoT, with the Freetalk context, then stores it.
 	 * 
 	 * Not synchronized: The FCP call must not be done while holding the lock of this identity manager, see
-	 * {@link #storeCreatedOwnIdentity(FCPPluginMessage, String, boolean, boolean)}.
+	 * {@link #storeCreatedOwnIdentity(SimpleFieldSet, String, boolean, boolean)}.
 	 */
 	@Override public WoTOwnIdentity createOwnIdentity(String newNickname,
 			boolean publishesTrustList, boolean publishesIntroductionPuzzles,
@@ -405,7 +435,7 @@ public final class WoTIdentityManager extends IdentityManager
 		params.putOverwrite("PublishTrustList", publishesTrustList ? "true" : "false");
 		params.putOverwrite("PublishIntroductionPuzzles", publishesIntroductionPuzzles ? "true" : "false");
 		params.putOverwrite("Context", Freetalk.WOT_CONTEXT);
-		FCPPluginMessage result = sendFCPMessageBlocking(params, null, "IdentityCreated");
+		SimpleFieldSet result = sendFCPMessageBlocking(params, "IdentityCreated");
 		
 		return storeCreatedOwnIdentity(result, newNickname, autoSubscribeToNewBoards, displayImages);
 	}
@@ -414,7 +444,7 @@ public final class WoTIdentityManager extends IdentityManager
 	 * Creates the identity in WoT, with the Freetalk context, then stores it.
 	 * 
 	 * Not synchronized: The FCP call must not be done while holding the lock of this identity manager, see
-	 * {@link #storeCreatedOwnIdentity(FCPPluginMessage, String, boolean, boolean)}.
+	 * {@link #storeCreatedOwnIdentity(SimpleFieldSet, String, boolean, boolean)}.
 	 */
 	@Override public WoTOwnIdentity createOwnIdentity(String newNickname,
 			boolean publishesTrustList, boolean publishesIntroductionPuzzles,
@@ -431,7 +461,7 @@ public final class WoTIdentityManager extends IdentityManager
 		params.putOverwrite("Context", Freetalk.WOT_CONTEXT);
 		params.putOverwrite("RequestURI", newRequestURI.toString());
 		params.putOverwrite("InsertURI", newInsertURI.toString());
-		FCPPluginMessage result = sendFCPMessageBlocking(params, null, "IdentityCreated");
+		SimpleFieldSet result = sendFCPMessageBlocking(params, "IdentityCreated");
 		
 		return storeCreatedOwnIdentity(result, newNickname, autoSubscribeToNewBoards, displayImages);
 	}
@@ -445,15 +475,15 @@ public final class WoTIdentityManager extends IdentityManager
 	 * 
 	 * @param result The reply of WoT to {@code CreateIdentity}.
 	 */
-	private WoTOwnIdentity storeCreatedOwnIdentity(FCPPluginMessage result, String newNickname, boolean autoSubscribeToNewBoards,
+	private WoTOwnIdentity storeCreatedOwnIdentity(SimpleFieldSet result, String newNickname, boolean autoSubscribeToNewBoards,
 			boolean displayImages) throws Exception {
 		
 		/* We take the URIs which were returned by the WoT plugin instead of the requested ones because this allows the identity to work
 		 * even if the WoT plugin ignores our requested URIs: If we just stored the URIs we requested, we would store an identity with
 		 * wrong URIs which would result in the identity not being useable. */
-		WoTOwnIdentity identity = new WoTOwnIdentity(result.params.get("ID"),
-				new FreenetURI(result.params.get("RequestURI")),
-				new FreenetURI(result.params.get("InsertURI")),
+		WoTOwnIdentity identity = new WoTOwnIdentity(result.get("ID"),
+				new FreenetURI(result.get("RequestURI")),
+				new FreenetURI(result.get("InsertURI")),
 				newNickname, autoSubscribeToNewBoards, displayImages);
 		
 		identity.initializeTransient(mFreetalk);
@@ -594,7 +624,7 @@ public final class WoTIdentityManager extends IdentityManager
 		sfs.putOverwrite("Truster", truster.getID());
 		sfs.putOverwrite("Identity", target.getID());
 
-		return sendFCPMessageBlocking(sfs, null, "Identity").params.get(property);
+		return sendFCPMessageBlocking(sfs, "Identity").get(property);
 	}
 
 	/**
@@ -784,7 +814,7 @@ public final class WoTIdentityManager extends IdentityManager
 		sfs.putOverwrite("Message", "GetIdentity");
 		sfs.putOverwrite("Truster", trusterID);
 		sfs.putOverwrite("Identity", trusteeID);
-		final SimpleFieldSet reply = sendFCPMessageBlocking(sfs, null, "Identity").params;
+		final SimpleFieldSet reply = sendFCPMessageBlocking(sfs, "Identity");
 		final String score = reply.get("Score");
 		final String trust = reply.get("Trust");
 		final Byte trustValue = (trust == null || trust.equals("null")) ? null : Byte.valueOf(trust);
@@ -897,7 +927,7 @@ public final class WoTIdentityManager extends IdentityManager
 		request.putOverwrite("Value", Integer.toString(trust));
 		request.putOverwrite("Comment", comment);
 
-		sendFCPMessageBlocking(request, null, "TrustSet");
+		sendFCPMessageBlocking(request, "TrustSet");
 		synchronized(mSnapshotLock) {
 			mTrustChangeCount.incrementAndGet();
 			// After incrementing the count, under the lock: fetchValuesFromWoT(), so getTrustFromWoT() too, then does not overwrite
@@ -936,7 +966,7 @@ public final class WoTIdentityManager extends IdentityManager
 		request.putOverwrite("Context", "");
 		request.putOverwrite("Identity", trustee.getID());
 		try {
-			SimpleFieldSet answer = sendFCPMessageBlocking(request, null, "Identities").params;
+			SimpleFieldSet answer = sendFCPMessageBlocking(request, "Identities");
 			for(int idx = 0; ; idx++) {
 				String id = answer.get("Identity"+idx);
 				if(id == null || id.equals("")) /* TODO: Figure out whether the second condition is necessary */
@@ -967,7 +997,7 @@ public final class WoTIdentityManager extends IdentityManager
 		request.putOverwrite("Context", Freetalk.WOT_CONTEXT);		
 		
 		try {
-			SimpleFieldSet answer = sendFCPMessageBlocking(request, null, "TrustersCount").params;
+			SimpleFieldSet answer = sendFCPMessageBlocking(request, "TrustersCount");
 			return Integer.parseInt(answer.get("Value"));
 		}
 		catch(PluginNotFoundException e) {
@@ -1011,7 +1041,7 @@ public final class WoTIdentityManager extends IdentityManager
 			request.putOverwrite("Selection", "-");
 		
 		try {
-			SimpleFieldSet answer = sendFCPMessageBlocking(request, null, expectedReply).params;
+			SimpleFieldSet answer = sendFCPMessageBlocking(request, expectedReply);
 			return Integer.parseInt(answer.get("Value"));
 		}
 		catch(PluginNotFoundException e) {
@@ -1056,7 +1086,7 @@ public final class WoTIdentityManager extends IdentityManager
 		final HashMap<String, TrustCounts> result = new HashMap<String, TrustCounts>();
 		final HashSet<String> missing = new HashSet<String>();
 		final long start = CurrentTimeUTC.getInMillis();
-		if(mUnansweredRequests.isWaiting(start))
+		if(mPendingRequests.isBusy(start))
 			maxWaitMillis = 0; // WoT is busy: the fetcher fails at once, show the last known counts
 		final int failureCount;
 
@@ -1188,7 +1218,7 @@ public final class WoTIdentityManager extends IdentityManager
 		params.put("Amount", amount);
 		
 		try {
-			SimpleFieldSet result = sendFCPMessageBlocking(params, null, "IntroductionPuzzles").params;
+			SimpleFieldSet result = sendFCPMessageBlocking(params, "IntroductionPuzzles");
 			
 			for(int idx = 0; ; idx++) {
 				String id = result.get("Puzzle" + idx);
@@ -1212,7 +1242,7 @@ public final class WoTIdentityManager extends IdentityManager
 		params.putOverwrite("Puzzle", id);
 		
 		try {
-			SimpleFieldSet result = sendFCPMessageBlocking(params, null, "IntroductionPuzzle").params;
+			SimpleFieldSet result = sendFCPMessageBlocking(params, "IntroductionPuzzle");
 			
 			try {
 				return new IntroductionPuzzle(id, result.get("MimeType"), Base64.decodeStandard(result.get("Data")));
@@ -1240,7 +1270,7 @@ public final class WoTIdentityManager extends IdentityManager
 		params.putOverwrite("Puzzle", puzzleID);
 		params.putOverwrite("Solution", solution);
 		
-		sendFCPMessageBlocking(params, null, "PuzzleSolved");
+		sendFCPMessageBlocking(params, "PuzzleSolved");
 	}
 	
 
@@ -1254,7 +1284,7 @@ public final class WoTIdentityManager extends IdentityManager
 		params.putOverwrite("Message", "AddContext");
 		params.putOverwrite("Identity", ownIdentityID);
 		params.putOverwrite("Context", Freetalk.WOT_CONTEXT);
-		sendFCPMessageBlocking(params, null, "ContextAdded");
+		sendFCPMessageBlocking(params, "ContextAdded");
 	}
 	
 	/**
@@ -1338,7 +1368,7 @@ public final class WoTIdentityManager extends IdentityManager
 			Logger.normal(this, "Requesting own identities from WoT ...");
 			SimpleFieldSet p2 = new SimpleFieldSet(true);
 			p2.putOverwrite("Message","GetOwnIdentities");
-			parseOwnIdentities(sendFCPMessageBlocking(p2, null, "OwnIdentities").params);
+			parseOwnIdentities(sendFCPMessageBlocking(p2, "OwnIdentities"));
 		} catch(Exception e) {
 			synchronized(this) {
 				// Disable garbage collection for the next iteration since importing failed
@@ -1432,7 +1462,7 @@ public final class WoTIdentityManager extends IdentityManager
 					request.putOverwrite("Selection", i == 0 ? "+" : "-");
 					request.putOverwrite("Context", Freetalk.WOT_CONTEXT);
 					request.putOverwrite("WantTrustValues", "true");
-					replies[i] = sendFCPMessageBlocking(request, null, "Identities").params;
+					replies[i] = sendFCPMessageBlocking(request, "Identities");
 				}
 			} catch(NoSuchIdentityException e) {
 				// Deleted in WoT, the garbage collection of own identities deletes it soon. Not polling it is right: WoT does not
@@ -1819,30 +1849,33 @@ public final class WoTIdentityManager extends IdentityManager
 	private FCPPluginConnection getConnection() throws WoTDisconnectedException {
 		if(mIsUnitTest)
 			throw new WoTDisconnectedException();
-		
+
 		final PluginRespirator pr = mFreetalk.getPluginRespirator();
 		final FCPPluginConnection connection;
 		boolean reconnected = false;
+		boolean dropped = false;
 		synchronized(mConnectionLock) {
 			try {
 				final ServerSideFCPMessageHandler wot
 					= pr.getNode().getPluginManager().getPluginFCPServer(Freetalk.WOT_PLUGIN_NAME);
-				
+
 				if(mConnection == null || mConnectedWoT.get() != wot) {
-					mUnansweredRequests.clear(); // Their replies would arrive on the old connection, if ever
+					dropped = mConnection != null;
 					mConnection = pr.connectToOtherPlugin(Freetalk.WOT_PLUGIN_NAME, this);
 					mConnectedWoT = new WeakReference<ServerSideFCPMessageHandler>(wot);
 					reconnected = true;
 				}
 			} catch(PluginNotFoundException e) {
+				dropped = mConnection != null;
 				mConnection = null;
 				mConnectedWoT = null;
-				mUnansweredRequests.clear();
 			}
 			connection = mConnection;
 		}
-		
-		// Not inside the lock: Freetalk has its own one.
+
+		// Not inside the lock: Freetalk has its own one, and the callers of the requests may take any lock.
+		if(dropped)
+			mPendingRequests.failAll(); // Their replies would arrive on the old connection, if ever
 		if(connection == null) {
 			mFreetalk.handleWotDisconnected();
 			throw new WoTDisconnectedException();
@@ -1851,69 +1884,63 @@ public final class WoTIdentityManager extends IdentityManager
 			mFreetalk.handleWotConnected();
 		return connection;
 	}
-	
+
 	/**
 	 * Drops the given connection to WoT so {@link #getConnection()} opens a new one, unless it was
-	 * replaced already.
+	 * replaced already. Fails the requests which wait for a reply on it.
 	 */
 	private void disconnect(FCPPluginConnection connection) {
+		boolean dropped = false;
 		synchronized(mConnectionLock) {
 			if(mConnection == connection) {
 				mConnection = null;
 				mConnectedWoT = null;
-				mUnansweredRequests.clear();
+				dropped = true;
 			}
 		}
+		if(dropped)
+			mPendingRequests.failAll();
 	}
 
-	/** @return True if the connection is {@link #mConnection} and WoT was not unloaded or reloaded since it was opened. */
-	private boolean isCurrentConnection(FCPPluginConnection connection) {
-		synchronized(mConnectionLock) {
-			if(mConnection != connection || mConnectedWoT == null)
-				return false;
-			try {
-				return mConnectedWoT.get() == mFreetalk.getPluginRespirator().getNode().getPluginManager()
-					.getPluginFCPServer(Freetalk.WOT_PLUGIN_NAME);
-			} catch(PluginNotFoundException e) {
-				return false;
-			}
-		}
-	}
-	
 	/**
-	 * Handles the FCP messages from WoT which are not a reply returned by
-	 * {@link FCPPluginConnection#sendSynchronous(FCPPluginMessage, long)}. WoT only sends messages on
-	 * its own for subscriptions, which we do not use. So we can only get replies which arrived after
-	 * the timeout, see {@link #mUnansweredRequests}. When WoT replied to all of them, polls at once and
-	 * sends the pending trust changes.
+	 * Handles the FCP messages from WoT: The replies to the requests sent by {@link #sendRequest(SimpleFieldSet, String, boolean)},
+	 * which {@link #mPendingRequests} matches with their request. WoT only sends messages on its own for subscriptions, which we do
+	 * not use.
 	 */
 	@Override public FCPPluginMessage handlePluginFCPMessage(FCPPluginConnection connection,
 			FCPPluginMessage message) {
-		
-		final String request = message.isReplyMessage() ? mUnansweredRequests.remove(message.identifier) : null;
-		if(request != null) {
-			final long now = CurrentTimeUTC.getInMillis();
-			final boolean stillWaiting = mUnansweredRequests.isWaiting(now);
-			Logger.warning(this, "WoT replied late to " + request + (stillWaiting ? ", still waiting for "
-				+ mUnansweredRequests.size() + " replies" : ", sending requests again"));
-			if(!stillWaiting) {
-				pollSoon();
-				mFreetalk.getMessageManager().sendTrustChangesSoon();
+
+		if(message.isReplyMessage()) {
+			if(mPendingRequests.onReply(message, CurrentTimeUTC.getInMillis()) == null) {
+				// For example the reply to a request which was failed when its connection was dropped
+				Logger.warning(this, "Reply from WoT to an unknown request, maybe one which failed meanwhile: " + message);
 			}
-			return null;
+			return null; // Replying to a reply is not allowed.
 		}
-		
-		Logger.warning(this, "Unexpected FCP message from WoT, maybe a reply which arrived too late: "
-			+ message);
-		
-		// Replying to a reply is not allowed.
-		return message.isReplyMessage() ? null : FCPPluginMessage.constructErrorReply(message,
-			"NotSupported", "Freetalk does not handle FCP messages from WoT");
+
+		Logger.warning(this, "Unexpected FCP message from WoT: " + message);
+		return FCPPluginMessage.constructErrorReply(message, "NotSupported", "Freetalk does not handle FCP messages from WoT");
 	}
-	
+
 	/**
-	 * Not synchronized: It sends a Ping to WoT, which must not be done while holding the lock of this identity manager.
-	 * {@link #getConnection()} has its own lock.
+	 * Called by {@link #mPendingRequests} when WoT replied to the requests which kept it busy, or when they were lost: Polls at once if
+	 * the main loop did not poll because WoT was busy, and sends the pending trust changes. Takes no lock of Freetalk.
+	 */
+	private void onWoTAvailable() {
+		Logger.normal(this, "WoT is not busy anymore, sending requests again");
+		if(mPollSkippedWhileBusy) {
+			mPollSkippedWhileBusy = false;
+			pollSoon();
+		}
+		mFreetalk.getMessageManager().sendTrustChangesSoon();
+	}
+
+	/**
+	 * Opens a connection to WoT if there is none, and checks that it is alive: Sends a Ping, which WoT answers without its lock, and
+	 * reconnects if WoT did not answer the previous one within {@link #WOT_PING_TIMEOUT}. Does not wait for WoT. Called by the main
+	 * loop only.
+	 *
+	 * @return False if WoT is not loaded.
 	 */
 	private boolean connectToWoT() {
 		final FCPPluginConnection connection;
@@ -1922,27 +1949,41 @@ public final class WoTIdentityManager extends IdentityManager
 		} catch(WoTDisconnectedException e) {
 			return false;
 		}
-		
-		SimpleFieldSet sfs = new SimpleFieldSet(true);
-		sfs.putOverwrite("Message", "Ping");
-		try {
-			/* Verify that the connection is still alive */
-			connection.sendSynchronous(FCPPluginMessage.construct(sfs, null), WOT_PING_TIMEOUT);
-			return true;
-		} catch(IOException e) {
-			Logger.warning(this, "Ping to WoT failed, reconnecting", e);
+
+		final PendingWoTRequests.Request ping = mPing;
+		if(ping != null && !ping.getResult().isDone()
+				&& CurrentTimeUTC.getInMillis() - ping.mSendTime >= WOT_PING_TIMEOUT) {
+			Logger.warning(this, "WoT did not reply to " + ping + " in time, reconnecting");
 			disconnect(connection);
-			/* Do not return, try to reconnect in next try{} block */
-		} catch(InterruptedException e) {
-			Thread.currentThread().interrupt();
-			return false;
 		}
-		
+
+		if(ping == null || ping.getResult().isDone()) {
+			final SimpleFieldSet sfs = new SimpleFieldSet(true);
+			sfs.putOverwrite("Message", "Ping");
+			try {
+				/* Verify that the connection is still alive */
+				mPing = sendRequest(sfs, "Pong", true);
+			} catch(WoTDisconnectedException e) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Sends {@code GetOwnIdentities}, which needs the lock of WoT but is quick, even though WoT is busy, unless the previous one is
+	 * still waiting for its reply: So {@link #mPendingRequests} notices a lost reply. Ignores the reply. Called by the main loop only,
+	 * instead of polling while WoT is busy.
+	 */
+	private void sendProbe() {
+		if(mProbe != null && !mProbe.getResult().isDone())
+			return;
+		final SimpleFieldSet sfs = new SimpleFieldSet(true);
+		sfs.putOverwrite("Message", "GetOwnIdentities");
 		try {
-			getConnection();
-			return true;
+			mProbe = sendRequest(sfs, "OwnIdentities", true);
 		} catch(WoTDisconnectedException e) {
-			return false;
+			Logger.normal(this, "Sending the probe to WoT failed", e);
 		}
 	}
 
@@ -1950,27 +1991,32 @@ public final class WoTIdentityManager extends IdentityManager
 	 * The main loop: Every {@link #POLL_PERIOD}, polls WoT, i.e. fetches the own identities and then the {@link WoTScoreSnapshot}, see
 	 * {@link #updateFetchedIdentities(boolean)}, and imports the identities from it. Every {@link #THREAD_PERIOD} on average, also
 	 * garbage collects the identities.
-	 * 
+	 *
 	 * Never runs twice at a time, see {@link #mPollGuard}: {@link #setTrust(OwnIdentity, Identity, byte, String)} may run it while it
 	 * is running already.
 	 */
-	@Override public void run() { 
+	@Override public void run() {
 		if(logDEBUG) Logger.debug(this, "Main loop running...");
-		
+
 		if(!mPollGuard.tryStart()) {
 			if(logDEBUG) Logger.debug(this, "Main loop is running already, it will poll again when it is finished.");
 			return;
 		}
-		
+
 		boolean pollAgain = false;
 		try {
 			mConnectedToWoT = connectToWoT();
-		
-			final long oldestTimeout = mUnansweredRequests.getOldestTimeoutTime();
-			if(mConnectedToWoT && mUnansweredRequests.isWaiting(CurrentTimeUTC.getInMillis())) {
-				// The poll would fail at once: handlePluginFCPMessage() polls again when WoT replied.
-				if(logMINOR) Logger.minor(this, "Not polling: WoT has not replied to " + mUnansweredRequests.size()
-					+ " requests, the oldest one timed out " + (CurrentTimeUTC.getInMillis() - oldestTimeout) / 1000 + " s ago.");
+
+			if(mConnectedToWoT && mPendingRequests.isBusy(CurrentTimeUTC.getInMillis())) {
+				// The poll would fail at once: onWoTAvailable() polls when WoT replied.
+				mPollSkippedWhileBusy = true;
+				sendProbe();
+				if(logMINOR) {
+					final PendingWoTRequests.Request oldest = mPendingRequests.getOldest();
+					Logger.minor(this, "Not polling: WoT has not replied to " + mPendingRequests.size() + " requests"
+						+ (oldest != null ? ", the oldest one, " + oldest + ", was sent "
+							+ (CurrentTimeUTC.getInMillis() - oldest.mSendTime) / 1000 + " s ago." : "."));
+				}
 			} else if(mConnectedToWoT) {
 				boolean ownIdentitiesFetched = false;
 				try {

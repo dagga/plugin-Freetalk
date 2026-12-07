@@ -170,6 +170,24 @@ public final class PendingWoTRequestsTest {
 		assertTrue(mRequests.isBusy(BUSY_DELAY + 2 * LOST_DELAY)); // So the SetTrust is not lost
 	}
 
+	/** WoT answers GetIntroductionPuzzle without its lock, like Ping: A fast reply does not make the older requests lost. */
+	@Test public void testGetIntroductionPuzzleDoesNotMakeLost() throws Exception {
+		final FCPPluginMessage m1 = request("SetTrust");
+		final PendingWoTRequests.Request r1 = mRequests.add(m1, "TrustSet", 0);
+		final FCPPluginMessage puzzle = request("GetIntroductionPuzzle");
+		final PendingWoTRequests.Request r2 = mRequests.add(puzzle, "IntroductionPuzzle", 1000);
+		assertFalse(r2.mNeedsWoTLock);
+		assertSame(r1, mRequests.getOldest());
+
+		mRequests.onReply(reply(puzzle, "IntroductionPuzzle"), 2000);
+		assertEquals("IntroductionPuzzle", r2.getResult().get().get("Message"));
+		assertTrue(mRequests.isBusy(2000 + 2 * LOST_DELAY)); // The SetTrust still waits for the lock of WoT: not lost
+		assertFalse(r1.getResult().isDone());
+
+		final FCPPluginMessage m3 = request("GetIntroductionPuzzles"); // Takes the lock of WoT, through its IntroductionClient
+		assertTrue(mRequests.add(m3, "IntroductionPuzzles", 3000).mNeedsWoTLock);
+	}
+
 	@Test public void testLostReply() throws Exception {
 		final FCPPluginMessage m1 = request("SetTrust");
 		final PendingWoTRequests.Request r1 = mRequests.add(m1, "TrustSet", 0);

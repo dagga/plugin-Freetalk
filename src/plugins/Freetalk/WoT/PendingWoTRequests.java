@@ -30,8 +30,8 @@ import freenet.support.SimpleFieldSet;
  * WoT replies to every request, also with an error: a reply is only lost if WoT or fred has a bug. A lost reply must not stop the
  * requests to WoT: a request is considered lost, and failed with a {@link WoTDisconnectedException}, when WoT replied to a request sent
  * after it, then did not reply to it for the lost delay. A request sent later is answered first only if WoT does not wait for its
- * lock or if the lock is not fair: the one sent before then gets it within seconds. {@code Ping}, which WoT answers without its lock,
- * neither keeps WoT busy nor makes a request lost.
+ * lock or if the lock is not fair: the one sent before then gets it within seconds. {@code Ping} and {@code GetIntroductionPuzzle},
+ * which WoT answers without its lock, neither keep WoT busy nor make a request lost.
  */
 final class PendingWoTRequests {
 
@@ -49,7 +49,7 @@ final class PendingWoTRequests {
 		final String mExpectedReply;
 		final long mSequenceNumber;
 		final long mSendTime;
-		/** False for {@code Ping}: WoT answers it without waiting for its lock. */
+		/** False for the messages which WoT answers without waiting for its lock, see {@link #needsWoTLock(String)}. */
 		final boolean mNeedsWoTLock;
 		/** When WoT replied to a request which was sent after this one and needs the lock of WoT, -1 if it did not yet. */
 		private long mLaterReplyTime = -1;
@@ -64,7 +64,20 @@ final class PendingWoTRequests {
 			mExpectedReply = expectedReply;
 			mSequenceNumber = sequenceNumber;
 			mSendTime = sendTime;
-			mNeedsWoTLock = !message.equals("Ping");
+			mNeedsWoTLock = needsWoTLock(message);
+		}
+
+		/**
+		 * Whether WoT takes its lock, the one of the WebOfTrust object, to answer the message: It does for all messages which
+		 * Freetalk sends, through synchronized methods of WebOfTrust, its IntroductionClient or synchronized(mWoT) in its
+		 * FCPInterface, except these:
+		 * - {@code Ping}: FCPInterface.handlePing() replies at once.
+		 * - {@code GetIntroductionPuzzle}: FCPInterface.handleGetIntroductionPuzzle() only synchronizes on the IntroductionPuzzleStore
+		 *   (WoT 0.4.5), so WoT answers it while it computes scores.
+		 * A reply to one of them does not tell that WoT got its lock: It must not make the older requests lost.
+		 */
+		static boolean needsWoTLock(final String message) {
+			return !message.equals("Ping") && !message.equals("GetIntroductionPuzzle");
 		}
 
 		/**

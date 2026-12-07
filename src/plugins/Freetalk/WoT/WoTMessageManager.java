@@ -35,6 +35,7 @@ import plugins.Freetalk.exceptions.NoSuchMessageException;
 import plugins.Freetalk.exceptions.NoSuchMessageListException;
 import plugins.Freetalk.exceptions.NoSuchMessageRatingException;
 import plugins.Freetalk.exceptions.NoSuchObjectException;
+import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 import plugins.Freetalk.exceptions.NotTrustedException;
 import plugins.Freetalk.exceptions.WoTBusyException;
 import plugins.Freetalk.exceptions.WoTDisconnectedException;
@@ -501,12 +502,12 @@ public final class WoTMessageManager extends MessageManager {
 	 * the current one, plus the value of the rating. A pending trust change of the pair is replaced by the new one, which includes it:
 	 * So two ratings of the same author by the same rater add up even if the first was not sent yet.
 	 * The current trust comes from the snapshot or the cache of the {@link WoTIdentityManager}, see
-	 * {@link WoTIdentityManager#getTrustWithoutFCP(WoTOwnIdentity, WoTIdentity)}. Only if they do not know it, it is fetched from
-	 * WoT, without holding any lock: Therefore, the caller must not hold any lock of Freetalk.
+	 * {@link WoTIdentityManager#getTrustWithoutFCP(WoTOwnIdentity, WoTIdentity)}. If they do not know it, it is fetched in the
+	 * background, see {@link #fetchTrustLater(WoTOwnIdentity, WoTIdentity, int)}, and the user must try again.
 	 *
 	 * @throws IllegalArgumentException If the rater has rated the message already, or if the new trust value would exceed the limit of
 	 *     +/- 100.
-	 * @throws Exception If getting the current trust from WoT failed. Nothing is stored then.
+	 * @throws NotFetchedFromWoTYetException If the current trust is not known yet. Nothing is stored then.
 	 */
 	public WoTMessageRating rateMessage(final WoTOwnIdentity rater, final WoTMessage message, final byte value) throws Exception {
 		final WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
@@ -548,7 +549,7 @@ public final class WoTMessageManager extends MessageManager {
 			}
 			}
 
-			fetchTrustFromWoT(rater, author, attempt);
+			fetchTrustLater(rater, author, attempt);
 		}
 	}
 
@@ -641,7 +642,7 @@ public final class WoTMessageManager extends MessageManager {
 	 *
 	 * @param pending The result of {@link #getRatingWithPendingTrustChange(WoTOwnIdentity, WoTIdentity)}.
 	 * @return The trust value, or null if it is not known without asking WoT, see
-	 *     {@link #fetchTrustFromWoT(WoTOwnIdentity, WoTIdentity, int)}.
+	 *     {@link #fetchTrustLater(WoTOwnIdentity, WoTIdentity, int)}.
 	 */
 	private Byte getTrustAfterPendingChange(final WoTOwnIdentity rater, final WoTIdentity author, final WoTMessageRating pending) {
 		if(pending != null)
@@ -655,21 +656,22 @@ public final class WoTMessageManager extends MessageManager {
 	}
 
 	/**
-	 * Gets the trust of the author by the rater from WoT, so the cache of the {@link WoTIdentityManager} knows it at the next attempt
-	 * of {@link #getTrustAfterPendingChange(WoTOwnIdentity, WoTIdentity, WoTMessageRating)}. The caller must not hold any lock.
+	 * Makes the {@link WoTIdentityManager} fetch the trust of the author by the rater from WoT in the background, so its cache knows it
+	 * at a next attempt of {@link #getTrustAfterPendingChange(WoTOwnIdentity, WoTIdentity, WoTMessageRating)}. Does not wait for WoT.
 	 *
-	 * @param attempt How many times the caller tried already. The cache may not take the reply if a trust was set during the call,
-	 *     see {@link WoTIdentityManager#getTrustFromWoT(WoTOwnIdentity, WoTIdentity)}, so the caller may need to try again.
-	 * @throws Exception If WoT did not reply, or if the caller tried too many times.
+	 * @param attempt How many times the caller tried already. The cache may have got the trust meanwhile, so the caller tries again
+	 *     if this returns. It may have lost it again, if a trust was set meanwhile.
+	 * @throws NotFetchedFromWoTYetException If the trust is being fetched: The user must try again later.
+	 * @throws Exception If the caller tried too many times.
 	 */
-	private void fetchTrustFromWoT(final WoTOwnIdentity rater, final WoTIdentity author, final int attempt) throws Exception {
+	private void fetchTrustLater(final WoTOwnIdentity rater, final WoTIdentity author, final int attempt) throws Exception {
 		if(attempt > 3)
-			throw new Exception("Getting the trust of " + author + " by " + rater + " from WoT failed " + attempt + " times.");
+			throw new Exception("Getting the trust of " + author + " by " + rater + " failed " + attempt + " times.");
 
 		try {
-			mFreetalk.getIdentityManager().getTrustFromWoT(rater, author);
+			mFreetalk.getIdentityManager().getTrust(rater, author);
 		} catch(NotTrustedException e) {
-			// Cached too.
+			// Known
 		}
 	}
 
@@ -709,8 +711,8 @@ public final class WoTMessageManager extends MessageManager {
 	/**
 	 * Marks the rating as removed, with the trust change which reverts it, see {@link WoTMessageRating}: It is deleted once the trust
 	 * change was sent to WoT, in the background. Like {@link #rateMessage(WoTOwnIdentity, WoTMessage, byte)}, the new trust value is
-	 * computed from the pending trust change of the rater and author, if any, else from the current trust, and the caller must not hold
-	 * any lock of Freetalk.
+	 * computed from the pending trust change of the rater and author, if any, else from the current trust: It throws
+	 * {@link NotFetchedFromWoTYetException} if the current trust is not known yet.
 	 *
 	 * @throws IllegalArgumentException If the new trust value would exceed the limit of +/- 100, which happens if the trust was changed
 	 *     in WoT since the rating.
@@ -757,7 +759,7 @@ public final class WoTMessageManager extends MessageManager {
 			}
 			}
 
-			fetchTrustFromWoT(rater, author, attempt);
+			fetchTrustLater(rater, author, attempt);
 		}
 	}
 
@@ -772,8 +774,7 @@ public final class WoTMessageManager extends MessageManager {
 	}
 
 	/**
-	 * Marks the rating as removed, see {@link #markRatingAsDeleted(WoTMessageRating)}: Does not wait for WoT, but the caller must not
-	 * hold any lock of Freetalk.
+	 * Marks the rating as removed, see {@link #markRatingAsDeleted(WoTMessageRating)}: Does not wait for WoT.
 	 */
 	@Override
 	public void deleteMessageRatingAndRevertEffect(MessageRating rating) {

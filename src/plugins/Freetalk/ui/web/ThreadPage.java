@@ -62,16 +62,9 @@ public final class ThreadPage extends WebPageImpl {
 	private boolean mFirstUnread = true;
 	
 	/**
-	 * How long a thread page waits at most for the trust counts of its authors which the identity manager has not fetched from WoT in
-	 * the last minutes, in milliseconds. WoT usually answers within it. If it does not, for example because it is busy computing scores,
-	 * the page shows the last known counts or "?", and the counts are in the cache for the next pages once WoT answers.
-	 */
-	private static final long TRUST_COUNTS_MAX_WAIT = 3 * 1000;
-
-	/**
 	 * The trust counts of each author shown on this page, see {@link #getTrustCounts(Identity)}. Key = ID of the author.
-	 * Filled by {@link #fetchAuthorDataFromWoT()} before {@link #make()} takes its locks, from the cache of the identity manager, see
-	 * {@link WoTIdentityManager#getTrustCounts(java.util.Collection, long)}.
+	 * Filled by {@link #getTrustCountsOfAuthors()} before {@link #make()} takes its locks, from the cache of the identity manager, see
+	 * {@link WoTIdentityManager#getTrustCounts(java.util.Collection)}.
 	 */
 	private Map<String, TrustCounts> mTrustCounts = new HashMap<String, TrustCounts>();
 
@@ -96,8 +89,8 @@ public final class ThreadPage extends WebPageImpl {
 	}
 
 	@Override public final void make() {
-		// Before taking the locks below: WoT may be slow, and other pages wait for these locks.
-		fetchAuthorDataFromWoT();
+		// Before taking the locks below
+		getTrustCountsOfAuthors();
 
 		try {
 			synchronized (mLocalDateFormat) {
@@ -319,7 +312,7 @@ public final class ThreadPage extends WebPageImpl {
 	        } catch (NotTrustedException e) {
 	            trust = l10n().getString("ThreadPage.Author.YourTrustNone");
 	        } catch (NotFetchedFromWoTYetException e) {
-	        	trust = l10n().getString("ThreadPage.Author.YourTrustUnknown"); // fetchAuthorDataFromWoT() failed
+	        	trust = l10n().getString("ThreadPage.Author.YourTrustUnknown"); // Being fetched in the background
 	        } catch (Exception e) {
 	        	Logger.error(this, "getTrust() failed", e);
 	        	trust = l10n().getString("ThreadPage.Author.YourTrustUnknown");
@@ -338,7 +331,7 @@ public final class ThreadPage extends WebPageImpl {
 	        } catch(NotInTrustTreeException e) {
 	        	txtScore = l10n().getString("Common.WebOfTrust.ScoreNull");
 	        } catch(NotFetchedFromWoTYetException e) {
-	        	txtScore = "?"; // fetchAuthorDataFromWoT() failed
+	        	txtScore = "?"; // Being fetched in the background
 	        } catch(Exception e) {
 	        	Logger.error(this, "getScore() failed", e);
 	        	txtScore = l10n().getString("Common.WebOfTrust.ScoreNull");
@@ -554,23 +547,20 @@ public final class ThreadPage extends WebPageImpl {
 
 	/**
 	 * @return The amounts of identities which trust the author, which distrust him, which he trusts and which he distrusts, as got by
-	 *     {@link #fetchAuthorDataFromWoT()}, or null if they are not known: WoT did not answer in time and never did in the last
-	 *     minutes, or the author was added after.
+	 *     {@link #getTrustCountsOfAuthors()}, or null if they are not known: They were never fetched from WoT, they are fetched in the
+	 *     background then, or the author was added after.
 	 */
 	private TrustCounts getTrustCounts(Identity author) {
 		return mTrustCounts.get(author.getID());
 	}
 
 	/**
-	 * Gets from WoT what the author boxes need, before {@link #make()} takes its locks: the trust counts of each author of the thread,
-	 * see {@link #mTrustCounts}, and his score and trust in the view of the viewer if they are not in the last poll of WoT, see
-	 * {@link WoTIdentityManager#fetchValuesIfUnknown(WoTOwnIdentity, WoTIdentity)}. May wait for WoT, but without holding any lock:
-	 * Other pages, and the threads which add messages, would wait for this one. Waits at most {@link #TRUST_COUNTS_MAX_WAIT} for the
-	 * trust counts.
+	 * Gets the trust counts of each author of the thread from the cache of the identity manager, see {@link #mTrustCounts}, before
+	 * {@link #make()} takes its locks. Does not wait for WoT: The counts which are not known are fetched in the background.
 	 *
 	 * Failures are ignored: The author box then shows that the value is unknown.
 	 */
-	private void fetchAuthorDataFromWoT() {
+	private void getTrustCountsOfAuthors() {
 		final HashSet<String> authorIDs = new HashSet<String>();
 		try {
 			synchronized(mBoard) {
@@ -596,17 +586,7 @@ public final class ThreadPage extends WebPageImpl {
 			}
 		}
 
-		mTrustCounts = identityManager.getTrustCounts(authors, TRUST_COUNTS_MAX_WAIT);
-
-		for(WoTIdentity author : authors) {
-			if(author.getID().equals(mOwnIdentity.getID()))
-				continue;
-			try {
-				identityManager.fetchValuesIfUnknown((WoTOwnIdentity)mOwnIdentity, author);
-			} catch(Exception e) {
-				Logger.normal(this, "Getting the score and trust of " + author + " from WoT failed", e);
-			}
-		}
+		mTrustCounts = identityManager.getTrustCounts(authors);
 	}
 
 	private void addTrustersInfo(HTMLNode parent, Identity author) throws Exception {

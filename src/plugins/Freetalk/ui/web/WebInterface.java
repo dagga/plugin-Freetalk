@@ -340,9 +340,9 @@ public final class WebInterface {
 			try {
 				WoTMessageManager messageManager = mFreetalk.getMessageManager();
 	
-				// No lock: The message manager takes its locks, and may have to get the trust from WoT before. It does not wait for
-				// WoT to change the trust, it sends the change in the background. It throws if the identity or message was deleted
-				// meanwhile.
+				// No lock: The message manager takes its locks. It does not wait for WoT: It sends the trust change in the background,
+				// and if it does not know the current trust, it fetches it in the background and throws. It throws if the identity or
+				// message was deleted meanwhile.
 				final WoTOwnIdentity own = (WoTOwnIdentity)webInterface.getLoggedInOwnIdentity(context);
 				boolean removeRating = request.getPartAsStringFailsafe("RemoveRating", 16).equals("true");
 				

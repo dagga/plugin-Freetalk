@@ -8,6 +8,7 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -15,6 +16,9 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -156,12 +160,15 @@ public final class WoTIdentityManager extends IdentityManager
 	 */
 	private final HashSet<String> mFetchedIdentityIDs = new HashSet<String>();
 	
-	/** Makes sure that only one run of the main loop {@link #run()}, and thus one poll of WoT, happens at a time. */
-	private final PollGuard mPollGuard = new PollGuard();
-	
 	/**
-	 * When the main loop {@link #run()} next garbage collects identities, see {@link #THREAD_PERIOD}. Only accessed by the main loop,
-	 * which {@link #mPollGuard} keeps from running twice at a time.
+	 * Makes sure that only one poll of WoT is outstanding at a time, from {@link #startPoll()} until
+	 * {@link #finishPoll(Poll, WoTScoreSnapshot, Throwable)}.
+	 */
+	private final PollGuard mPollGuard = new PollGuard();
+
+	/**
+	 * When the next poll garbage collects identities, see {@link #THREAD_PERIOD}. Only accessed by
+	 * {@link #finishPoll(Poll, WoTScoreSnapshot, Throwable)}, which {@link #mPollGuard} keeps from running twice at a time.
 	 */
 	private long mNextGarbageCollectionTime = 0;
 	
@@ -171,6 +178,9 @@ public final class WoTIdentityManager extends IdentityManager
 
 	private final TrivialTicker mTicker;
 	private final Random mRandom;
+
+	/** Runs the steps of a poll when the replies of WoT arrived, see {@link #startPoll()}, on the executor of the node. */
+	private final java.util.concurrent.Executor mPollExecutor;
 
 	/** Protects {@link #mConnection} and {@link #mConnectedWoT}. */
 	private final Object mConnectionLock = new Object();
@@ -194,10 +204,10 @@ public final class WoTIdentityManager extends IdentityManager
 		});
 
 	/** The last Ping sent by {@link #connectToWoT()}, null if none. Only accessed by the main loop. */
-	private PendingWoTRequests.Request mPing = null;
+	private volatile PendingWoTRequests.Request mPing = null;
 
 	/** The last probe sent by {@link #sendProbe()}, null if none. Only accessed by the main loop. */
-	private PendingWoTRequests.Request mProbe = null;
+	private volatile PendingWoTRequests.Request mProbe = null;
 
 	/** True if the main loop did not poll because WoT was busy: {@link #onWoTAvailable()} then polls at once. */
 	private volatile boolean mPollSkippedWhileBusy = false;
@@ -315,12 +325,25 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 	
 
-	public WoTIdentityManager(Freetalk myFreetalk, Executor myExecutor) {
+	public WoTIdentityManager(Freetalk myFreetalk, final Executor myExecutor) {
 		super(myFreetalk);
 		mIsUnitTest = false;
 		
 		mTicker = new TrivialTicker(myExecutor);
 		mRandom = mFreetalk.getPluginRespirator().getNode().fastWeakRandom;
+		mPollExecutor = new java.util.concurrent.Executor() {
+			@Override public void execute(final Runnable command) {
+				myExecutor.execute(new PrioRunnable() {
+					@Override public void run() {
+						command.run();
+					}
+
+					@Override public int getPriority() {
+						return NativeThread.MIN_PRIORITY;
+					}
+				}, "Freetalk " + WoTIdentityManager.class.getSimpleName() + " poll");
+			}
+		};
 	}
 	
 	/**
@@ -331,6 +354,7 @@ public final class WoTIdentityManager extends IdentityManager
 		mIsUnitTest = true;
 		mTicker = null;
 		mRandom = null;
+		mPollExecutor = null;
 	}
 	
 	
@@ -415,6 +439,29 @@ public final class WoTIdentityManager extends IdentityManager
 				throw (Exception)cause;
 			throw new RuntimeException(cause);
 		}
+	}
+
+	/**
+	 * Sends a request to WoT like {@link #sendRequest(SimpleFieldSet, String, boolean)}, without sending it if WoT is busy, but fails
+	 * the returned result instead of throwing: For the chains of requests.
+	 *
+	 * @return The params of the reply, see {@link PendingWoTRequests.Request#getResult()}.
+	 */
+	private CompletableFuture<SimpleFieldSet> request(final SimpleFieldSet params, final String expectedReply) {
+		try {
+			return sendRequest(params, expectedReply, false).getResult();
+		} catch(RuntimeException e) {
+			final CompletableFuture<SimpleFieldSet> failed = new CompletableFuture<SimpleFieldSet>();
+			failed.completeExceptionally(e);
+			return failed;
+		}
+	}
+
+	/** @return The exception which failed a {@link CompletableFuture}, without the {@link CompletionException} which wraps it. */
+	static Throwable unwrap(Throwable failure) {
+		while((failure instanceof CompletionException || failure instanceof ExecutionException) && failure.getCause() != null)
+			failure = failure.getCause();
+		return failure;
 	}
 
 	/**
@@ -1275,16 +1322,37 @@ public final class WoTIdentityManager extends IdentityManager
 	
 
 	/**
-	 * Adds the Freetalk context to the own identity in WoT, see {@link #parseOwnIdentities(SimpleFieldSet)}.
+	 * Adds the Freetalk context in WoT to the own identities of the reply to {@code GetOwnIdentities} which will be imported, see
+	 * {@link #parseOwnIdentities(SimpleFieldSet, Set)}: the ones which are not stored yet and do not have it. Sends one
+	 * {@code AddContext} after the other, when WoT replied to the previous one. Does not wait for WoT.
 	 *
-	 * Must be called without holding any lock of Freetalk: It waits for WoT.
+	 * @return The IDs of the own identities to which adding the context failed: They are not imported, the next poll tries again.
 	 */
-	private void addFreetalkContext(String ownIdentityID) throws Exception {
-		SimpleFieldSet params = new SimpleFieldSet(true);
-		params.putOverwrite("Message", "AddContext");
-		params.putOverwrite("Identity", ownIdentityID);
-		params.putOverwrite("Context", Freetalk.WOT_CONTEXT);
-		sendFCPMessageBlocking(params, "ContextAdded");
+	private CompletableFuture<Set<String>> addFreetalkContexts(final SimpleFieldSet ownIdentities) {
+		final Set<String> failed = Collections.synchronizedSet(new HashSet<String>());
+		CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
+		for(int idx = 0; ; idx++) {
+			final String identityID = ownIdentities.get("Identity" + idx);
+			if(identityID == null || identityID.equals(""))
+				break;
+			final String nickname = ownIdentities.get("Nickname" + idx);
+			if(nickname == null || nickname.length() == 0 || hasFreetalkContext(ownIdentities, idx) || isStoredAsOwnIdentity(identityID))
+				continue; // Not imported, see parseOwnIdentities(), or imported already
+
+			final SimpleFieldSet params = new SimpleFieldSet(true);
+			params.putOverwrite("Message", "AddContext");
+			params.putOverwrite("Identity", identityID);
+			params.putOverwrite("Context", Freetalk.WOT_CONTEXT);
+			chain = chain.thenCompose(v -> request(params, "ContextAdded")).handle((reply, failure) -> {
+				if(failure != null) {
+					Logger.error(this, "Adding the Freetalk context to the own identity " + identityID + " failed, not importing it",
+						unwrap(failure));
+					failed.add(identityID);
+				}
+				return null;
+			});
+		}
+		return chain.thenApply(v -> failed);
 	}
 	
 	/**
@@ -1347,44 +1415,42 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 	
 	/**
-	 * Fetches the own identities with positive score from WoT and stores them in the database.
-	 * @throws Exception 
+	 * Fetches the own identities with positive score from WoT and stores them in the database, see
+	 * {@link #parseOwnIdentities(SimpleFieldSet, Set)}. Does not wait for WoT: The reply is parsed on {@link #mPollExecutor} when it
+	 * arrives.
+	 *
+	 * @return Completes when the own identities are stored, at once if a fetch is in progress or the last one was less than
+	 *     {@link #MINIMAL_OWN_IDENTITY_FETCH_DELAY} ago. Fails if WoT failed.
 	 */
-	private void fetchOwnIdentities() throws Exception {
+	private CompletableFuture<Void> fetchOwnIdentities() {
 		// parseOwnIdentities() acquires and frees the WoTIdentityManager-lock for each identity to allow other threads to access the identity manager while the
 		// parsing is in progress. Therefore, we do not take the lock for the whole execution of this function.
 		synchronized(this) {
 			if(mOwnIdentityFetchInProgress)
-				return;
+				return CompletableFuture.completedFuture(null);
 
 			long now = CurrentTimeUTC.getInMillis();
 			if((now - mLastOwnIdentityFetchTime) < MINIMAL_OWN_IDENTITY_FETCH_DELAY)
-				return;
-			
+				return CompletableFuture.completedFuture(null);
+
 			mOwnIdentityFetchInProgress = true;
 		}
-		
-		try {
-			Logger.normal(this, "Requesting own identities from WoT ...");
-			SimpleFieldSet p2 = new SimpleFieldSet(true);
-			p2.putOverwrite("Message","GetOwnIdentities");
-			parseOwnIdentities(sendFCPMessageBlocking(p2, "OwnIdentities"));
-		} catch(Exception e) {
-			synchronized(this) {
-				// Disable garbage collection for the next iteration since importing failed
-				mLastOwnIdentityFetchIDs = null;
-			}
-			throw e;
-		} finally {
-			synchronized(this) {
-				mOwnIdentityFetchInProgress = false;
-				mLastOwnIdentityFetchTime = CurrentTimeUTC.getInMillis();
-			}
-		}
-		
-		// We usually call garbageCollectIdentities() after calling this function, it updates the cache already...
-		// if(mShortestUniqueNicknameCacheNeedsUpdate)
-		//	updateShortestUniqueNicknameCache();
+
+		Logger.normal(this, "Requesting own identities from WoT ...");
+		SimpleFieldSet p2 = new SimpleFieldSet(true);
+		p2.putOverwrite("Message","GetOwnIdentities");
+		return request(p2, "OwnIdentities")
+			.thenComposeAsync(params -> addFreetalkContexts(params)
+				.thenAcceptAsync(contextFailedIDs -> parseOwnIdentities(params, contextFailedIDs), mPollExecutor), mPollExecutor)
+			.whenComplete((v, failure) -> {
+				synchronized(this) {
+					// Disable garbage collection for the next iteration since importing failed
+					if(failure != null)
+						mLastOwnIdentityFetchIDs = null;
+					mOwnIdentityFetchInProgress = false;
+					mLastOwnIdentityFetchTime = CurrentTimeUTC.getInMillis();
+				}
+			});
 	}
 	
 
@@ -1442,62 +1508,73 @@ public final class WoTIdentityManager extends IdentityManager
 	 * then {@code -} (negative score), {@code Context} = Freetalk and {@code WantTrustValues=true}. WoT filters itself, so the replies
 	 * only list the identities which matter to Freetalk. Two FCP calls per own identity instead of one per identity.
 	 * 
-	 * Polls the own identities which are in the database: The caller should fetch them from WoT before.
+	 * Polls the own identities which are in the database: The caller should fetch them from WoT before. Sends one request after the
+	 * other, when WoT replied to the previous one, so a poll has at most one request waiting in WoT. Does not wait for WoT.
+	 *
+	 * @return Completes with the snapshot when WoT replied to all requests. Fails if WoT failed.
 	 */
-	private WoTScoreSnapshot pollSnapshot() throws Exception {
+	private CompletableFuture<WoTScoreSnapshot> pollSnapshot() {
 		final ArrayList<String> ownIdentityIDs = new ArrayList<String>();
 		synchronized(this) {
 			for(WoTOwnIdentity ownIdentity : ownIdentityIterator())
 				ownIdentityIDs.add(ownIdentity.getID());
 		}
-		
+
 		final WoTScoreSnapshot result = new WoTScoreSnapshot();
-		for(String ownIdentityID : ownIdentityIDs) {
-			final SimpleFieldSet[] replies = new SimpleFieldSet[2];
-			try {
-				for(int i = 0; i < 2; i++) {
-					final SimpleFieldSet request = new SimpleFieldSet(true);
-					request.putOverwrite("Message", "GetIdentitiesByScore");
-					request.putOverwrite("Truster", ownIdentityID);
-					request.putOverwrite("Selection", i == 0 ? "+" : "-");
-					request.putOverwrite("Context", Freetalk.WOT_CONTEXT);
-					request.putOverwrite("WantTrustValues", "true");
-					replies[i] = sendFCPMessageBlocking(request, "Identities");
+		CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
+		for(final String ownIdentityID : ownIdentityIDs)
+			chain = chain.thenCompose(v -> pollOwnIdentity(result, ownIdentityID));
+		return chain.thenApply(v -> result);
+	}
+
+	/** Adds the replies to {@code GetIdentitiesByScore} for the own identity to the snapshot, see {@link #pollSnapshot()}. */
+	private CompletableFuture<Void> pollOwnIdentity(final WoTScoreSnapshot snapshot, final String ownIdentityID) {
+		return requestIdentitiesByScore(ownIdentityID, "+")
+			.thenCompose(positive -> requestIdentitiesByScore(ownIdentityID, "-").thenAcceptAsync(negative -> {
+				// The parsing of the replies is not done in the thread of fred which delivered them
+				try {
+					snapshot.addReply(ownIdentityID, positive);
+					snapshot.addReply(ownIdentityID, negative);
+				} catch(FSParseException e) {
+					throw new CompletionException(e);
 				}
-			} catch(NoSuchIdentityException e) {
+			}, mPollExecutor))
+			.exceptionally(failure -> {
+				if(!(unwrap(failure) instanceof NoSuchIdentityException))
+					throw failure instanceof CompletionException ? (CompletionException)failure : new CompletionException(failure);
 				// Deleted in WoT, the garbage collection of own identities deletes it soon. Not polling it is right: WoT does not
 				// list the identities which only it wants anymore. The snapshot cannot answer for it meanwhile.
 				Logger.normal(this, "Own identity not in WoT anymore, not polling it: " + ownIdentityID);
-				continue;
-			}
-			for(SimpleFieldSet reply : replies)
-				result.addReply(ownIdentityID, reply);
-		}
-		return result;
+				return null;
+			});
 	}
-	
+
+	private CompletableFuture<SimpleFieldSet> requestIdentitiesByScore(final String ownIdentityID, final String selection) {
+		final SimpleFieldSet request = new SimpleFieldSet(true);
+		request.putOverwrite("Message", "GetIdentitiesByScore");
+		request.putOverwrite("Truster", ownIdentityID);
+		request.putOverwrite("Selection", selection);
+		request.putOverwrite("Context", Freetalk.WOT_CONTEXT);
+		request.putOverwrite("WantTrustValues", "true");
+		return request(request, "Identities");
+	}
+
 	/**
-	 * Polls the {@link WoTScoreSnapshot}, then starts fetching the message lists of the identities from which an own identity wants
-	 * messages, and stops fetching the other ones, see {@link #mFetchedIdentityIDs}. Called by the main loop {@link #run()} every
-	 * {@link #POLL_PERIOD}, and at once after {@link #setTrust(OwnIdentity, Identity, byte, String)}.
+	 * Uses the polled {@link WoTScoreSnapshot}: publishes it, then starts fetching the message lists of the identities from which an
+	 * own identity wants messages, and stops fetching the other ones, see {@link #mFetchedIdentityIDs}. Called at the end of each poll,
+	 * see {@link #finishPoll(Poll, WoTScoreSnapshot, Throwable)}.
 	 * 
 	 * Before, Freetalk subscribed to the message list USK of every known identity, also the ones which never post and the ones
 	 * which no own identity wants messages from.
 	 * 
+	 * @param trustChangeCount The value of {@link #mTrustChangeCount} before the snapshot was polled.
+	 * @param pollStart When the poll started.
 	 * @param importIdentities Whether to import the identities of the snapshot, see {@link #importIdentities(WoTScoreSnapshot)}. They are
 	 *     imported before the wanted ones are fetched, also if a trust was changed during the poll.
 	 * @return True if a trust was changed during the poll: The snapshot was not kept, and the caller must poll again at once.
 	 */
-	private boolean updateFetchedIdentities(boolean importIdentities) {
-		final WoTScoreSnapshot snapshot;
-		final int trustChangeCount = mTrustChangeCount.get();
-		final long pollStart = CurrentTimeUTC.getInMillis();
-		try {
-			snapshot = pollSnapshot();
-		} catch(Exception e) {
-			Logger.warning(this, "Getting the scores and trusts of the own identities failed, will retry.", e);
-			return false;
-		}
+	private boolean updateFetchedIdentities(final WoTScoreSnapshot snapshot, final int trustChangeCount, final long pollStart,
+			final boolean importIdentities) {
 		final boolean trustChanged;
 		synchronized(mSnapshotLock) {
 			trustChanged = mTrustChangeCount.get() != trustChangeCount;
@@ -1683,12 +1760,14 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * Imports the own identities received from WoT which are not in the database. Adds the Freetalk context to the ones which will be
-	 * imported before, see {@link #addFreetalkContext(String)}.
+	 * Imports the own identities received from WoT which are not in the database. The Freetalk context was added before to the ones
+	 * which will be imported, see {@link #addFreetalkContexts(SimpleFieldSet)}.
 	 *
-	 * Must be called without holding any lock of Freetalk: It may wait for WoT.
+	 * Must be called without holding any lock of Freetalk.
+	 *
+	 * @param contextFailedIDs The own identities to which adding the Freetalk context failed: They are not imported.
 	 */
-	private void parseOwnIdentities(SimpleFieldSet params) {
+	private void parseOwnIdentities(SimpleFieldSet params, Set<String> contextFailedIDs) {
 		Logger.normal(this, "Parsing received own identities...");
 	
 		int idx;
@@ -1716,16 +1795,10 @@ public final class WoTIdentityManager extends IdentityManager
 			
 			receivedIDs.add(identityID);
 			
-			if(!isStoredAsOwnIdentity(identityID) && !hasFreetalkContext(params, idx)) {
-				// It will be imported: Add the context before, without holding a lock, since importing it holds the locks of this
-				// identity manager, the task manager and the database. If it fails, the identity is not imported, the next fetch retries.
-				try {
-					addFreetalkContext(identityID);
-				} catch(Exception e) {
-					Logger.error(this, "Adding the Freetalk context to the own identity " + identityID + " failed, not importing it", e);
-					continue;
-				}
-			}
+			// Its context was added before, without holding a lock, since importing it holds the locks of this identity manager, the
+			// task manager and the database. If it failed, the identity is not imported, the next fetch retries.
+			if(contextFailedIDs.contains(identityID))
+				continue;
 
 			switch(storeReceivedIdentity(true, identityID, requestURI, insertURI, nickname, fetchID)) {
 				case NEW:
@@ -1988,63 +2061,118 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * The main loop: Every {@link #POLL_PERIOD}, polls WoT, i.e. fetches the own identities and then the {@link WoTScoreSnapshot}, see
-	 * {@link #updateFetchedIdentities(boolean)}, and imports the identities from it. Every {@link #THREAD_PERIOD} on average, also
-	 * garbage collects the identities.
+	 * The main loop: Every {@link #POLL_PERIOD}, checks the connection to WoT, see {@link #connectToWoT()}, and starts a poll, see
+	 * {@link #startPoll()}, unless one is outstanding: the poll waits for WoT without blocking a thread, and its steps run when the
+	 * replies arrive. So at most one poll is outstanding, also if WoT is busy for long. While WoT is busy, the poll is not started,
+	 * see {@link #onWoTAvailable()}.
 	 *
-	 * Never runs twice at a time, see {@link #mPollGuard}: {@link #setTrust(OwnIdentity, Identity, byte, String)} may run it while it
-	 * is running already.
+	 * {@link #setTrust(OwnIdentity, Identity, byte, String)} may run it at once, see {@link #pollSoon()}: If a poll is outstanding then,
+	 * it polls again as soon as it is finished, see {@link #mPollGuard}.
 	 */
 	@Override public void run() {
 		if(logDEBUG) Logger.debug(this, "Main loop running...");
 
+		mConnectedToWoT = connectToWoT();
+		final long sleepTime = mConnectedToWoT ? POLL_PERIOD : WOT_RECONNECT_DELAY;
+		if(logDEBUG) Logger.debug(this, "Running again in " + (sleepTime / 1000) + " seconds.");
+		mTicker.queueTimedJob(this, "Freetalk " + this.getClass().getSimpleName(), sleepTime, false, true);
+		if(!mConnectedToWoT)
+			return;
+
+		final boolean busy = mPendingRequests.isBusy(CurrentTimeUTC.getInMillis());
+		if(busy)
+			sendProbe();
+
 		if(!mPollGuard.tryStart()) {
-			if(logDEBUG) Logger.debug(this, "Main loop is running already, it will poll again when it is finished.");
+			if(logDEBUG) Logger.debug(this, "A poll is outstanding, it will poll again when it is finished.");
 			return;
 		}
 
+		if(busy) {
+			mPollGuard.finish();
+			// The poll would fail at once: onWoTAvailable() polls when WoT replied.
+			mPollSkippedWhileBusy = true;
+			if(logMINOR) {
+				final PendingWoTRequests.Request oldest = mPendingRequests.getOldest();
+				Logger.minor(this, "Not polling: WoT has not replied to " + mPendingRequests.size() + " requests"
+					+ (oldest != null ? ", the oldest one, " + oldest + ", was sent "
+						+ (CurrentTimeUTC.getInMillis() - oldest.mSendTime) / 1000 + " s ago." : "."));
+			}
+			return;
+		}
+
+		startPoll();
+	}
+
+	/** A poll of WoT, from {@link WoTIdentityManager#startPoll()} to {@link WoTIdentityManager#finishPoll(Poll, WoTScoreSnapshot, Throwable)}. */
+	private static final class Poll {
+		final long mStartTime = CurrentTimeUTC.getInMillis();
+		/** Set when the own identities were fetched. */
+		volatile boolean mOwnIdentitiesFetched = false;
+		/** {@link WoTIdentityManager#mTrustChangeCount} before the snapshot was polled. */
+		volatile int mTrustChangeCount;
+	}
+
+	/**
+	 * Polls WoT, i.e. fetches the own identities, see {@link #fetchOwnIdentities()}, and then the {@link WoTScoreSnapshot}, see
+	 * {@link #pollSnapshot()}. Does not wait for WoT: The steps run on {@link #mPollExecutor} when the replies arrived, and the poll
+	 * ends with {@link #finishPoll(Poll, WoTScoreSnapshot, Throwable)}, also if WoT failed. The caller must have started it with
+	 * {@link #mPollGuard}.
+	 */
+	private void startPoll() {
+		final Poll poll = new Poll();
+		CompletableFuture.completedFuture(null)
+			// Fetch the own identities first to prevent own-identities from being imported as normal identity, and to poll the snapshot
+			// for all of them.
+			.thenCompose(v -> fetchOwnIdentities())
+			.handle((v, failure) -> {
+				if(failure != null)
+					Logger.error(this, "Fetching own identities failed.", unwrap(failure));
+				poll.mOwnIdentitiesFetched = failure == null;
+				poll.mTrustChangeCount = mTrustChangeCount.get();
+				return null;
+			})
+			.thenCompose(v -> pollSnapshot())
+			.whenCompleteAsync((snapshot, failure) -> finishPoll(poll, snapshot, failure), mPollExecutor);
+	}
+
+	/**
+	 * Ends the poll started by {@link #startPoll()}: Uses the snapshot, see
+	 * {@link #updateFetchedIdentities(WoTScoreSnapshot, int, long, boolean)}, and imports the identities from it. Every
+	 * {@link #THREAD_PERIOD} on average, also garbage collects the identities. Polls again at once if a trust was changed during the
+	 * poll or if a poll was asked for meanwhile.
+	 *
+	 * @param snapshot Null if the poll failed.
+	 * @param failure Why the poll failed, null if it did not.
+	 */
+	private void finishPoll(final Poll poll, final WoTScoreSnapshot snapshot, final Throwable failure) {
 		boolean pollAgain = false;
 		try {
-			mConnectedToWoT = connectToWoT();
-
-			if(mConnectedToWoT && mPendingRequests.isBusy(CurrentTimeUTC.getInMillis())) {
-				// The poll would fail at once: onWoTAvailable() polls when WoT replied.
-				mPollSkippedWhileBusy = true;
-				sendProbe();
-				if(logMINOR) {
-					final PendingWoTRequests.Request oldest = mPendingRequests.getOldest();
-					Logger.minor(this, "Not polling: WoT has not replied to " + mPendingRequests.size() + " requests"
-						+ (oldest != null ? ", the oldest one, " + oldest + ", was sent "
-							+ (CurrentTimeUTC.getInMillis() - oldest.mSendTime) / 1000 + " s ago." : "."));
-				}
-			} else if(mConnectedToWoT) {
-				boolean ownIdentitiesFetched = false;
-				try {
-					// Fetch the own identities first to prevent own-identities from being imported as normal identity, and to poll
-					// the snapshot for all of them.
-					fetchOwnIdentities();
-					ownIdentitiesFetched = true;
-				} catch (Exception e) {
-					Logger.error(this, "Fetching own identities failed.", e);
-				}
+			if(snapshot != null) {
 				// Without the own identities, the snapshot may miss identities which only a new own identity wants: do not import
 				// nor garbage collect then.
-				pollAgain = updateFetchedIdentities(ownIdentitiesFetched);
-				
-				final long now = CurrentTimeUTC.getInMillis();
-				if(ownIdentitiesFetched && now >= mNextGarbageCollectionTime) {
-					mNextGarbageCollectionTime = now + THREAD_PERIOD/2 + mRandom.nextInt(THREAD_PERIOD);
-					garbageCollectIdentities();
-				}
+				pollAgain = updateFetchedIdentities(snapshot, poll.mTrustChangeCount, poll.mStartTime, poll.mOwnIdentitiesFetched);
+			} else {
+				final Throwable cause = unwrap(failure);
+				if(cause instanceof WoTBusyException)
+					mPollSkippedWhileBusy = true; // onWoTAvailable() polls again
+				Logger.warning(this, "Getting the scores and trusts of the own identities failed, will retry.", cause);
 			}
+
+			final long now = CurrentTimeUTC.getInMillis();
+			if(poll.mOwnIdentitiesFetched && now >= mNextGarbageCollectionTime) {
+				mNextGarbageCollectionTime = now + THREAD_PERIOD/2 + mRandom.nextInt(THREAD_PERIOD);
+				garbageCollectIdentities();
+			}
+		} catch(RuntimeException e) {
+			Logger.error(this, "Using the poll of WoT failed", e);
 		} finally {
 			pollAgain |= mPollGuard.finish();
-			final long sleepTime = !mConnectedToWoT ? WOT_RECONNECT_DELAY : (pollAgain ? 0 : POLL_PERIOD);
-			if(logDEBUG) Logger.debug(this, "Sleeping for " + (sleepTime / 1000) + " seconds.");
-			mTicker.queueTimedJob(this, "Freetalk " + this.getClass().getSimpleName(), sleepTime, false, true);
+			if(pollAgain)
+				pollSoon();
 		}
-		
-		if(logDEBUG) Logger.debug(this, "Main loop finished.");
+
+		if(logDEBUG) Logger.debug(this, "Poll finished.");
 	}
 
 	@Override public int getPriority() {

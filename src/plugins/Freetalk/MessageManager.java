@@ -30,6 +30,7 @@ import plugins.Freetalk.exceptions.NoSuchBoardException;
 import plugins.Freetalk.exceptions.NoSuchFetchFailedMarkerException;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
+import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 import plugins.Freetalk.exceptions.NoSuchMessageListException;
 import plugins.Freetalk.exceptions.NoSuchMessageRatingException;
 import plugins.Freetalk.exceptions.NoSuchObjectException;
@@ -788,6 +789,11 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 					board.synchronizeWithoutCommit();
 					board.checkedCommit(this);
 				}
+				catch(NotFetchedFromWoTYetException e) {
+					// The identity manager fetches the score in the background, the new messages are processed again later.
+					success = false;
+					Persistent.rollbackToRetryLater(db, this, e);
+				}
 				catch(Exception e) {
 					success = false;
 					Persistent.checkedRollback(db, this, e);
@@ -1503,11 +1509,12 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 						return storeSubscription(board, new SubscribedBoard(board, subscriber), true);
 					} catch(InvalidParameterException error) {
 						throw error;
-					} catch(Exception error) {
+					} catch(NotFetchedFromWoTYetException error) {
 						// The identity manager did not get from WoT yet whether the subscriber wants the messages of some authors, it
-						// gets it in the background: The processing of the new messages adds them to the subscription later.
+						// gets it in the background: The processing of the new messages adds them to the subscription later, all of
+						// them since the new subscription has synchronized none, see SubscribedBoard.synchronizeWithoutCommit().
 						Logger.normal(this, "Adding the messages of " + board + " to the new subscription of " + subscriber
-							+ " failed, adding them later", error);
+							+ " later: " + error.getMessage());
 						final SubscribedBoard subscribedBoard;
 						try {
 							subscribedBoard = storeSubscription(board, new SubscribedBoard(board, subscriber), false);
@@ -1519,6 +1526,8 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 						if(mTicker != null)
 							scheduleNewMessageProcessing();
 						return subscribedBoard;
+					} catch(Exception error) {
+						throw new RuntimeException(error); // Rolled back and logged by storeSubscription()
 					}
 				}
 			}
@@ -1531,6 +1540,8 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	 *
 	 * @param board The parent board of the subscription.
 	 * @param synchronize True to add the messages of the board, see {@link SubscribedBoard#synchronizeWithoutCommit()}.
+	 * @throws NotFetchedFromWoTYetException If the subscriber cannot tell yet whether he wants the messages of an author: The
+	 *     transaction is rolled back, the messages can be added later.
 	 * @throws Exception If adding the messages failed: The transaction is rolled back. RuntimeException if storing failed.
 	 */
 	private SubscribedBoard storeSubscription(final Board board, final SubscribedBoard subscribedBoard, final boolean synchronize)
@@ -1555,6 +1566,10 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 			catch(RuntimeException error) {
 				Persistent.checkedRollbackAndThrow(db, this, error);
 				throw error; // Satisfy the compiler
+			}
+			catch(NotFetchedFromWoTYetException error) {
+				Persistent.rollbackToRetryLater(db, this, error);
+				throw error;
 			}
 			catch(Exception error) {
 				Persistent.checkedRollback(db, this, error);

@@ -175,6 +175,12 @@ public final class WoTIdentityManager extends IdentityManager
 	/** If true, this identity manager is being use in a unit test - it will return 0 for any score / trust value then */
 	private final boolean mIsUnitTest;
 
+	/**
+	 * For unit tests, which have no WoT: The IDs of the identities whose score {@link #getScore(WoTOwnIdentity, WoTIdentity)} does
+	 * not know yet, see {@link #setScoreNotFetchedForUnitTest(String, boolean)}. The others have the score 0.
+	 */
+	private final Set<String> mScoresNotFetchedInUnitTest = Collections.synchronizedSet(new HashSet<String>());
+
 
 	private final TrivialTicker mTicker;
 	private final Random mRandom;
@@ -703,8 +709,11 @@ public final class WoTIdentityManager extends IdentityManager
 	public int getScore(final WoTOwnIdentity truster, final WoTIdentity trustee)
 			throws NotInTrustTreeException, NotFetchedFromWoTYetException {
 
-		if(mIsUnitTest)
+		if(mIsUnitTest) {
+			if(mScoresNotFetchedInUnitTest.contains(trustee.getID()))
+				throw new NotFetchedFromWoTYetException("score of " + trustee + " in the view of " + truster);
 			return 0;
+		}
 		
 		if(truster.getID().equals(trustee.getID()))
 			return Integer.MAX_VALUE; // WoT gives each own identity the infinite score in its own view
@@ -746,6 +755,19 @@ public final class WoTIdentityManager extends IdentityManager
 		final int value = Integer.parseInt(score);
 		mWoTCache.putScore(truster, trustee, value);
 		return value;
+	}
+
+	/**
+	 * For unit tests: Makes {@link #getScore(WoTOwnIdentity, WoTIdentity)} throw {@link NotFetchedFromWoTYetException} for the
+	 * identity, in the view of every own identity, as if its score was not fetched from WoT yet.
+	 */
+	void setScoreNotFetchedForUnitTest(final String identityID, final boolean notFetched) {
+		if(!mIsUnitTest)
+			throw new IllegalStateException("Only for unit tests");
+		if(notFetched)
+			mScoresNotFetchedInUnitTest.add(identityID);
+		else
+			mScoresNotFetchedInUnitTest.remove(identityID);
 	}
 
 	/**

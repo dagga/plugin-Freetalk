@@ -1,5 +1,6 @@
 package plugins.Freetalk;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
@@ -11,6 +12,7 @@ import plugins.Freetalk.exceptions.DuplicateMessageException;
 import plugins.Freetalk.exceptions.InvalidParameterException;
 import plugins.Freetalk.exceptions.MessageNotFetchedException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
+import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 
 import plugins.Freetalk.db4o.ObjectSet;
 import plugins.Freetalk.db4o.ext.ExtObjectContainer;
@@ -296,16 +298,37 @@ public final class SubscribedBoard extends Board {
      * Called by the {@link MessageManager} when the parent board has received new messages.
      * Does not delete messages, only adds new messages.
      * 
+     * Checks first whether the subscriber can tell whether he wants the messages of each author, see
+     * {@link OwnIdentity#wantsMessagesFrom(Identity)}: If the score of one of them was not fetched from WoT yet, it throws before
+     * modifying anything. The caller rolls back the transaction then, and synchronizes again later: The messages are added then.
+     *
+     * {@link #mHighestSynchronizedParentMessageIndex} is only changed once all messages were added: A rollback of the database
+     * does not restore the fields of the objects in memory, a field changed before a failure would make the next call skip the
+     * messages which the rollback removed.
+     *
+     * @throws NotFetchedFromWoTYetException If the score of an author was not fetched yet. Nothing was modified.
      * @throws Exception If one of the addMessage calls fails. 
      */
     protected synchronized final void synchronizeWithoutCommit() throws Exception {
     	checkedActivate(1);
     	
+    	final ArrayList<Message> messages = new ArrayList<Message>();
+    	final HashMap<String, Identity> authors = new HashMap<String, Identity>();
+    	int highestIndex = mHighestSynchronizedParentMessageIndex;
     	for(Board.DownloadedMessageLink messageLink : getParentBoard().getDownloadedMessagesAfterIndex(mHighestSynchronizedParentMessageIndex)) {
-    		addMessage(messageLink.getMessage());
-    		mHighestSynchronizedParentMessageIndex = messageLink.getMessageIndex();
+    		final Message message = messageLink.getMessage();
+    		messages.add(message);
+    		putAuthor(authors, message);
+    		highestIndex = Math.max(highestIndex, messageLink.getMessageIndex());
     	}
     	
+    	for(Identity author : authors.values())
+    		getSubscriber().wantsMessagesFrom(author); // Throws NotFetchedFromWoTYetException before anything is modified
+
+    	for(Message message : messages)
+    		addMessage(message);
+
+    	mHighestSynchronizedParentMessageIndex = highestIndex;
     	storeWithoutCommit();
     }
     
@@ -1267,6 +1290,10 @@ public final class SubscribedBoard extends Board {
 				final boolean result = getBoard().isMessageWanted(getMessage());
 				countRetry();
 				return result;
+			} catch(NotFetchedFromWoTYetException e) {
+				// The score is fetched in the background: The next retry gets it. Not counted, like below.
+				Logger.normal(this, "retry() is done again later: " + e.getMessage());
+				return false;
 			} catch(Exception e) {
 				// isMessageWanted typically fails if we are not connected to the web of trust plugin so we only count the retry if it did not throw
 				Logger.error(this, "retry() failed", e);
@@ -1383,6 +1410,10 @@ public final class SubscribedBoard extends Board {
 				// If the result is false we should not schedule a next wanted check - however we rely on the caller to unschedule it while
 				// deleting the message - this is less error prune.
 				return result;
+			} catch(NotFetchedFromWoTYetException e) {
+				// The score is fetched in the background: The next check gets it. Not counted, like below.
+				Logger.normal(this, "validateIfStillWanted() is done again later: " + e.getMessage());
+				return true;
 			} catch(Exception e) {
 				// isMessageWanted typically fails if we are not connected to the web of trust plugin so we only count the retry if it did not throw
 				Logger.error(this, "validateIfStillWanted() failed", e);

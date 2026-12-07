@@ -480,6 +480,73 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 	 * TODO: Also test for non-own identities.
 	 * TODO: Also check whether deleting MessageFetchFailedReference and MessageListFetchFailedReference works.
 	 */
+	/**
+	 * Subscribing while the score of an author is not fetched from WoT yet stores the subscription without the messages, see
+	 * {@link MessageManager#subscribeToBoard(plugins.Freetalk.OwnIdentity, String)}: The processing of the new messages adds all the
+	 * messages which the board had before, once the score is known.
+	 */
+	public void testSubscribingWhileAScoreIsNotFetched() throws Exception {
+		final WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
+		final WoTMessage thread0 = createTestMessage(mOwnIdentities[2], null, null);
+		mMessageManager.onMessageReceived(thread0);
+		final WoTMessage thread1 = createTestMessage(mOwnIdentities[3], null, null);
+		mMessageManager.onMessageReceived(thread1);
+		final WoTMessage thread2 = createTestMessage(mOwnIdentities[4], null, null);
+		mMessageManager.onMessageReceived(thread2);
+
+		identityManager.setScoreNotFetchedForUnitTest(mOwnIdentities[3].getID(), true);
+		final SubscribedBoard subscription = mMessageManager.subscribeToBoard(mOwnIdentities[1], "eng.test");
+		assertEquals(0, subscription.getThreads().size());
+
+		identityManager.setScoreNotFetchedForUnitTest(mOwnIdentities[3].getID(), false);
+		final WoTMessage thread3 = createTestMessage(mOwnIdentities[0], null, null);
+		mMessageManager.onMessageReceived(thread3); // Processes the new messages, in the unit tests at once
+
+		assertThreads(mMessageManager.getSubscription(mOwnIdentities[1], "eng.test"), thread3, thread2, thread1, thread0);
+	}
+
+	/**
+	 * A synchronization of a subscription which fails on a message whose author's score is not fetched yet is rolled back, also the
+	 * messages before it, which it had added: The next synchronization adds all of them, once the score is known.
+	 */
+	public void testSynchronizingWhileAScoreIsNotFetched() throws Exception {
+		final WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
+		final SubscribedBoard subscription = mMessageManager.getSubscription(mOwnIdentities[0], "eng.test");
+
+		identityManager.setScoreNotFetchedForUnitTest(mOwnIdentities[3].getID(), true);
+		final WoTMessage thread0 = createTestMessage(mOwnIdentities[3], null, null);
+		mMessageManager.onMessageReceived(thread0);
+		final WoTMessage thread1 = createTestMessage(mOwnIdentities[2], null, null);
+		mMessageManager.onMessageReceived(thread1);
+		assertThreads(subscription);
+
+		// The next synchronization adds thread0 and thread1, then fails on thread2
+		identityManager.setScoreNotFetchedForUnitTest(mOwnIdentities[3].getID(), false);
+		identityManager.setScoreNotFetchedForUnitTest(mOwnIdentities[4].getID(), true);
+		final WoTMessage thread2 = createTestMessage(mOwnIdentities[4], null, null);
+		mMessageManager.onMessageReceived(thread2);
+		assertThreads(mMessageManager.getSubscription(mOwnIdentities[0], "eng.test"));
+
+		identityManager.setScoreNotFetchedForUnitTest(mOwnIdentities[4].getID(), false);
+		final WoTMessage thread3 = createTestMessage(mOwnIdentities[1], null, null);
+		mMessageManager.onMessageReceived(thread3);
+
+		assertThreads(mMessageManager.getSubscription(mOwnIdentities[0], "eng.test"), thread3, thread2, thread1, thread0);
+	}
+
+	/** Checks the IDs of the threads of the subscription, newest first. */
+	private void assertThreads(final SubscribedBoard subscription, final WoTMessage... expected) {
+		final ArrayList<String> expectedIDs = new ArrayList<String>();
+		for(WoTMessage thread : expected)
+			expectedIDs.add(thread.getID());
+		final ArrayList<String> actualIDs = new ArrayList<String>();
+		synchronized(subscription) {
+			for(BoardThreadLink thread : subscription.getThreads())
+				actualIDs.add(thread.getThreadID());
+		}
+		assertEquals(expectedIDs, actualIDs);
+	}
+
 	public void testOnIdentityDeletion() throws MalformedURLException, InvalidParameterException, NoSuchIdentityException, NoSuchMessageException {
 		WoTMessage thread0 = createTestMessage(mOwnIdentities[1], null, null);
 		mMessageManager.onMessageReceived(thread0); mFetchedStates.put(thread0.getID(), true);

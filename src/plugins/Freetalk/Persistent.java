@@ -256,6 +256,20 @@ public abstract class Persistent {
 	}
 
 	/**
+	 * Rolls back the current transaction like {@link #checkedRollback(ExtObjectContainer, Object, Throwable)}, but for an expected
+	 * failure which the caller retries later, for example because the score of an author was not fetched from WoT yet: Logs it at
+	 * NORMAL level, without stack trace.
+	 */
+	public static final void rollbackToRetryLater(final ExtObjectContainer db, final Object loggingObject, final Exception reason) {
+		databaseModificationHook(null, db);
+		System.gc();
+		db.rollback();
+		System.gc();
+		Logger.normal(loggingObject, "Rolled back, trying again later: " + reason.getMessage());
+		databaseModificationHook(null, db);
+	}
+
+	/**
 	 * This is one of the only functions which outside classes should use.  Rolls back the current transaction, logs the passed exception and throws it.
 	 * The call to this function must be embedded in a transaction, that is a block of:<br />
 	 * synchronized(Persistent.transactionLock(mDB)) {<br />

@@ -960,12 +960,20 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
+	 * Sends the trust value to WoT, without waiting for WoT: Does not send it if WoT is busy, see
+	 * {@link #request(SimpleFieldSet, String)}. When WoT has set it, updates the snapshot and the cache, see
+	 * {@link #onTrustSet(WoTOwnIdentity, WoTIdentity, byte)}.
+	 *
 	 * Not synchronized, the involved identities might be deleted during the query or some other WoT client might modify the trust value
 	 * during the query - which is not really a problem, you should not be modifying trust values of your own identity with multiple clients simultaneously.
+	 *
+	 * @return Completes when WoT has set the trust value. Fails with {@link WoTBusyException} if WoT is busy, with
+	 *     {@link WoTDisconnectedException} if it is not loaded, with {@link NoSuchIdentityException} if it does not know one of the
+	 *     identities, or with another exception if WoT failed.
 	 */
-	public void setTrust(OwnIdentity truster, Identity trustee, byte trust, String comment) throws Exception {
-		WoTOwnIdentity wotTruster = (WoTOwnIdentity)truster;
-		WoTIdentity wotTrustee = (WoTIdentity)trustee;
+	public CompletableFuture<Void> setTrust(OwnIdentity truster, Identity trustee, byte trust, String comment) {
+		final WoTOwnIdentity wotTruster = (WoTOwnIdentity)truster;
+		final WoTIdentity wotTrustee = (WoTIdentity)trustee;
 		
 		SimpleFieldSet request = new SimpleFieldSet(true);
 		request.putOverwrite("Message", "SetTrust");
@@ -974,7 +982,14 @@ public final class WoTIdentityManager extends IdentityManager
 		request.putOverwrite("Value", Integer.toString(trust));
 		request.putOverwrite("Comment", comment);
 
-		sendFCPMessageBlocking(request, "TrustSet");
+		return request(request, "TrustSet").thenAccept(reply -> onTrustSet(wotTruster, wotTrustee, trust));
+	}
+
+	/**
+	 * Called when WoT has set a trust value, see {@link #setTrust(OwnIdentity, Identity, byte, String)}: Updates the snapshot and the
+	 * cache, and polls soon. Takes no lock of Freetalk.
+	 */
+	private void onTrustSet(final WoTOwnIdentity wotTruster, final WoTIdentity wotTrustee, final byte trust) {
 		synchronized(mSnapshotLock) {
 			mTrustChangeCount.incrementAndGet();
 			// After incrementing the count, under the lock: fetchValuesFromWoT(), so getTrustFromWoT() too, then does not overwrite

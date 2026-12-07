@@ -2,6 +2,61 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## 0.1-RC6 (version 19)
+
+Freetalk polls WoT the way Sone does, and stays usable while WoT is slow. Seen on a real node: one
+trust change kept WoT busy for more than 25 minutes under its global lock, and the web interface of
+Freetalk 0.1-RC5 stopped answering because it waited for WoT while holding its own locks.
+
+### Changes
+
+- Every 60 s, Freetalk sends `GetOwnIdentities`, then per own identity `GetIdentitiesByScore` with
+  `Truster`, `Selection` `+` then `-`, `Context=Freetalk` and `WantTrustValues=true`, like Sone. It
+  keeps the replies in memory: the score and trust of each identity in the view of each own
+  identity (#49, #50, #56, #58). These are the only messages it sends to WoT periodically.
+- Scores and trusts are read from this snapshot, without asking WoT. `GetIdentity` is only sent
+  before the first poll, for own identities, which WoT never lists, and for a score which changed
+  after a trust given in Freetalk, until the next poll (#52, #57).
+- Identities are imported from the snapshot at each poll, instead of the hourly
+  `GetIdentitiesByScore` of all identities (#51, #59).
+- No message is sent to WoT while Freetalk holds one of its locks: the login, board and thread
+  pages, the fetchers, the import of own identities, the creation of an identity and the
+  introduction puzzles do their WoT calls before taking their locks, or in the background (#60, #64).
+- The counts of trusts given and received shown on a thread page are cached for 5 minutes. The page
+  waits at most 3 s for WoT, then shows the last known counts or "? / ?" (#61, #65).
+- A rating is stored at once with the absolute trust value to set in WoT, and sent to WoT in the
+  background. It is sent again after a failure, a timeout or a restart, and since the value is
+  absolute it is never applied twice. Two ratings of the same author add up even before the first
+  is sent. Removing a rating works the same way (#62, #63).
+
+### Changes for users
+
+- A trust given in WoT or in Freetalk takes effect in Freetalk within about a minute: an author
+  whose score crosses 0 is fetched or stopped at the next poll. A new identity appears within about
+  a minute.
+- An identity which no own identity wants anymore (score below 0 for all of them, or Freetalk
+  context removed) is deleted with its messages within minutes instead of about an hour. This
+  deletion is not new.
+- Rating a message no longer waits for WoT. Until the trust is sent, the remove button says the
+  rating was not yet sent to WoT.
+
+### Compatibility
+
+- The database format does not change. A rating stored by this version and not yet sent to WoT
+  looks sent to 0.1-RC5, which never sends it.
+
+### Tested
+
+- Unit tests on Java 8, 11, 17 and 21 (CI): 87 tests.
+- Two connected isolated nodes (fred 1507, WoT 0.4.5 build0021, shortened delays): one poll per
+  period and no other periodic message to WoT; a trust of -100 then +100 given in WoT stopped then
+  started the fetching of the author within 11 s and 1 s; WoT unloaded and loaded while Freetalk
+  runs: pages answered, polls resumed at once; 20 restarts of a node: WoT and Freetalk loaded every
+  time, no error. On the final code: a rating given while WoT was unloaded answered at once, survived a
+  restart of the node and was sent once when WoT came back (trust 100 to 90); removing it sent the
+  previous trust once (90 to 100); a thread page asked WoT for the trust counts on the first view
+  only; creating an identity and logging in with it worked, and the next poll counted it.
+
 ## 0.1-RC5 (version 18)
 
 Performance: Freetalk calls WoT much less often, never while it holds its database lock when it

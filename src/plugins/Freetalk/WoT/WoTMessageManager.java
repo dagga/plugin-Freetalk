@@ -910,6 +910,14 @@ public final class WoTMessageManager extends MessageManager {
 	}
 
 	/**
+	 * Sends the pending trust changes at once instead of after the current retry delay: Called when WoT replied to all the requests
+	 * which it did not reply to in time. Takes no lock of Freetalk.
+	 */
+	public void sendTrustChangesSoon() {
+		scheduleTrustChangeSending();
+	}
+
+	/**
 	 * Also sends the trust changes which were not sent before the last shutdown, see {@link #sendPendingTrustChanges(TrustSetter)}.
 	 */
 	@Override public void start() {

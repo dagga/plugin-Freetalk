@@ -6,6 +6,7 @@ package plugins.Freetalk.ui.web;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.WoT.WoTIdentity;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
+import plugins.Freetalk.exceptions.WoTBusyException;
 import freenet.keys.FreenetURI;
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
@@ -287,6 +288,13 @@ public class CreateIdentityWizard extends WebPageImpl {
 				summaryBox.addChild("p", l10n().getString("CreateIdentityWizard.Step4.Success"));
 				LogInPage.addLoginButton(this, summaryBox, id, l10n());
 				
+				return;
+			}
+			catch(WoTBusyException e) {
+				// WoT may still create the identity: it is imported when WoT replies. Creating it again would make a second one.
+				HTMLNode infoBox = getAlertBox(l10n().getString("CreateIdentityWizard.Step4.WoTBusy.Header"));
+				wizardBox.addChild(infoBox);
+				infoBox.addChild("p", l10n().getString("CreateIdentityWizard.Step4.WoTBusy.Text"));
 				return;
 			}
 			catch(Exception e) {

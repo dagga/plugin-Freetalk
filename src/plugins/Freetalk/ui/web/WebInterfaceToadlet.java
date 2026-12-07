@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.net.URI;
 
 import plugins.Freetalk.Freetalk;
+import plugins.Freetalk.WoT.WoTIdentityManager;
 import freenet.client.HighLevelSimpleClient;
 import freenet.clients.http.LinkEnabledCallback;
 import freenet.clients.http.RedirectException;
@@ -39,8 +40,13 @@ public abstract class WebInterfaceToadlet extends Toadlet implements LinkEnabled
 	        return;
 		
 		String ret;
-		WebPage page = makeWebPage(req, ctx);
-		ret = page.toHTML(ctx);
+		WoTIdentityManager.useWebInterfaceTimeoutInThisThread();
+		try {
+			WebPage page = makeWebPage(req, ctx);
+			ret = page.toHTML(ctx);
+		} finally {
+			WoTIdentityManager.useNormalTimeoutInThisThread();
+		}
 		writeHTMLReply(ctx, 200, "OK", ret);
 	}
 	
@@ -55,8 +61,13 @@ public abstract class WebInterfaceToadlet extends Toadlet implements LinkEnabled
 		}
 
 		String ret;
-		WebPage page = makeWebPage(request, ctx);
-		ret = page.toHTML(ctx);
+		WoTIdentityManager.useWebInterfaceTimeoutInThisThread();
+		try {
+			WebPage page = makeWebPage(request, ctx);
+			ret = page.toHTML(ctx);
+		} finally {
+			WoTIdentityManager.useNormalTimeoutInThisThread();
+		}
 		writeHTMLReply(ctx, 200, "OK", ret);
 	}
 

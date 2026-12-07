@@ -53,7 +53,7 @@ public class PreviewPane extends WebPageImpl {
 		HTMLNode messageBox = getContentBox(l10n().getString("PreviewPane.Header.Preview", "subject", mSubject));
 		HTMLNode messageBodyNode = messageBox.addChild("div", "class", "body");
 		Quoting.TextElement element = Quoting.parseText(mText);
-		ThreadPage.elementsToHTML(messageBodyNode, element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager());
+		ThreadPage.elementsToHTML(ThreadPage.addContentNode(messageBodyNode), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager());
 		
 		HTMLNode previewNode = new HTMLNode("div", "class", "message");
 		previewNode.addChild(authorBox);

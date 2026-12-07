@@ -45,12 +45,15 @@ import plugins.Freetalk.db4o.io.RandomAccessFileAdapter;
 import plugins.Freetalk.db4o.query.Query;
 import plugins.Freetalk.db4o.reflect.jdk.JdkReflector;
 
+import freenet.clients.fcp.FCPPluginConnection;
+import freenet.clients.fcp.FCPPluginMessage;
 import freenet.clients.http.PageMaker.THEME;
 import freenet.l10n.BaseL10n;
 import freenet.l10n.PluginL10n;
 import freenet.pluginmanager.FredPlugin;
 import freenet.pluginmanager.FredPluginBaseL10n;
 import freenet.pluginmanager.FredPluginFCP;
+import freenet.pluginmanager.FredPluginFCPMessageHandler.ServerSideFCPMessageHandler;
 import freenet.pluginmanager.FredPluginL10n;
 import freenet.pluginmanager.FredPluginRealVersioned;
 import freenet.pluginmanager.FredPluginThemed;
@@ -71,7 +74,7 @@ import freenet.support.io.FileUtil;
  * @author saces
  * @author bback
  */
-public final class Freetalk implements FredPlugin, FredPluginFCP, FredPluginL10n, FredPluginBaseL10n, FredPluginThemed, FredPluginThreadless,
+public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, FredPluginFCP, FredPluginL10n, FredPluginBaseL10n, FredPluginThemed, FredPluginThreadless,
 	FredPluginVersioned, FredPluginRealVersioned {
 
 	/* Constants */
@@ -864,6 +867,24 @@ public final class Freetalk implements FredPlugin, FredPluginFCP, FredPluginL10n
 		if(logDEBUG) Logger.debug(this, "Freetalk plugin terminated.");
 	}
 	
+	/**
+	 * Handles FCP messages, see {@link FCPInterface}. fred uses this for clients which send
+	 * FCPPluginMessage on its FCP port, and for plugins which use
+	 * PluginRespirator.connectToOtherPlugin().
+	 */
+	@Override public FCPPluginMessage handlePluginFCPMessage(
+			FCPPluginConnection connection, FCPPluginMessage message) {
+		
+		return mFCPInterface.handlePluginFCPMessage(connection, message);
+	}
+	
+	/**
+	 * Handles FCP messages of plugins which use the legacy PluginTalker, see {@link FCPInterface}.
+	 * 
+	 * @deprecated fred replaced the API {@link FredPluginFCP} with
+	 *     {@link ServerSideFCPMessageHandler}. Remove this when fred removes FredPluginFCP.
+	 */
+	@Deprecated
 	@Override public void handle(
 			PluginReplySender replysender, SimpleFieldSet params, Bucket data, int accesstype) {
 		

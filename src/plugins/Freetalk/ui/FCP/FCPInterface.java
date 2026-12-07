@@ -3,6 +3,7 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.ui.FCP;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
 import java.util.ArrayList;
@@ -31,13 +32,17 @@ import plugins.Freetalk.exceptions.NoSuchBoardException;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
 import plugins.Freetalk.util.MimeType;
+import freenet.clients.fcp.FCPPluginConnection;
+import freenet.clients.fcp.FCPPluginMessage;
 import freenet.keys.FreenetURI;
 import freenet.pluginmanager.FredPluginFCP;
+import freenet.pluginmanager.FredPluginFCPMessageHandler.ServerSideFCPMessageHandler;
 import freenet.pluginmanager.PluginNotFoundException;
 import freenet.pluginmanager.PluginReplySender;
 import freenet.support.Logger;
 import freenet.support.SimpleFieldSet;
 import freenet.support.api.Bucket;
+import freenet.support.io.ArrayBucket;
 
 /**
  * FCP interface implementation for Freetalk.
@@ -48,12 +53,28 @@ import freenet.support.api.Bucket;
  *   Command=name
  *   ...
  *
+ * Requests arrive through {@link #handlePluginFCPMessage(FCPPluginConnection, FCPPluginMessage)}:
+ * fred uses it for clients which send FCPPluginMessage on the FCP port of the node, and for
+ * plugins which connect with PluginRespirator.connectToOtherPlugin().
+ * The deprecated {@link #handle(PluginReplySender, SimpleFieldSet, Bucket, int)} remains for
+ * plugins which still use the legacy PluginTalker.
+ *
+ * The reply to a request consists of one or more messages, e.g. a Board message per board and
+ * EndListBoards for ListBoards. With the {@link FCPPluginConnection} API each of them is sent as a
+ * reply to the request: it carries the Identifier of the request, and Success=false if it is an
+ * Error message, Success=true otherwise. Their fields are the same with both APIs.
+ * The last message is the reply which handlePluginFCPMessage() returns, so a plugin which uses
+ * FCPPluginConnection.sendSynchronous() receives the reply of the requests which reply with a
+ * single message. For the requests which reply with several messages, plugins should use
+ * FCPPluginConnection.send(): fred delivers each message to the client plugin in its own thread,
+ * so their order is not guaranteed for plugins. Over the network they arrive in order.
+ *
  * @author bback
  */
-public final class FCPInterface implements FredPluginFCP {
+public final class FCPInterface implements ServerSideFCPMessageHandler, FredPluginFCP {
 
     private final Freetalk mFreetalk;
-    private boolean isTerminated;
+    private volatile boolean isTerminated;
 
     public FCPInterface(final Freetalk myFreetalk) {
         mFreetalk = myFreetalk;
@@ -65,17 +86,130 @@ public final class FCPInterface implements FredPluginFCP {
     }
 
     /**
+     * Sends the messages which reply to a request to the client which sent it.
+     * Throws {@link PluginNotFoundException} if the connection to the client was lost.
+     */
+    private abstract static class ReplySender {
+        /**
+         * @param data Can be null.
+         * @param success False if the message is an Error message.
+         */
+        abstract void send(SimpleFieldSet params, Bucket data, boolean success)
+            throws PluginNotFoundException;
+
+        final void send(final SimpleFieldSet params) throws PluginNotFoundException {
+            send(params, null, true);
+        }
+
+        final void send(final SimpleFieldSet params, final byte[] data)
+                throws PluginNotFoundException {
+            send(params, new ArrayBucket(data), true);
+        }
+
+        final void sendError(final SimpleFieldSet params) throws PluginNotFoundException {
+            send(params, null, false);
+        }
+    }
+
+    /** Sends the messages through the legacy {@link PluginReplySender}. */
+    private static final class LegacyReplySender extends ReplySender {
+        private final PluginReplySender mReplySender;
+
+        LegacyReplySender(final PluginReplySender replySender) {
+            mReplySender = replySender;
+        }
+
+        @Override void send(final SimpleFieldSet params, final Bucket data, final boolean success)
+                throws PluginNotFoundException {
+            mReplySender.send(params, data);
+        }
+    }
+
+    /**
+     * Sends the messages as replies to the request through its {@link FCPPluginConnection}.
+     * The last message is not sent but kept for {@link #getLastReply()}, as
+     * {@link FCPInterface#handlePluginFCPMessage(FCPPluginConnection, FCPPluginMessage)} has to
+     * return it.
+     */
+    private static final class ConnectionReplySender extends ReplySender {
+        private final FCPPluginConnection mConnection;
+        private final FCPPluginMessage mRequest;
+        private FCPPluginMessage mLastReply = null;
+
+        ConnectionReplySender(final FCPPluginConnection connection, final FCPPluginMessage request) {
+            mConnection = connection;
+            mRequest = request;
+        }
+
+        @Override void send(final SimpleFieldSet params, final Bucket data, final boolean success)
+                throws PluginNotFoundException {
+            if (mLastReply != null) {
+                final FCPPluginMessage previousReply = mLastReply;
+                // If sending fails nothing shall be returned to fred to send.
+                mLastReply = null;
+                try {
+                    mConnection.send(previousReply);
+                } catch (final IOException e) {
+                    throw new PluginNotFoundException("Connection to the client lost", e);
+                }
+            }
+            mLastReply = FCPPluginMessage.constructReplyMessage(mRequest, params, data, success,
+                null, null);
+        }
+
+        /**
+         * @return The last message of the reply. Null if none was sent or the connection was
+         *     lost.
+         */
+        FCPPluginMessage getLastReply() {
+            return mLastReply;
+        }
+    }
+
+    /**
+     * Handles a request of a client which uses the {@link FCPPluginConnection} API, which includes
+     * the clients which send FCPPluginMessage on the FCP port of the node.
+     *
+     * @return The last message of the reply. The ones before it are sent through the connection.
+     */
+    @Override public FCPPluginMessage handlePluginFCPMessage(final FCPPluginConnection connection,
+            final FCPPluginMessage message) {
+
+        if (message.isReplyMessage()) {
+            // Freetalk does not send messages to its clients which they could reply to.
+            Logger.warning(this, "Received an unexpected reply message: " + message);
+            return null;
+        }
+
+        final ConnectionReplySender replySender = new ConnectionReplySender(connection, message);
+        handle(replySender, message.params, message.data);
+        return replySender.getLastReply();
+    }
+
+    /**
+     * Handles a request of a plugin which uses the legacy PluginTalker.
+     *
      * @param replysender interface to send a reply
      * @param params parameters passed in, can be null
      * @param data a bucket of data passed in, can be null
      * @param access 0: direct call (plugin to plugin), 1: FCP restricted access,  2: FCP full access
+     * @deprecated fred replaced the API {@link FredPluginFCP} with
+     *     {@link ServerSideFCPMessageHandler}. Remove this when fred removes FredPluginFCP.
      */
+    @Deprecated
     @Override public void handle(final PluginReplySender replysender, final SimpleFieldSet params,
             final Bucket data, final int accesstype) {
 
+        handle(new LegacyReplySender(replysender), params, data);
+    }
+
+    private void handle(final ReplySender replysender, final SimpleFieldSet params,
+            final Bucket data) {
+
         try {
             if (isTerminated) {
-                replysender.send(errorMessageFCP(params.get("Message"), new Exception("Plugin is terminated")));
+                replysender.sendError(errorMessageFCP(params != null ? params.get("Message") : null,
+                    new Exception("Plugin is terminated")));
                 return;
             }
 
@@ -129,7 +263,8 @@ public final class FCPInterface implements FredPluginFCP {
             Logger.error(this, e.toString());
             try {
                 if (!(e instanceof PluginNotFoundException)) {
-                    replysender.send(errorMessageFCP(params.get("Message"), e));
+                    replysender.sendError(
+                        errorMessageFCP(params != null ? params.get("Message") : null, e));
                 }
             } catch (final PluginNotFoundException e1) {
                 Logger.normal(this, "Connection to request sender lost", e1);
@@ -156,7 +291,7 @@ public final class FCPInterface implements FredPluginFCP {
      *   ID=id                        a unique ID that could have changed for the same board name. In this case the board is new, old was deleted.
      *   FirstSeenDate=utcMillis      (optional)
      */
-    private void handleListBoards(final PluginReplySender replysender, final SimpleFieldSet params)
+    private void handleListBoards(final ReplySender replysender, final SimpleFieldSet params)
     throws PluginNotFoundException
     {
         synchronized(mFreetalk.getMessageManager()) {
@@ -190,7 +325,7 @@ public final class FCPInterface implements FredPluginFCP {
      *   FirstSeenDate=utcMillis      (optional)
      *   Description=txt              (optional)
      */
-    private void handleListSubscribedBoards(final PluginReplySender replysender, final SimpleFieldSet params)
+    private void handleListSubscribedBoards(final ReplySender replysender, final SimpleFieldSet params)
     throws PluginNotFoundException, InvalidParameterException, NoSuchIdentityException
     {
         final String ownIdentityID = getMandatoryParameter(params, "OwnIdentityID");
@@ -235,7 +370,7 @@ public final class FCPInterface implements FredPluginFCP {
      *   FetchDate=utcMillis
      *   IsThread=true|false  (all returned messages should be thread root messages)
      */
-    private void handleListThreads(final PluginReplySender replysender, final SimpleFieldSet params)
+    private void handleListThreads(final ReplySender replysender, final SimpleFieldSet params)
     throws PluginNotFoundException, InvalidParameterException, NoSuchBoardException, NoSuchIdentityException
     {
         final String boardName = getMandatoryParameter(params, "BoardName");
@@ -298,7 +433,7 @@ public final class FCPInterface implements FredPluginFCP {
      *   IncludeMessageText=true|false   (optional, default is false)
      * Format of reply: see sendSingleMessage()
      */
-    private void handleListMessages(final PluginReplySender replysender, final SimpleFieldSet params)
+    private void handleListMessages(final ReplySender replysender, final SimpleFieldSet params)
     throws PluginNotFoundException, InvalidParameterException, NoSuchBoardException, NoSuchMessageException,
     UnsupportedEncodingException, NoSuchIdentityException
     {
@@ -370,7 +505,7 @@ public final class FCPInterface implements FredPluginFCP {
      *   IncludeMessageText=true|false   (optional, default is false)
      * Format of reply: see sendSingleMessage()
      */
-    private void handleListThreadMessages(final PluginReplySender replysender, final SimpleFieldSet params)
+    private void handleListThreadMessages(final ReplySender replysender, final SimpleFieldSet params)
     throws PluginNotFoundException, InvalidParameterException, NoSuchBoardException, NoSuchMessageException,
     UnsupportedEncodingException, NoSuchIdentityException
     {
@@ -453,7 +588,7 @@ public final class FCPInterface implements FredPluginFCP {
      * @throws PluginNotFoundException 
      * @throws UnsupportedEncodingException 
      */
-    private void handleGetMessage(final PluginReplySender replysender, final SimpleFieldSet params)
+    private void handleGetMessage(final ReplySender replysender, final SimpleFieldSet params)
     	throws InvalidParameterException, NoSuchBoardException, NoSuchIdentityException, NoSuchMessageException, MessageNotFetchedException,
     		UnsupportedEncodingException, PluginNotFoundException
     {
@@ -511,7 +646,7 @@ public final class FCPInterface implements FredPluginFCP {
      *   (no EndMessage!)
      */
     private void sendSingleMessage(
-            final PluginReplySender replysender,
+            final ReplySender replysender,
             final Message message,
             final int messageIndex,
             final boolean includeMessageText)
@@ -558,7 +693,7 @@ public final class FCPInterface implements FredPluginFCP {
      *   Nickname=name
      *   FreetalkAddress=freetalkAddr
      */
-    private void handleListKnownIdentities(final PluginReplySender replysender, final SimpleFieldSet params)
+    private void handleListKnownIdentities(final ReplySender replysender, final SimpleFieldSet params)
     throws PluginNotFoundException
     {
     	final IdentityManager identityManager = mFreetalk.getIdentityManager();
@@ -592,7 +727,7 @@ public final class FCPInterface implements FredPluginFCP {
      *   FreetalkAddress=freetalkAddr
      */
     // TODO: Require some kind of authentication.
-    private void handleListOwnIdentities(final PluginReplySender replysender, final SimpleFieldSet params)
+    private void handleListOwnIdentities(final ReplySender replysender, final SimpleFieldSet params)
     throws PluginNotFoundException
     {
     	final IdentityManager identityManager = mFreetalk.getIdentityManager();
@@ -626,7 +761,7 @@ public final class FCPInterface implements FredPluginFCP {
      * @throws InvalidParameterException 
     */
     
-    private void handleSubscribeToBoard(final PluginReplySender replysender, final SimpleFieldSet params) 
+    private void handleSubscribeToBoard(final ReplySender replysender, final SimpleFieldSet params) 
     throws InvalidParameterException, NoSuchIdentityException, NoSuchBoardException, PluginNotFoundException
     {
         final String boardName = getMandatoryParameter(params, "BoardName");
@@ -655,7 +790,7 @@ public final class FCPInterface implements FredPluginFCP {
      * @throws InvalidParameterException 
      */
      
-     private void handleUnsubscribeFromBoard(final PluginReplySender replysender, final SimpleFieldSet params) 
+     private void handleUnsubscribeFromBoard(final ReplySender replysender, final SimpleFieldSet params) 
      throws InvalidParameterException, NoSuchIdentityException, NoSuchBoardException, PluginNotFoundException
      {
          final String boardName = getMandatoryParameter(params, "BoardName");
@@ -690,7 +825,7 @@ public final class FCPInterface implements FredPluginFCP {
      *   RequestURI=...
      *   ErrorDescription=abc             (set if OwnIdentityCreated=false)
      */
-    private void handleCreateOwnIdentity(final PluginReplySender replysender, final SimpleFieldSet params)
+    private void handleCreateOwnIdentity(final ReplySender replysender, final SimpleFieldSet params)
     throws PluginNotFoundException
     {
         try {
@@ -765,7 +900,7 @@ public final class FCPInterface implements FredPluginFCP {
      *   ErrorDescription=abc    (set when BoardCreated=false)
      *   StoredBoardName=abc     (set when BoardCreated=true)
      */
-    private void handleCreateBoard(final PluginReplySender replysender, final SimpleFieldSet params)
+    private void handleCreateBoard(final ReplySender replysender, final SimpleFieldSet params)
     throws PluginNotFoundException, InvalidParameterException
     {
         try {
@@ -827,7 +962,7 @@ public final class FCPInterface implements FredPluginFCP {
      *   MessageEnqueued=true|false
      *   ErrorDescription=abc    (set when MessageEnqueued=false)
      */
-    private void handlePutMessage(final PluginReplySender replysender, final SimpleFieldSet params, final Bucket data)
+    private void handlePutMessage(final ReplySender replysender, final SimpleFieldSet params, final Bucket data)
     throws PluginNotFoundException, InvalidParameterException
     {
         // TODO: Optimization: We don't need this lock probably, see Javadoc of postMessage
@@ -1028,7 +1163,7 @@ public final class FCPInterface implements FredPluginFCP {
      *   Message=StatusReply
      *   UnsentMessageCount=123
      */
-    private void handleStatus(final PluginReplySender replysender, final SimpleFieldSet params)
+    private void handleStatus(final ReplySender replysender, final SimpleFieldSet params)
     throws PluginNotFoundException
     {
         final SimpleFieldSet sfs = new SimpleFieldSet(true);
@@ -1043,7 +1178,7 @@ public final class FCPInterface implements FredPluginFCP {
      *   Message=Pong
      *   CurrentTime=utcMillis
      */
-    private void handlePing(final PluginReplySender replysender, final SimpleFieldSet params)
+    private void handlePing(final ReplySender replysender, final SimpleFieldSet params)
     throws PluginNotFoundException
     {
         final SimpleFieldSet sfs = new SimpleFieldSet(true);

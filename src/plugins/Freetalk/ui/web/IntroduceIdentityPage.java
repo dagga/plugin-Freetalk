@@ -1,10 +1,13 @@
 package plugins.Freetalk.ui.web;
 
+import java.util.Collections;
 import java.util.List;
 
 import plugins.Freetalk.Configuration;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.WoT.WoTIdentityManager;
+import plugins.Freetalk.WoT.WoTIdentityManager.IntroductionPuzzle;
+import plugins.Freetalk.WoT.WoTIdentityManager.TrustCounts;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
 import plugins.Freetalk.exceptions.NoSuchTaskException;
 import plugins.Freetalk.tasks.PersistentTaskManager;
@@ -58,7 +61,7 @@ public final class IntroduceIdentityPage extends TaskPage {
 			return;
 		}
 
-		// Not while holding the lock of the task manager: Each solution is sent to WoT, which may be slow.
+		// Not while holding the lock of the task manager: Each solution is sent to WoT, without waiting for WoT.
 		int solvedCount = 0;
 		int idx = 0;
 
@@ -102,12 +105,15 @@ public final class IntroduceIdentityPage extends TaskPage {
 	protected void showPuzzles() throws RedirectException {
 		HTMLNode contentBox = addAlertBox(l10n().getString("IntroduceIdentityPage.IntroduceIdentity.Header"));
 		
-		List<String> puzzleIDs = null;
+		List<IntroductionPuzzle> puzzles = null;
 		int trusterCount = 0;
 		
 		try {
-			puzzleIDs = mIdentityManager.getIntroductionPuzzles((WoTOwnIdentity)mOwnIdentity, mNumberOfPuzzles);
-			trusterCount = mIdentityManager.getReceivedTrustsCount((WoTOwnIdentity)mOwnIdentity);
+			// Does not wait for WoT: The puzzles and the count are fetched in the background, the next page shows them.
+			puzzles = mIdentityManager.getIntroductionPuzzles((WoTOwnIdentity)mOwnIdentity, mNumberOfPuzzles);
+			final TrustCounts counts = mIdentityManager.getTrustCounts(Collections.singleton(mOwnIdentity)).get(mOwnIdentity.getID());
+			if(counts != null)
+				trusterCount = counts.trustedBy + counts.distrustedBy;
 		} catch (Exception e) {
 			Logger.error(this, "getIntroductionPuzzles() failed", e);
 
@@ -127,7 +133,7 @@ public final class IntroduceIdentityPage extends TaskPage {
 			p = contentBox.addChild("p", l10n().getString("IntroduceIdentityPage.IntroduceIdentity.ReceivedNoTrust"));
 		}
 		
-		if(puzzleIDs.size() > 0 )
+		if(puzzles.size() > 0 )
 			p.addChild("#", " " + l10n().getString("IntroduceIdentityPage.IntroduceIdentity.SolveAvailablePuzzles") + ":");
 		else
 			p = contentBox.addChild("p", l10n().getString("IntroduceIdentityPage.IntroduceIdentity.SolvePuzzlesLater"));
@@ -135,9 +141,10 @@ public final class IntroduceIdentityPage extends TaskPage {
 		HTMLNode solveForm = mFreetalk.getPluginRespirator().addFormChild(contentBox, Freetalk.PLUGIN_URI + "/IntroduceIdentity", "SolvePuzzles");
 		solveForm.addChild("input", new String[] { "type", "name", "value", }, new String[] { "hidden", "TaskID", mTaskID });
 
-		if(puzzleIDs.size() > 0 ) {
+		if(puzzles.size() > 0 ) {
 			int counter = 0;
-			for(String puzzleID : puzzleIDs) {
+			for(IntroductionPuzzle puzzle : puzzles) {
+				final String puzzleID = puzzle.ID;
 				// Display as much puzzles per row as fitting in the browser-window via "inline-block" style. Nice, eh?
 				HTMLNode cell = solveForm.addChild("div", new String[] { "align" , "style"}, new String[] { "center" , "display: inline-block"});
 	

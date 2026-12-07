@@ -86,7 +86,7 @@ public class IntroduceIdentityTask extends OwnMessageTask {
 
 	/**
 	 * Gets the amount of identities which trust or distrust the owner, for {@link #process()}: the last one which the identity manager
-	 * fetched from WoT, see {@link WoTIdentityManager#getTrustCounts(java.util.Collection, long)}. Does not wait for WoT: If it was
+	 * fetched from WoT, see {@link WoTIdentityManager#getTrustCounts(java.util.Collection)}. Does not wait for WoT: If it was
 	 * never fetched, it is fetched in the background, and {@link #process()} tries again soon. Not synchronized: It takes the lock of
 	 * the cache of the identity manager.
 	 */
@@ -95,7 +95,7 @@ public class IntroduceIdentityTask extends OwnMessageTask {
 		Integer trusterCount = null;
 		try {
 			final OwnIdentity owner = getOwner();
-			final TrustCounts counts = identityManager.getTrustCounts(Collections.singleton(owner), 0).get(owner.getID());
+			final TrustCounts counts = identityManager.getTrustCounts(Collections.singleton(owner)).get(owner.getID());
 			if(counts != null)
 				trusterCount = counts.trustedBy + counts.distrustedBy;
 		} catch(Exception e) {

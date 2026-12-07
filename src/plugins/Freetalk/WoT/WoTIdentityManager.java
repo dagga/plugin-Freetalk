@@ -12,7 +12,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -276,7 +275,7 @@ public final class WoTIdentityManager extends IdentityManager
 	 */
 	private final FetchQueue<ValueRequest> mValuesToFetch = new FetchQueue<ValueRequest>(MAX_QUEUED_VALUE_FETCHES);
 
-	/** How long the trust counts of an identity are used before they are fetched again, see {@link #getTrustCounts(Collection, long)}. */
+	/** How long the trust counts of an identity are used before they are fetched again, see {@link #getTrustCounts(Collection)}. */
 	private static final long TRUST_COUNTS_FRESH_TIME = 5 * 60 * 1000;
 
 	/** Enough for the authors of the threads which a user reads. An entry needs about 150 bytes. */
@@ -285,18 +284,12 @@ public final class WoTIdentityManager extends IdentityManager
 	/** The maximal amount of identities in {@link #mTrustCountsToFetch}. Each needs four FCP calls. */
 	private static final int MAX_QUEUED_TRUST_COUNTS_FETCHES = 256;
 
-	/**
-	 * The last trust counts which WoT sent for each identity, see {@link #getTrustCounts(Collection, long)}. Also the monitor on which the
-	 * readers wait for {@link #mTrustCountsFetcher}, which notifies them.
-	 */
+	/** The last trust counts which WoT sent for each identity, see {@link #getTrustCounts(Collection)}. */
 	private final LastKnownValueCache<String, TrustCounts> mTrustCounts =
 		new LastKnownValueCache<String, TrustCounts>(TRUST_COUNTS_CACHE_SIZE, TRUST_COUNTS_FRESH_TIME);
 
 	/** The IDs of the identities whose trust counts {@link #mTrustCountsFetcher} must fetch. */
 	private final FetchQueue<String> mTrustCountsToFetch = new FetchQueue<String>(MAX_QUEUED_TRUST_COUNTS_FETCHES);
-
-	/** Incremented, under the lock of {@link #mTrustCounts}, when {@link #mTrustCountsFetcher} fails: The readers stop waiting then. */
-	private int mTrustCountFetchFailureCount = 0;
 
 	/** Fetches the trust counts queued in {@link #mTrustCountsToFetch}, see {@link #fetchQueuedTrustCounts()}. */
 	private final PrioRunnable mTrustCountsFetcher = new PrioRunnable() {
@@ -700,7 +693,6 @@ public final class WoTIdentityManager extends IdentityManager
 	 *
 	 * Never waits for WoT, since the callers may hold locks of Freetalk, for example the ones of a board and of the database while
 	 * adding a message: If neither the snapshot nor the cache can answer, fetches the score and trust in the background and throws.
-	 * Callers which hold no lock and need the value now can call {@link #fetchValuesIfUnknown(WoTOwnIdentity, WoTIdentity)} before.
 	 * 
 	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
 	 *
@@ -778,8 +770,7 @@ public final class WoTIdentityManager extends IdentityManager
 	 * {@link WebOfTrustCache#EXPIRATION_DELAY} old, but it is updated by {@link #setTrust(OwnIdentity, Identity, byte, String)} too.
 	 *
 	 * Never waits for WoT, like {@link #getScore(WoTOwnIdentity, WoTIdentity)}: If neither the snapshot nor the cache knows the trust,
-	 * fetches it in the background and throws. Callers which hold no lock and need the value now can call
-	 * {@link #fetchValuesIfUnknown(WoTOwnIdentity, WoTIdentity)} or {@link #getTrustFromWoT(WoTOwnIdentity, WoTIdentity)} before.
+	 * fetches it in the background and throws.
 	 * 
 	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
 	 *
@@ -800,8 +791,8 @@ public final class WoTIdentityManager extends IdentityManager
 	 * Gets the trust like {@link #getTrust(WoTOwnIdentity, WoTIdentity)}, but only from the {@link #mSnapshot} and the cache: Never
 	 * sends a FCP message to WoT and does not fetch the trust in the background, so it can be called while holding any lock.
 	 *
-	 * @return The trust value, or null if neither the snapshot nor the cache knows it: Then the caller must release its locks and use
-	 *     {@link #getTrustFromWoT(WoTOwnIdentity, WoTIdentity)}, which caches the reply.
+	 * @return The trust value, or null if neither the snapshot nor the cache knows it: Then the caller can use
+	 *     {@link #getTrust(WoTOwnIdentity, WoTIdentity)}, which fetches it in the background.
 	 * @throws NotTrustedException If the truster does not trust the trustee.
 	 */
 	public Byte getTrustWithoutFCP(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotTrustedException {
@@ -857,21 +848,6 @@ public final class WoTIdentityManager extends IdentityManager
 			|| !ExpiringLRUCache.isMiss(mWoTCache.getScore(trusterID, trusteeID));
 		final boolean trustKnown = values != null || !ExpiringLRUCache.isMiss(mWoTCache.getTrust(trusterID, trusteeID));
 		return scoreKnown && trustKnown;
-	}
-
-	/**
-	 * Fetches from WoT the score and trust of the trustee in the view of the truster, with one blocking FCP call, if
-	 * {@link #getScore(WoTOwnIdentity, WoTIdentity)} and {@link #getTrust(WoTOwnIdentity, WoTIdentity)} cannot answer them without
-	 * WoT. Usually they can: The snapshot only lacks the scores of other own identities, the ones of own identities created since
-	 * the last poll, and the ones pending after {@link #setTrust(OwnIdentity, Identity, byte, String)}.
-	 *
-	 * Must be called without holding any lock of Freetalk: It waits for WoT.
-	 */
-	public void fetchValuesIfUnknown(final WoTOwnIdentity truster, final WoTIdentity trustee) throws Exception {
-		if(mIsUnitTest)
-			return;
-		if(!areValuesKnown(truster.getID(), trustee.getID(), trustee instanceof WoTOwnIdentity))
-			await(fetchValuesFromWoT(truster.getID(), trustee.getID()), "GetIdentity");
 	}
 
 	/**
@@ -999,24 +975,6 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 	
 	/**
-	 * Gets the trust from WoT, with a blocking FCP call, and caches it with the score, see {@link #fetchValuesFromWoT(String, String)}:
-	 * They are not cached if a {@link #setTrust(OwnIdentity, Identity, byte, String)} finished during the call, since the reply may hold
-	 * the trust from before it.
-	 *
-	 * Not synchronized, the involved identities might be deleted during the query - which is not really a problem.
-	 * Must be called without holding any lock of Freetalk: It waits for WoT.
-	 */
-	public byte getTrustFromWoT(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotTrustedException, Exception {
-		if(mIsUnitTest)
-			return 0;
-
-		final Byte value = await(fetchValuesFromWoT(truster.getID(), trustee.getID()), "GetIdentity");
-		if(value == null)
-			throw new NotTrustedException(truster, trustee);
-		return value;
-	}
-
-	/**
 	 * Sends the trust value to WoT, without waiting for WoT: Does not send it if WoT is busy, see
 	 * {@link #request(SimpleFieldSet, String)}. When WoT has set it, updates the snapshot and the cache, see
 	 * {@link #onTrustSet(WoTOwnIdentity, WoTIdentity, byte)}.
@@ -1049,8 +1007,7 @@ public final class WoTIdentityManager extends IdentityManager
 	private void onTrustSet(final WoTOwnIdentity wotTruster, final WoTIdentity wotTrustee, final byte trust) {
 		synchronized(mSnapshotLock) {
 			mTrustChangeCount.incrementAndGet();
-			// After incrementing the count, under the lock: fetchValuesFromWoT(), so getTrustFromWoT() too, then does not overwrite
-			// them with older values.
+			// After incrementing the count, under the lock: fetchValuesFromWoT() then does not overwrite them with older values.
 			mWoTCache.putTrust(wotTruster, wotTrustee, trust);
 			mWoTCache.removeScore(wotTruster, wotTrustee); // WoT computes the new score
 			// A copy: Readers may hold the current snapshot. The score of the pair is pending, getScore() gets it from the cache or
@@ -1185,7 +1142,7 @@ public final class WoTIdentityManager extends IdentityManager
 			.thenApply(distrusts -> new TrustCounts(trustedBy, distrustedBy, trusts, distrusts)))));
 	}
 
-	/** The amounts of trust values which an identity received and gave, see {@link WoTIdentityManager#getTrustCounts(Collection, long)}. */
+	/** The amounts of trust values which an identity received and gave, see {@link WoTIdentityManager#getTrustCounts(Collection)}. */
 	public static final class TrustCounts {
 		/** The amount of identities which give it a trust of 0 or more. */
 		public final int trustedBy;
@@ -1205,84 +1162,39 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * Gets the trust counts of the given identities, for the web interface: from the cache if they were fetched less than
-	 * {@link #TRUST_COUNTS_FRESH_TIME} ago. Else queues them for {@link #mTrustCountsFetcher}, which fetches them in the background, one
-	 * identity after the other, and waits for them at most the given time in total. If WoT does not answer in time, returns the last
-	 * known counts, however old, or none.
+	 * Gets the trust counts of the given identities, for the web interface: from the cache. Queues the ones which were not fetched in
+	 * the last {@link #TRUST_COUNTS_FRESH_TIME} for {@link #mTrustCountsFetcher}, which fetches them in the background, one identity
+	 * after the other. So each identity is fetched once at a time however many pages ask for it, at most once per
+	 * {@link #TRUST_COUNTS_FRESH_TIME} if WoT answers.
 	 *
-	 * So each identity is fetched once at a time however many pages ask for it, at most once per {@link #TRUST_COUNTS_FRESH_TIME}
-	 * if WoT answers, and the page does not wait up to {@link #WOT_FCP_TIMEOUT} per count if WoT is busy.
+	 * Does not wait for WoT and takes no lock of Freetalk.
 	 *
-	 * Takes no lock of Freetalk, but waits: Must be called without holding any lock.
-	 *
-	 * @param maxWaitMillis How long to wait at most for the counts which are not fresh in the cache, in milliseconds.
-	 * @return The counts by ID of the identity. The identities whose counts are not known are missing.
+	 * @return The last known counts by ID of the identity, however old. The identities whose counts were never fetched are missing.
 	 */
-	public Map<String, TrustCounts> getTrustCounts(Collection<? extends Identity> identities, long maxWaitMillis) {
+	public Map<String, TrustCounts> getTrustCounts(Collection<? extends Identity> identities) {
 		final HashMap<String, TrustCounts> result = new HashMap<String, TrustCounts>();
-		final HashSet<String> missing = new HashSet<String>();
-		final long start = CurrentTimeUTC.getInMillis();
-		if(mPendingRequests.isBusy(start))
-			maxWaitMillis = 0; // WoT is busy: the fetcher fails at once, show the last known counts
-		final int failureCount;
+		final long now = CurrentTimeUTC.getInMillis();
 
-		synchronized(mTrustCounts) {
-			failureCount = mTrustCountFetchFailureCount;
-			for(Identity identity : identities) {
-				final TrustCounts counts = mTrustCounts.getFresh(identity.getID(), start);
-				if(counts != null)
-					result.put(identity.getID(), counts);
-		else
-					missing.add(identity.getID());
-			}
-		}
-
-		if(!missing.isEmpty() && mTicker != null) {
-			for(String identityID : missing) {
-				if(mTrustCountsToFetch.add(identityID))
-					mTicker.queueTimedJob(mTrustCountsFetcher, "Freetalk " + getClass().getSimpleName() + " trust counts fetcher", 0, false, false);
-			}
-		}
-
-		synchronized(mTrustCounts) {
-			final long deadline = start + maxWaitMillis;
-			while(!missing.isEmpty() && mTicker != null) {
-				final long now = CurrentTimeUTC.getInMillis();
-				for(Iterator<String> i = missing.iterator(); i.hasNext(); ) {
-					final String identityID = i.next();
-					final TrustCounts counts = mTrustCounts.getFresh(identityID, now);
-					if(counts != null) {
-						result.put(identityID, counts);
-						i.remove();
-					}
-				}
-
-				// Stop waiting if the fetcher failed: it dropped the queue
-				if(missing.isEmpty() || now >= deadline || mTrustCountFetchFailureCount != failureCount)
-					break;
-		
-		try {
-					mTrustCounts.wait(deadline - now);
-				} catch(InterruptedException e) {
-					Thread.currentThread().interrupt();
-					break;
-				}
-			}
-
-			for(String identityID : missing) {
+		for(Identity identity : identities) {
+			final String identityID = identity.getID();
+			final boolean fresh;
+			synchronized(mTrustCounts) {
+				fresh = mTrustCounts.getFresh(identityID, now) != null;
 				final TrustCounts counts = mTrustCounts.getLastKnown(identityID);
 				if(counts != null)
 					result.put(identityID, counts);
 			}
+			if(!fresh && mTicker != null && mTrustCountsToFetch.add(identityID))
+				mTicker.queueTimedJob(mTrustCountsFetcher, "Freetalk " + getClass().getSimpleName() + " trust counts fetcher", 0, false, false);
 		}
 
 		return result;
 	}
 
 	/**
-	 * Fetches the trust counts queued by {@link #getTrustCounts(Collection, long)}, one identity after the other: each when WoT replied
-	 * to the previous one, without waiting for WoT. Skips the ones which were fetched meanwhile, and wakes up the waiting readers. Holds
-	 * no lock of Freetalk. If WoT fails, drops the queue and tells the readers to stop waiting.
+	 * Fetches the trust counts queued by {@link #getTrustCounts(Collection)}, one identity after the other: each when WoT replied to the
+	 * previous one, without waiting for WoT. Skips the ones which were fetched meanwhile. Holds no lock of Freetalk. If WoT fails, drops
+	 * the queue: the next pages queue them again.
 	 */
 	private void fetchQueuedTrustCounts() {
 		String identityID;
@@ -1302,7 +1214,6 @@ public final class WoTIdentityManager extends IdentityManager
 			if(cause == null) {
 				synchronized(mTrustCounts) {
 					mTrustCounts.put(fetchedID, counts, CurrentTimeUTC.getInMillis());
-					mTrustCounts.notifyAll();
 				}
 				fetchQueuedTrustCounts();
 			} else if(cause instanceof NoSuchIdentityException) {
@@ -1312,10 +1223,6 @@ public final class WoTIdentityManager extends IdentityManager
 				Logger.normal(this, "Fetching trust counts from WoT failed, dropping the " + mTrustCountsToFetch.size()
 					+ " queued ones, the next pages queue them again", cause);
 				mTrustCountsToFetch.clear();
-				synchronized(mTrustCounts) {
-					++mTrustCountFetchFailureCount;
-					mTrustCounts.notifyAll();
-				}
 			}
 		});
 	}

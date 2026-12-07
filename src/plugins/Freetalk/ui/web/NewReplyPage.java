@@ -19,11 +19,11 @@ import plugins.Freetalk.WoT.WoTIdentityManager;
 import plugins.Freetalk.WoT.WoTMessage;
 import plugins.Freetalk.WoT.WoTMessageManager;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
-import plugins.Freetalk.exceptions.WoTBusyException;
 import plugins.Freetalk.exceptions.MessageNotFetchedException;
 import plugins.Freetalk.exceptions.NoSuchBoardException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
 import plugins.Freetalk.exceptions.NoSuchMessageRatingException;
+import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 import plugins.Freetalk.exceptions.NotTrustedException;
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
@@ -148,7 +148,7 @@ public class NewReplyPage extends WebPageImpl {
 		try {
 			WoTMessageManager messageManager = (WoTMessageManager)mFreetalk.getMessageManager();
 
-			// No lock: The message manager takes its locks, and may have to get the trust from WoT before. It throws if the message
+			// No lock: The message manager takes its locks. It throws if it does not know the current trust yet, or if the message
 			// was deleted meanwhile.
 			WoTMessage message = (WoTMessage)messageManager.get(mParentMessage.getID()); // It might have be deleted meanwhile, we must re-query
 			messageManager.rateMessage((WoTOwnIdentity)mOwnIdentity, message, value);
@@ -235,13 +235,12 @@ public class NewReplyPage extends WebPageImpl {
 
 		try {
 			final WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
-			// No lock is held here, so we may wait for WoT if the trust is neither in the last poll nor in the cache.
-			identityManager.fetchValuesIfUnknown((WoTOwnIdentity)mOwnIdentity, (WoTIdentity)identity);
+			// Does not wait for WoT: If the trust is neither in the last poll nor in the cache, it is fetched in the background.
 			currentTrust = identityManager.getTrust((WoTOwnIdentity)mOwnIdentity, (WoTIdentity)identity);
 		} catch(NotTrustedException e) {
 
-		} catch (WoTBusyException e) {
-			rateMessageBox.addChild("p", l10n().getString("NewReplyPage.RateMessageBox.WoTBusy"));
+		} catch (NotFetchedFromWoTYetException e) {
+			rateMessageBox.addChild("p", l10n().getString("NewReplyPage.RateMessageBox.TrustNotFetchedYet"));
 			return;
 		} catch (Exception e) {
 			Logger.error(this, "Getting current trust failed", e);

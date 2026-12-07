@@ -19,6 +19,7 @@ import plugins.Freetalk.WoT.WoTIdentityManager;
 import plugins.Freetalk.WoT.WoTMessage;
 import plugins.Freetalk.WoT.WoTMessageManager;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
+import plugins.Freetalk.exceptions.WoTBusyException;
 import plugins.Freetalk.exceptions.MessageNotFetchedException;
 import plugins.Freetalk.exceptions.NoSuchBoardException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
@@ -239,6 +240,9 @@ public class NewReplyPage extends WebPageImpl {
 			currentTrust = identityManager.getTrust((WoTOwnIdentity)mOwnIdentity, (WoTIdentity)identity);
 		} catch(NotTrustedException e) {
 
+		} catch (WoTBusyException e) {
+			rateMessageBox.addChild("p", l10n().getString("NewReplyPage.RateMessageBox.WoTBusy"));
+			return;
 		} catch (Exception e) {
 			Logger.error(this, "Getting current trust failed", e);
 			rateMessageBox.addChild("p", l10n().getString("NewReplyPage.RateMessageBox.GetTrustError")); // TODO: Show the exception & stack trace

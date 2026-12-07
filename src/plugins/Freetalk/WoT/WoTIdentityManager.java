@@ -101,6 +101,17 @@ public final class WoTIdentityManager extends IdentityManager
 	private static final long WOT_PING_TIMEOUT = TimeUnit.SECONDS.toNanos(10);
 
 	/**
+	 * How long the web interface waits for the reply of WoT to a FCP message, in nanoseconds, see
+	 * {@link #useWebInterfaceTimeoutInThisThread()}: A busy WoT must not block the pages of Freetalk. WoT usually replies within
+	 * milliseconds to the messages which the pages send. If it does not reply in time, it is busy: The other requests are not sent
+	 * until it replies, see {@link #mUnansweredRequests}, so the next pages do not wait at all.
+	 */
+	private static final long WOT_WEB_INTERFACE_TIMEOUT = TimeUnit.SECONDS.toNanos(3);
+
+	/** True in the threads which wait at most {@link #WOT_WEB_INTERFACE_TIMEOUT} for WoT, see {@link #useWebInterfaceTimeoutInThisThread()}. */
+	private static final ThreadLocal<Boolean> sWebInterfaceTimeout = new ThreadLocal<Boolean>();
+
+	/**
 	 * How long to wait for the late reply of WoT to a request which timed out, in milliseconds, see {@link #mUnansweredRequests}. WoT
 	 * has been seen computing scores under its global lock for more than 50 minutes. The Ping of each poll checks meanwhile that the
 	 * connection is alive, so this only covers a reply which was lost.
@@ -302,6 +313,19 @@ public final class WoTIdentityManager extends IdentityManager
 	
 	
 	/**
+	 * Makes the calls to WoT of the current thread wait at most {@link #WOT_WEB_INTERFACE_TIMEOUT} for a reply, until
+	 * {@link #useNormalTimeoutInThisThread()}. For the threads of the web interface: A busy WoT must not block its pages.
+	 */
+	public static void useWebInterfaceTimeoutInThisThread() {
+		sWebInterfaceTimeout.set(Boolean.TRUE);
+	}
+
+	/** Ends {@link #useWebInterfaceTimeoutInThisThread()}: Must be called in a finally block, the threads are pooled. */
+	public static void useNormalTimeoutInThisThread() {
+		sWebInterfaceTimeout.remove();
+	}
+
+	/**
 	 * Sends a blocking FCP message to the WoT plugin, checks whether the reply is really the expected reply message and throws an exception
 	 * if not. Also checks whether the reply is an error message and throws an exception if it is. Therefore, the purpose of this function
 	 * is that the callee can assume that no errors occurred if no exception is thrown.
@@ -318,6 +342,7 @@ public final class WoTIdentityManager extends IdentityManager
 	 */
 	private FCPPluginMessage sendFCPMessageBlocking(SimpleFieldSet params, Bucket data, String expectedReplyMessage) throws Exception {
 		final FCPPluginConnection connection = getConnection();
+		final long timeout = Boolean.TRUE.equals(sWebInterfaceTimeout.get()) ? WOT_WEB_INTERFACE_TIMEOUT : WOT_FCP_TIMEOUT;
 
 		if(mUnansweredRequests.isWaiting(CurrentTimeUTC.getInMillis())) {
 			if(logMINOR) Logger.minor(this, "Not sending " + params.get("Message") + ": WoT has not replied to a previous request yet.");
@@ -327,7 +352,7 @@ public final class WoTIdentityManager extends IdentityManager
 		final FCPPluginMessage message = FCPPluginMessage.construct(params, data);
 		FCPPluginMessage result;
 		try {
-			result = connection.sendSynchronous(message, WOT_FCP_TIMEOUT);
+			result = connection.sendSynchronous(message, timeout);
 		} catch (IOException e) {
 			if(isCurrentConnection(connection)) {
 				// fred also throws if the reply did not arrive in time. WoT is still loaded: it is busy. Keep the connection, the
@@ -1031,6 +1056,8 @@ public final class WoTIdentityManager extends IdentityManager
 		final HashMap<String, TrustCounts> result = new HashMap<String, TrustCounts>();
 		final HashSet<String> missing = new HashSet<String>();
 		final long start = CurrentTimeUTC.getInMillis();
+		if(mUnansweredRequests.isWaiting(start))
+			maxWaitMillis = 0; // WoT is busy: the fetcher fails at once, show the last known counts
 		final int failureCount;
 
 		synchronized(mTrustCounts) {

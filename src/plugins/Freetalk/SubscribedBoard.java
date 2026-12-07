@@ -14,6 +14,8 @@ import plugins.Freetalk.exceptions.NoSuchMessageException;
 
 import plugins.Freetalk.db4o.ObjectSet;
 import plugins.Freetalk.db4o.ext.ExtObjectContainer;
+import plugins.Freetalk.db4o.ext.StoredClass;
+import plugins.Freetalk.db4o.ext.StoredField;
 import plugins.Freetalk.db4o.query.Query;
 
 import plugins.Freetalk.util.CurrentTimeUTC;
@@ -34,8 +36,18 @@ public final class SubscribedBoard extends Board {
 	
 	/**
 	 * The description which the subscriber has specified for this Board. Null if he has not specified any.
+	 * 
+	 * Up to database format version 3 this field was named {@link #LEGACY_DESCRIPTION_FIELD} and
+	 * shadowed the field of the same name of {@link Board}: A db4o query which descends into it was
+	 * ambiguous. See {@link #configureDatabase(plugins.Freetalk.db4o.config.Configuration)}.
 	 */
-	private String mDescription = null;
+	private String mSubscriberDescription = null;
+	
+	/** Name of {@link #mSubscriberDescription} up to database format version 3. */
+	static final String LEGACY_DESCRIPTION_FIELD = "mDescription";
+	
+	/** Current name of {@link #mSubscriberDescription}. */
+	static final String DESCRIPTION_FIELD = "mSubscriberDescription";
 	
 	/**
 	 * Index of the latest message which this board has pulled from it's parent board. 
@@ -152,7 +164,68 @@ public final class SubscribedBoard extends Board {
 
     public synchronized String getDescription() {
 		checkedActivate(1); // String is a db4o primitive type so 1 is enough
-        return mDescription != null ? mDescription : super.getDescription(getSubscriber());
+        return mSubscriberDescription != null ? mSubscriberDescription : super.getDescription(getSubscriber());
+    }
+    
+    /**
+     * Makes db4o rename the field {@link #LEGACY_DESCRIPTION_FIELD} of the stored class to
+     * {@link #DESCRIPTION_FIELD} when opening a database of format version 3 or older. db4o
+     * renames it in the class metadata of the database, so the values are kept, and stores the
+     * rename in the database to do it only once. It does nothing if the database has no
+     * SubscribedBoard yet, or if the stored class has a field {@link #DESCRIPTION_FIELD} already:
+     * The database must be opened without detectSchemaChanges for the rename to happen, see
+     * Freetalk.renameDatabaseFields().
+     * 
+     * The rename cannot be undone by an older Freetalk, which would see the descriptions as null:
+     * {@link Freetalk#DATABASE_FORMAT_VERSION} was increased to 4 so it refuses the database.
+     */
+    static void configureDatabase(final plugins.Freetalk.db4o.config.Configuration cfg) {
+        cfg.objectClass(SubscribedBoard.class).objectField(LEGACY_DESCRIPTION_FIELD)
+            .rename(DESCRIPTION_FIELD);
+    }
+    
+    /**
+     * Upgrade of the database from format version 3 to 4, to be called after the database was
+     * opened with {@link #configureDatabase(plugins.Freetalk.db4o.config.Configuration)}.
+     * 
+     * Normally db4o has renamed the field already and there is nothing to do. If the stored class
+     * still has a field {@link #LEGACY_DESCRIPTION_FIELD}, because db4o could not rename it, its
+     * values are copied to {@link #mSubscriberDescription} where that is null.
+     * 
+     * Does not commit.
+     * 
+     * @return The number of copied descriptions.
+     */
+    static int upgradeDatabaseFormat3WithoutCommit(final Freetalk freetalk,
+            final ExtObjectContainer db) {
+        final StoredClass storedClass = db.storedClass(SubscribedBoard.class);
+        if(storedClass == null)
+            return 0; // No SubscribedBoard was ever stored.
+        
+        StoredField legacyField = null;
+        for(StoredField field : storedClass.getStoredFields()) { // Only the fields of this class
+            if(field.getName().equals(LEGACY_DESCRIPTION_FIELD))
+                legacyField = field;
+        }
+        if(legacyField == null)
+            return 0;
+        
+        Logger.warning(SubscribedBoard.class, "The field " + LEGACY_DESCRIPTION_FIELD
+            + " of SubscribedBoard was not renamed, copying its values.");
+        
+        int copied = 0;
+        final Query q = db.query();
+        q.constrain(SubscribedBoard.class);
+        for(SubscribedBoard board : new Persistent.InitializingObjectSet<SubscribedBoard>(freetalk, q)) {
+            board.checkedActivate(1);
+            final Object legacyDescription = legacyField.get(board);
+            if(legacyDescription instanceof String && board.mSubscriberDescription == null) {
+                board.mSubscriberDescription = (String)legacyDescription;
+                board.storeWithoutCommit();
+                ++copied;
+            }
+        }
+        return copied;
     }
     
     /**

@@ -101,7 +101,11 @@ public final class Freetalk implements FredPlugin, FredPluginFCP, FredPluginL10n
 	public static final String WOT_PLUGIN_URI = "/WebOfTrust";
 	public static final String WOT_CONTEXT = PLUGIN_TITLE;
 	public static final String DATABASE_FILENAME = PLUGIN_TITLE + ".db4o";
-	public static final int DATABASE_FORMAT_VERSION = 3;
+	/**
+	 * Version 4: The field mDescription of {@link SubscribedBoard} was renamed, see
+	 * {@link SubscribedBoard#configureDatabase(plugins.Freetalk.db4o.config.Configuration)}.
+	 * Freetalk versions which use version 3 refuse to start with a database of version 4. */
+	public static final int DATABASE_FORMAT_VERSION = 4;
 	/**
 	 * FIXME: Test various values of this and {@link #DATABASE_CACHE_PAGE_COUNT}, especially
 	 * considering that db4o implements the cache using a linked list and iterating over to find a
@@ -177,12 +181,14 @@ public final class Freetalk implements FredPlugin, FredPluginFCP, FredPluginL10n
 		db = openDatabase(new File(databaseFilename));
 		
 		mConfig = Configuration.loadOrCreate(this, db);
-		if(mConfig.getDatabaseFormatVersion() != Freetalk.DATABASE_FORMAT_VERSION)
+		if(mConfig.getDatabaseFormatVersion() > Freetalk.DATABASE_FORMAT_VERSION)
 			throw new RuntimeException("The Freetalk plugin's database format is newer than the Freetalk plugin which is being used.");
 		
 		mIdentityManager = new WoTIdentityManager(this);
 		mMessageManager = new WoTMessageManager(this);
 		mTaskManager = new PersistentTaskManager(this, db);
+		
+		upgradeDatabase();
 	}
 
 	@Override public void runPlugin(PluginRespirator myPR) {
@@ -474,6 +480,8 @@ public final class Freetalk implements FredPlugin, FredPluginFCP, FredPluginL10n
     		}
         }
         
+        SubscribedBoard.configureDatabase(cfg);
+        
         // TODO: We should check whether db4o inherits the indexed attribute to child classes, for example for this one:
         // Unforunately, db4o does not provide any way to query the indexed() property of fields, you can only set it
         // We might figure out whether inheritance works by writing a benchmark.
@@ -490,6 +498,8 @@ public final class Freetalk implements FredPlugin, FredPluginFCP, FredPluginL10n
 		if(db != null) 
 			throw new RuntimeException("Database is opened already!");
 		
+		renameDatabaseFields(file);
+		
 		try {
 			defragmentDatabase(file);
 		} catch (IOException e) {
@@ -498,6 +508,24 @@ public final class Freetalk implements FredPlugin, FredPluginFCP, FredPluginL10n
 
         
 		return Db4o.openFile(getNewDatabaseConfiguration(), file.getAbsolutePath()).ext();
+	}
+	
+	/**
+	 * Applies the renames of fields which {@link #getNewDatabaseConfiguration()} configures, see
+	 * {@link SubscribedBoard#configureDatabase(plugins.Freetalk.db4o.config.Configuration)}.
+	 * 
+	 * db4o only renames a field if the stored class has no field with the new name yet. With
+	 * detectSchemaChanges, which is enabled by default, db4o adds the fields of the current
+	 * classes to the stored classes before it applies the renames, so they would never happen.
+	 * Thus we open the database once without it. */
+	private void renameDatabaseFields(File file) {
+		if(!file.exists())
+			return;
+		
+		final plugins.Freetalk.db4o.config.Configuration cfg = getNewDatabaseConfiguration();
+		cfg.detectSchemaChanges(false);
+		final ObjectContainer database = Db4o.openFile(cfg, file.getAbsolutePath());
+		while(!database.close());
 	}
 	
 	/**
@@ -658,6 +686,26 @@ public final class Freetalk implements FredPlugin, FredPluginFCP, FredPluginL10n
 			Logger.normal(this, "Upgraded database to version " + oldVersion);
 		}
 		*/
+		
+		if(oldVersion == 3) {
+			Logger.normal(this, "Upgrading database version " + oldVersion);
+			
+			synchronized(mMessageManager) {
+				synchronized(Persistent.transactionLock(db)) {
+					try {
+						final int copied = SubscribedBoard.upgradeDatabaseFormat3WithoutCommit(this, db);
+						Logger.normal(this, "Copied " + copied + " descriptions of subscribed boards.");
+						Persistent.checkedCommit(db, this);
+					} catch(RuntimeException e) {
+						Persistent.checkedRollbackAndThrow(db, this, e);
+					}
+				}
+			}
+			
+			mConfig.setDatabaseFormatVersion(++oldVersion);
+			mConfig.storeAndCommit();
+			Logger.normal(this, "Upgraded database to version " + oldVersion);
+		}
 		
 		if(oldVersion == Freetalk.DATABASE_FORMAT_VERSION)
 			return;

@@ -2,6 +2,48 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## 0.1-RC7 (version 20)
+
+Freetalk stays usable while WoT is busy for a long time (#68). Seen on the real node with 0.1-RC6: a
+rating made WoT compute scores under its global lock for more than 40 minutes. The pages of Freetalk
+kept answering, but Freetalk sent its requests again and again, and each one stayed blocked in WoT.
+
+### Changes
+
+- When WoT does not reply in time but is still loaded, Freetalk keeps the connection and remembers
+  the request. Until WoT replies to it, Freetalk sends no other request: the calls fail at once, the
+  poll is skipped, and the trust changes are sent later. When the late reply arrives, Freetalk polls
+  at once and sends the pending trust changes. The Ping of each poll, which WoT answers without its
+  lock, checks that the connection is alive; after 2 hours the request is not waited for anymore
+  (#69).
+- The web interface waits at most 3 s for WoT, instead of 60 s, and not at all while WoT has not
+  replied to a previous request. A thread page then shows the last known trust counts at once (#70).
+
+### Changes for users
+
+- While WoT is busy, the rating form says so instead of asking to check that WoT is loaded.
+- If WoT is busy when an identity is created, the page says that WoT will probably still create it
+  and that it must not be created again: it appears on the login page when WoT replies.
+
+### Tested
+
+- Unit tests on Java 8, 11, 17 and 21 (CI): 91 tests.
+- Isolated node (fred 1507, WoT 0.4.5 build0021, shortened delays) with a test plugin which holds the
+  lock of WoT for 5 minutes: Freetalk sent 3 requests while WoT was busy instead of one more per
+  attempt; removing a rating, rating, the thread and board pages answered in 0.01 to 0.02 s; creating
+  an identity answered in 3 s with the new message, and the identity was imported when WoT replied.
+  When WoT released its lock, the late replies arrived, the trust change was sent once, and the poll
+  resumed in the same second.
+
+### Known limitations
+
+- A rating can still keep WoT busy for a long time, and with it Sone and the pages of WoT. WoT
+  updates the scores incrementally from the changed trust, but it recomputes an identity each time
+  one of its trusters changes, and each recomputation reads the score of each of its trusters from
+  its database: the cost grows with the square of the number of trusts an identity receives. A trust
+  given to an identity which trusts many others changes the rank of a large part of the web of trust.
+  This needs a change in WoT.
+
 ## 0.1-RC6 (version 19)
 
 Freetalk polls WoT the way Sone does, and stays usable while WoT is slow. Seen on a real node: one

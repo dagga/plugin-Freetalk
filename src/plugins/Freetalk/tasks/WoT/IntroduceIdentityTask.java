@@ -3,11 +3,14 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.tasks.WoT;
 
+import java.util.Collections;
 import java.util.Date;
 
 import plugins.Freetalk.Configuration;
 import plugins.Freetalk.MessageManager;
+import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.WoT.WoTIdentityManager;
+import plugins.Freetalk.WoT.WoTIdentityManager.TrustCounts;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.tasks.OwnMessageTask;
@@ -82,16 +85,21 @@ public class IntroduceIdentityTask extends OwnMessageTask {
 	}
 
 	/**
-	 * Gets the amount of identities which trust the owner from WoT, for {@link #process()}. Not synchronized: It waits for WoT. If it
-	 * fails, {@link #process()} tries again soon.
+	 * Gets the amount of identities which trust or distrust the owner, for {@link #process()}: the last one which the identity manager
+	 * fetched from WoT, see {@link WoTIdentityManager#getTrustCounts(java.util.Collection, long)}. Does not wait for WoT: If it was
+	 * never fetched, it is fetched in the background, and {@link #process()} tries again soon. Not synchronized: It takes the lock of
+	 * the cache of the identity manager.
 	 */
 	@Override protected void prepareProcessing() {
 		final WoTIdentityManager identityManager = (WoTIdentityManager)mFreetalk.getIdentityManager();
 		Integer trusterCount = null;
 		try {
-			trusterCount = identityManager.getReceivedTrustsCount(getOwner());
+			final OwnIdentity owner = getOwner();
+			final TrustCounts counts = identityManager.getTrustCounts(Collections.singleton(owner), 0).get(owner.getID());
+			if(counts != null)
+				trusterCount = counts.trustedBy + counts.distrustedBy;
 		} catch(Exception e) {
-			Logger.normal(this, "Getting the amount of trusters of the owner of " + this + " from WoT failed", e);
+			Logger.normal(this, "Getting the amount of trusters of the owner of " + this + " failed", e);
 		}
 		synchronized(this) {
 			mTrusterCount = trusterCount;
@@ -128,7 +136,7 @@ public class IntroduceIdentityTask extends OwnMessageTask {
 				
 				// ... and if he has not received enough trust values.
 				if(trusterCount == null)
-					throw new Exception("The amount of trusters was not got from WoT, see prepareProcessing()");
+					throw new Exception("The amount of trusters was not fetched from WoT yet, see prepareProcessing()");
 
 				if(trusterCount < minimumTrusterCount) {
 					mPuzzlesToSolve = minimumTrusterCount * 2;  

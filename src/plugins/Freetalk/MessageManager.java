@@ -734,8 +734,9 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	/**
 	 * Makes the identity manager get from WoT whether the subscriber wants messages from each of the given authors, if it does not know
 	 * it yet, see {@link IdentityManager#prefetchWantedState(OwnIdentity, Identity)}: Adding or checking their messages afterwards,
-	 * while holding the database lock, must not wait for WoT. Must be called without holding any lock: it can call WoT for each author.
-	 * Failures are ignored: The check is done again when the message is added or checked.
+	 * while holding the database lock, must not wait for WoT. Does not wait for WoT: If adding or checking a message fails because the
+	 * identity manager did not get it yet, it is done again later. Failures are ignored: The check is done again when the message is
+	 * added or checked.
 	 */
 	private void prefetchWantedStates(final OwnIdentity subscriber, final Collection<Identity> authors) {
 		for(Identity author : authors) {
@@ -1485,6 +1486,7 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		boardName = boardName.toLowerCase();
 		
 		// Subscribing adds all messages of the board while holding the database lock, see SubscribedBoard.synchronizeWithoutCommit().
+		// If the identity manager does not know yet whether the subscriber wants the messages of some authors, they are added later.
 		prefetchWantedStatesOfBoard(subscriber, boardName);
 		
 		synchronized(mIdentityManager) {
@@ -1497,37 +1499,70 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 					return getSubscription(subscriber, boardName);
 				}
 				catch(NoSuchBoardException e) {
-					synchronized(Persistent.transactionLock(db)) {
+					try {
+						return storeSubscription(board, new SubscribedBoard(board, subscriber), true);
+					} catch(InvalidParameterException error) {
+						throw error;
+					} catch(Exception error) {
+						// The identity manager did not get from WoT yet whether the subscriber wants the messages of some authors, it
+						// gets it in the background: The processing of the new messages adds them to the subscription later.
+						Logger.normal(this, "Adding the messages of " + board + " to the new subscription of " + subscriber
+							+ " failed, adding them later", error);
+						final SubscribedBoard subscribedBoard;
 						try {
-							SubscribedBoard subscribedBoard = new SubscribedBoard(board, subscriber);
-							subscribedBoard.initializeTransient(mFreetalk);
-							subscribedBoard.storeWithoutCommit();
-							subscribedBoard.synchronizeWithoutCommit();
-							
-							if(board.hasSubscriptions() == false) {
-								if(logDEBUG) Logger.debug(this, "First subscription received for board " + board + ", setting it's HasSubscriptions flag.");
-								board.setHasSubscriptions(true);
-								board.storeWithoutCommit();
-							}
-							
-							subscribedBoard.checkedCommit(this);
-
-							return subscribedBoard;
+							subscribedBoard = storeSubscription(board, new SubscribedBoard(board, subscriber), false);
+						} catch(InvalidParameterException e2) {
+							throw e2;
+						} catch(Exception e2) {
+							throw new RuntimeException(e2); // Only adding the messages throws checked exceptions
 						}
-						catch(InvalidParameterException error) {
-							Persistent.checkedRollbackAndThrow(db, this, new RuntimeException(error));
-							throw error; // Satisfy the compiler
-						}
-						catch(Exception error) {
-							Persistent.checkedRollbackAndThrow(db, this, new RuntimeException(error));
-							throw new RuntimeException(error); // Satisfy the compiler
-						}
+						if(mTicker != null)
+							scheduleNewMessageProcessing();
+						return subscribedBoard;
 					}
 				}
 			}
 		}
 	}
 	
+	/**
+	 * Stores a new subscription and commits it. Must be called while holding the locks of the identity manager and of this message
+	 * manager.
+	 *
+	 * @param board The parent board of the subscription.
+	 * @param synchronize True to add the messages of the board, see {@link SubscribedBoard#synchronizeWithoutCommit()}.
+	 * @throws Exception If adding the messages failed: The transaction is rolled back. RuntimeException if storing failed.
+	 */
+	private SubscribedBoard storeSubscription(final Board board, final SubscribedBoard subscribedBoard, final boolean synchronize)
+			throws Exception {
+		synchronized(Persistent.transactionLock(db)) {
+			try {
+				subscribedBoard.initializeTransient(mFreetalk);
+				subscribedBoard.storeWithoutCommit();
+				if(synchronize)
+					subscribedBoard.synchronizeWithoutCommit();
+
+				if(board.hasSubscriptions() == false) {
+					if(logDEBUG) Logger.debug(this, "First subscription received for board " + board + ", setting it's HasSubscriptions flag.");
+					board.setHasSubscriptions(true);
+					board.storeWithoutCommit();
+				}
+
+				subscribedBoard.checkedCommit(this);
+
+				return subscribedBoard;
+			}
+			catch(RuntimeException error) {
+				Persistent.checkedRollbackAndThrow(db, this, error);
+				throw error; // Satisfy the compiler
+			}
+			catch(Exception error) {
+				Persistent.checkedRollback(db, this, error);
+				throw error;
+			}
+		}
+	}
+
 	protected synchronized void unsubscribeFromBoard(OwnIdentity subscriber, SubscribedBoard subscribedBoard) {
 		synchronized(subscribedBoard) {
 			synchronized(Persistent.transactionLock(db)) {

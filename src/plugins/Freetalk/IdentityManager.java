@@ -89,11 +89,11 @@ public abstract class IdentityManager {
 	public abstract OwnIdentity getOwnIdentity(String id) throws NoSuchIdentityException;
 
 	/**
-	 * Gets from WoT what {@link OwnIdentity#wantsMessagesFrom(Identity)} needs to answer for the given identities, if the identity
-	 * manager does not know it yet: {@link OwnIdentity#wantsMessagesFrom(Identity)} never waits for WoT, since its callers may hold
-	 * locks, it throws if it cannot answer.
+	 * Gets from WoT in the background what {@link OwnIdentity#wantsMessagesFrom(Identity)} needs to answer for the given identities, if
+	 * the identity manager does not know it yet: {@link OwnIdentity#wantsMessagesFrom(Identity)} never waits for WoT, since its callers
+	 * may hold locks, it throws if it cannot answer.
 	 *
-	 * Must be called without holding any lock: It may wait for WoT.
+	 * Does not wait for WoT: Callers try again later if {@link OwnIdentity#wantsMessagesFrom(Identity)} cannot answer yet.
 	 */
 	public abstract void prefetchWantedState(OwnIdentity ownIdentity, Identity identity) throws Exception;
 

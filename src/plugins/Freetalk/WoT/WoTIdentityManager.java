@@ -303,10 +303,10 @@ public final class WoTIdentityManager extends IdentityManager
 		}
 	};
 
-	/** Fetches the values queued in {@link #mValuesToFetch}, see {@link #fetchQueuedValues()}. */
+	/** Fetches the values queued in {@link #mValuesToFetch}, see {@link #fetchQueuedValues(int)}. */
 	private final PrioRunnable mValueFetcher = new PrioRunnable() {
 		@Override public void run() {
-			fetchQueuedValues();
+			fetchQueuedValues(0);
 		}
 
 		@Override public int getPriority() {
@@ -424,14 +424,26 @@ public final class WoTIdentityManager extends IdentityManager
 	 * @throws Exception If the WoT plugin replied with an error or not with the expected message.
 	 */
 	private SimpleFieldSet sendFCPMessageBlocking(SimpleFieldSet params, String expectedReply) throws Exception {
-		final long timeout = Boolean.TRUE.equals(sWebInterfaceTimeout.get()) ? WOT_WEB_INTERFACE_TIMEOUT : WOT_FCP_TIMEOUT;
 		final PendingWoTRequests.Request request = sendRequest(params, expectedReply, false);
+		return await(request.getResult(), request.toString());
+	}
+
+	/**
+	 * Waits for the result of requests to WoT, at most {@link #WOT_FCP_TIMEOUT}, or {@link #WOT_WEB_INTERFACE_TIMEOUT} in the web
+	 * interface.
+	 *
+	 * @param what The requests, for the logs.
+	 * @throws WoTBusyException If WoT did not reply in time.
+	 * @throws Exception The failure of the result.
+	 */
+	private <T> T await(final CompletableFuture<T> result, final String what) throws Exception {
+		final long timeout = Boolean.TRUE.equals(sWebInterfaceTimeout.get()) ? WOT_WEB_INTERFACE_TIMEOUT : WOT_FCP_TIMEOUT;
 		try {
-			return request.getResult().get(timeout, TimeUnit.MILLISECONDS);
+			return result.get(timeout, TimeUnit.MILLISECONDS);
 		} catch(TimeoutException e) {
 			// WoT is still loaded, it is busy. The reply will arrive in handlePluginFCPMessage(). connectToWoT() checks with a Ping
 			// that the connection is alive.
-			Logger.warning(this, "WoT did not reply in time to " + request + ", sending no other request until it replies");
+			Logger.warning(this, "WoT did not reply in time to " + what + ", sending no other request until it replies");
 			throw new WoTBusyException();
 		} catch(ExecutionException e) {
 			final Throwable cause = e.getCause();
@@ -837,31 +849,48 @@ public final class WoTIdentityManager extends IdentityManager
 		if(mIsUnitTest)
 			return;
 		if(!areValuesKnown(truster.getID(), trustee.getID(), trustee instanceof WoTOwnIdentity))
-			fetchValuesFromWoT(truster.getID(), trustee.getID());
-	}
-
-	/** Calls {@link #fetchValuesIfUnknown(WoTOwnIdentity, WoTIdentity)}: {@link WoTOwnIdentity#wantsMessagesFrom(Identity)} uses the
-	 * score. */
-	@Override public void prefetchWantedState(final OwnIdentity ownIdentity, final Identity identity) throws Exception {
-		fetchValuesIfUnknown((WoTOwnIdentity)ownIdentity, (WoTIdentity)identity);
+			await(fetchValuesFromWoT(truster.getID(), trustee.getID()), "GetIdentity");
 	}
 
 	/**
-	 * Gets the score and trust of the trustee in the view of the truster from WoT, with one blocking FCP call ({@code GetIdentity}), and
-	 * caches them. Does not cache them if a trust was set meanwhile: they might be from before it.
-	 *
-	 * Must be called without holding any lock of Freetalk: It waits for WoT.
-	 *
-	 * @return The trust in the reply, null if the truster does not trust the trustee.
+	 * Fetches the score and trust in the background if {@link #getScore(WoTOwnIdentity, WoTIdentity)} cannot answer them without WoT,
+	 * see {@link #fetchValuesLater(WoTOwnIdentity, WoTIdentity)}: {@link WoTOwnIdentity#wantsMessagesFrom(Identity)} uses the score.
+	 * Does not wait for WoT.
 	 */
-	private Byte fetchValuesFromWoT(final String trusterID, final String trusteeID) throws Exception {
+	@Override public void prefetchWantedState(final OwnIdentity ownIdentity, final Identity identity) {
+		if(mIsUnitTest)
+			return;
+		final WoTOwnIdentity truster = (WoTOwnIdentity)ownIdentity;
+		final WoTIdentity trustee = (WoTIdentity)identity;
+		if(!areValuesKnown(truster.getID(), trustee.getID(), trustee instanceof WoTOwnIdentity))
+			fetchValuesLater(truster, trustee);
+	}
+
+	/**
+	 * Gets the score and trust of the trustee in the view of the truster from WoT, with one FCP message ({@code GetIdentity}), and
+	 * caches them. Does not cache them if a trust was set meanwhile: they might be from before it. Does not wait for WoT and takes no
+	 * lock of Freetalk.
+	 *
+	 * @return Completes with the trust in the reply, null if the truster does not trust the trustee. Fails if WoT failed, or with
+	 *     {@link WoTBusyException} if WoT is busy.
+	 */
+	private CompletableFuture<Byte> fetchValuesFromWoT(final String trusterID, final String trusteeID) {
 		final int trustChangeCount = mTrustChangeCount.get();
 
 		final SimpleFieldSet sfs = new SimpleFieldSet(true);
 		sfs.putOverwrite("Message", "GetIdentity");
 		sfs.putOverwrite("Truster", trusterID);
 		sfs.putOverwrite("Identity", trusteeID);
-		final SimpleFieldSet reply = sendFCPMessageBlocking(sfs, "Identity");
+		return request(sfs, "Identity").thenApply(reply -> cacheValues(trusterID, trusteeID, reply, trustChangeCount));
+	}
+
+	/**
+	 * Caches the score and trust of the reply of WoT to {@code GetIdentity}, see {@link #fetchValuesFromWoT(String, String)}.
+	 *
+	 * @param trustChangeCount The value of {@link #mTrustChangeCount} when the request was sent.
+	 * @return The trust in the reply, null if the truster does not trust the trustee.
+	 */
+	private Byte cacheValues(final String trusterID, final String trusteeID, final SimpleFieldSet reply, final int trustChangeCount) {
 		final String score = reply.get("Score");
 		final String trust = reply.get("Trust");
 		final Byte trustValue = (trust == null || trust.equals("null")) ? null : Byte.valueOf(trust);
@@ -893,28 +922,34 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * Fetches the values queued by {@link #fetchValuesLater(WoTOwnIdentity, WoTIdentity)}, one after the other, skipping the ones which
-	 * are known meanwhile, for example because the main loop polled WoT. Holds no lock of Freetalk. If WoT fails, drops the queue: the
-	 * next reads queue their values again.
+	 * Fetches the values queued by {@link #fetchValuesLater(WoTOwnIdentity, WoTIdentity)}, one after the other: each when WoT replied to
+	 * the previous one, without waiting for WoT. Skips the ones which are known meanwhile, for example because the main loop polled WoT.
+	 * Holds no lock of Freetalk. If WoT fails, drops the queue: the next reads queue their values again.
+	 *
+	 * @param fetched How many values were fetched by the previous calls of this job, for the log.
 	 */
-	private void fetchQueuedValues() {
-		int fetched = 0;
-		for(ValueRequest request; (request = mValuesToFetch.take()) != null; ) {
-			if(areValuesKnown(request.mTrusterID, request.mTrusteeID, request.mTrusteeIsOwnIdentity))
-				continue;
-			try {
-				fetchValuesFromWoT(request.mTrusterID, request.mTrusteeID);
-				++fetched;
-			} catch(NoSuchIdentityException e) {
-				// One of them was deleted in WoT, the garbage collection deletes it soon
-			} catch(Exception e) {
-				Logger.normal(this, "Fetching a score and trust from WoT failed, dropping the " + mValuesToFetch.size()
-					+ " queued ones, the next reads queue them again", e);
-				mValuesToFetch.clear();
+	private void fetchQueuedValues(final int fetched) {
+		ValueRequest request;
+		do {
+			request = mValuesToFetch.take();
+			if(request == null) {
+				// The job ends, see FetchQueue
+				if(fetched > 0 && logMINOR) Logger.minor(this, "Fetched " + fetched + " scores and trusts from WoT in the background");
 				return;
 			}
-		}
-		if(fetched > 0 && logMINOR) Logger.minor(this, "Fetched " + fetched + " scores and trusts from WoT in the background");
+		} while(areValuesKnown(request.mTrusterID, request.mTrusteeID, request.mTrusteeIsOwnIdentity));
+
+		fetchValuesFromWoT(request.mTrusterID, request.mTrusteeID).whenComplete((trust, failure) -> {
+			final Throwable cause = failure != null ? unwrap(failure) : null;
+			if(cause == null || cause instanceof NoSuchIdentityException) {
+				// NoSuchIdentityException: One of them was deleted in WoT, the garbage collection deletes it soon
+				fetchQueuedValues(cause == null ? fetched + 1 : fetched);
+			} else {
+				Logger.normal(this, "Fetching a score and trust from WoT failed, dropping the " + mValuesToFetch.size()
+					+ " queued ones, the next reads queue them again", cause);
+				mValuesToFetch.clear();
+			}
+		});
 	}
 
 	/** A pair queued in {@link WoTIdentityManager#mValuesToFetch}. Equal if the IDs are. */
@@ -953,7 +988,7 @@ public final class WoTIdentityManager extends IdentityManager
 		if(mIsUnitTest)
 			return 0;
 
-		final Byte value = fetchValuesFromWoT(truster.getID(), trustee.getID());
+		final Byte value = await(fetchValuesFromWoT(truster.getID(), trustee.getID()), "GetIdentity");
 		if(value == null)
 			throw new NotTrustedException(truster, trustee);
 		return value;
@@ -1090,6 +1125,16 @@ public final class WoTIdentityManager extends IdentityManager
 	 * @param selection See {@link #getReceivedTrustsCount(Identity, int)}.
 	 */
 	private int getTrustCountFromWoT(String message, String expectedReply, String identityID, int selection) throws Exception {
+		return await(requestTrustCount(message, expectedReply, identityID, selection), message);
+	}
+
+	/**
+	 * Sends {@code GetTrustersCount} or {@code GetTrusteesCount} to WoT, without waiting for the reply.
+	 *
+	 * @param selection See {@link #getReceivedTrustsCount(Identity, int)}.
+	 * @return Completes with the count. Fails if WoT failed, or with {@link WoTBusyException} if WoT is busy.
+	 */
+	private CompletableFuture<Integer> requestTrustCount(String message, String expectedReply, String identityID, int selection) {
 		SimpleFieldSet request = new SimpleFieldSet(true);
 		request.putOverwrite("Message", message);
 		request.putOverwrite("Identity", identityID);
@@ -1102,15 +1147,22 @@ public final class WoTIdentityManager extends IdentityManager
 		else
 			request.putOverwrite("Selection", "-");
 		
-		try {
-			SimpleFieldSet answer = sendFCPMessageBlocking(request, expectedReply);
-			return Integer.parseInt(answer.get("Value"));
-		}
-		catch(PluginNotFoundException e) {
-			throw new WoTDisconnectedException();
-		}
+		return request(request, expectedReply).thenApply(answer -> Integer.parseInt(answer.get("Value")));
 	}
 	
+	/**
+	 * Sends the four requests of the trust counts of the identity to WoT, one after the other, without waiting for WoT.
+	 *
+	 * @return Completes with the counts. Fails if WoT failed, or with {@link WoTBusyException} if WoT is busy.
+	 */
+	private CompletableFuture<TrustCounts> requestTrustCounts(final String identityID) {
+		return requestTrustCount("GetTrustersCount", "TrustersCount", identityID, 1)
+			.thenCompose(trustedBy -> requestTrustCount("GetTrustersCount", "TrustersCount", identityID, -1)
+			.thenCompose(distrustedBy -> requestTrustCount("GetTrusteesCount", "TrusteesCount", identityID, 1)
+			.thenCompose(trusts -> requestTrustCount("GetTrusteesCount", "TrusteesCount", identityID, -1)
+			.thenApply(distrusts -> new TrustCounts(trustedBy, distrustedBy, trusts, distrusts)))));
+	}
+
 	/** The amounts of trust values which an identity received and gave, see {@link WoTIdentityManager#getTrustCounts(Collection, long)}. */
 	public static final class TrustCounts {
 		/** The amount of identities which give it a trust of 0 or more. */
@@ -1206,41 +1258,44 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * Fetches the trust counts queued by {@link #getTrustCounts(Collection, long)}, one identity after the other, skipping the ones which
-	 * were fetched meanwhile, and wakes up the waiting readers. Holds no lock of Freetalk. If WoT fails, drops the queue and tells the
-	 * readers to stop waiting.
+	 * Fetches the trust counts queued by {@link #getTrustCounts(Collection, long)}, one identity after the other: each when WoT replied
+	 * to the previous one, without waiting for WoT. Skips the ones which were fetched meanwhile, and wakes up the waiting readers. Holds
+	 * no lock of Freetalk. If WoT fails, drops the queue and tells the readers to stop waiting.
 	 */
 	private void fetchQueuedTrustCounts() {
-		for(String identityID; (identityID = mTrustCountsToFetch.take()) != null; ) {
+		String identityID;
+		do {
+			identityID = mTrustCountsToFetch.take();
+			if(identityID == null)
+				return; // The job ends, see FetchQueue
 			synchronized(mTrustCounts) {
-				if(mTrustCounts.getFresh(identityID, CurrentTimeUTC.getInMillis()) != null)
-					continue;
+				if(mTrustCounts.getFresh(identityID, CurrentTimeUTC.getInMillis()) == null)
+					break;
 			}
+		} while(true);
 
-			try {
-				final TrustCounts counts = new TrustCounts(
-					getTrustCountFromWoT("GetTrustersCount", "TrustersCount", identityID, 1),
-					getTrustCountFromWoT("GetTrustersCount", "TrustersCount", identityID, -1),
-					getTrustCountFromWoT("GetTrusteesCount", "TrusteesCount", identityID, 1),
-					getTrustCountFromWoT("GetTrusteesCount", "TrusteesCount", identityID, -1));
-
+		final String fetchedID = identityID;
+		requestTrustCounts(fetchedID).whenComplete((counts, failure) -> {
+			final Throwable cause = failure != null ? unwrap(failure) : null;
+			if(cause == null) {
 				synchronized(mTrustCounts) {
-					mTrustCounts.put(identityID, counts, CurrentTimeUTC.getInMillis());
+					mTrustCounts.put(fetchedID, counts, CurrentTimeUTC.getInMillis());
 					mTrustCounts.notifyAll();
 				}
-			} catch(NoSuchIdentityException e) {
+				fetchQueuedTrustCounts();
+			} else if(cause instanceof NoSuchIdentityException) {
 				// Deleted in WoT, the garbage collection deletes it soon
-			} catch(Exception e) {
+				fetchQueuedTrustCounts();
+			} else {
 				Logger.normal(this, "Fetching trust counts from WoT failed, dropping the " + mTrustCountsToFetch.size()
-					+ " queued ones, the next pages queue them again", e);
+					+ " queued ones, the next pages queue them again", cause);
 				mTrustCountsToFetch.clear();
 				synchronized(mTrustCounts) {
 					++mTrustCountFetchFailureCount;
 					mTrustCounts.notifyAll();
 				}
-				return;
-		}
-		}
+			}
+		});
 	}
 	
 	public static final class IntroductionPuzzle {

@@ -5,6 +5,20 @@ your node ("Load a plugin from Freenet") with its key. The changes are listed in
 archives are for reading and comparing. To build a release, use a git clone of its tag: the Gradle build
 needs git.
 
+## 0.1-RC7 (2026-12-07)
+
+Seventh release candidate: Freetalk stays usable while WoT is busy for a long time. It sends nothing to
+WoT until WoT replied to a request which timed out, and its web interface waits at most 3 s for WoT
+(#68: #69, #70), see CHANGELOG.md.
+
+| File | SHA-256 | Hyphanet |
+|---|---|---|
+| Freetalk-0.1-RC7.jar (plugin) | `7123dbcd1321045afef9c4c8acc54022624d788ab0e052c94303a88bac46fdc9` | `CHK@BVmwD4TlrNy9FmCjSEe-yDlIsoIsvbNn5xPPnT6QnAA,fCkOtpO4lXveJInhw5jZ3FjMDn3ckj1U6g2fLesmB7k,AAMC--8/Freetalk-0.1-RC7.jar` |
+| Freetalk-0.1-RC7-src.zip (sources) | `d0ac0d5bcc5c95d4f17b90d45dc24f5969f6d49d82817539674a75ce25fe9b70` | `CHK@Y8w5C0ZmmbkeaFRineUR8iBngpIEXTtOkLntIm61NFQ,Ae8QrjjzebHgbemk0RoYmoIyJfH5MGYzMJQxOjYR5pg,AAMC--8/Freetalk-0.1-RC7-src.zip` |
+| Freetalk-0.1-RC6-to-0.1-RC7.diff.zip (diff from 0.1-RC6) | `4b1fcbf40aaca0c90aba586ad60491dd9169e7cf9721eb497a004989d4773ae1` | `CHK@pwc41oxAw4e0lNZBgdjqa8XYofOiLUmNdmnOCRREYSw,s2TzeR1yJoGDRQH9x8YWHuEHW-LsIQivPFIM5su6g9Q,AAMC--8/Freetalk-0.1-RC6-to-0.1-RC7.diff.zip` |
+
+Tag `v0.1-RC7` (`786d6f64`). Diff from 0.1-RC6: 14 files changed, 400 insertions(+), 13 deletions(-).
+
 ## 0.1-RC6 (2026-12-07)
 
 Sixth release candidate: Freetalk polls WoT every minute the way Sone does, and stays usable while WoT

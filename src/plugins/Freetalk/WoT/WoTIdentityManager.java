@@ -323,6 +323,20 @@ public final class WoTIdentityManager extends IdentityManager
 			}
 		};
 
+	/**
+	 * The IDs of the introduction puzzles which were solved recently, see
+	 * {@link #solveIntroductionPuzzle(WoTOwnIdentity, String, String)}: A fetch which WoT answered before it stored the solution
+	 * still returns the puzzle, {@link #fetchIntroductionPuzzles(WoTOwnIdentity, int)} drops it. Synchronized on
+	 * {@link #mIntroductionPuzzles}.
+	 */
+	private final LinkedHashMap<String, Boolean> mSolvedIntroductionPuzzles = new LinkedHashMap<String, Boolean>() {
+			private static final long serialVersionUID = 1L;
+
+			@Override protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+				return size() > INTRODUCTION_PUZZLE_CACHE_SIZE;
+			}
+		};
+
 	/** Fetches the trust counts queued in {@link #mTrustCountsToFetch}, see {@link #fetchQueuedTrustCounts()}. */
 	private final PrioRunnable mTrustCountsFetcher = new PrioRunnable() {
 		@Override public void run() {
@@ -1222,6 +1236,7 @@ public final class WoTIdentityManager extends IdentityManager
 			synchronized(mIntroductionPuzzles) {
 				mIntroductionPuzzleFetches.remove(ownIdentityID);
 				if(puzzles != null) {
+					puzzles.removeIf(puzzle -> mSolvedIntroductionPuzzles.containsKey(puzzle.ID));
 					mIntroductionPuzzles.put(ownIdentityID, puzzles);
 					for(IntroductionPuzzle puzzle : puzzles)
 						mIntroductionPuzzleCache.put(puzzle.ID, puzzle);
@@ -1290,6 +1305,7 @@ public final class WoTIdentityManager extends IdentityManager
 		});
 
 		synchronized(mIntroductionPuzzles) {
+			mSolvedIntroductionPuzzles.put(puzzleID, Boolean.TRUE);
 			final List<IntroductionPuzzle> puzzles = mIntroductionPuzzles.get(ownIdentity.getID());
 			if(puzzles != null) {
 				for(Iterator<IntroductionPuzzle> i = puzzles.iterator(); i.hasNext(); ) {

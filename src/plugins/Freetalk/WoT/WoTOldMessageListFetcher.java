@@ -391,7 +391,7 @@ public final class WoTOldMessageListFetcher extends TransferThread implements Me
 					break;
 					
 				default:
-					Logger.error(this, "Downloading MessageList " + state.getURI() + " failed.", e);
+					FetchFailureLog.log(this, "MessageList", state.getURI(), e);
 					break;
 			}
 		}

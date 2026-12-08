@@ -32,7 +32,7 @@ public final class WoTOwnIdentity extends WoTIdentity implements OwnIdentity {
 
 	/** The {@link FreenetURI} used to insert this identity's content to Freenet.
 	 *  Is a SSK insert URI. */
-	private final String mInsertURI;
+	private String mInsertURI;
 	
 	/**
 	 * If true then the identity is auto-subscribed to new boards when they are discovered

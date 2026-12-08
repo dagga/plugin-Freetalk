@@ -26,8 +26,17 @@ import freenet.support.Logger;
  * 
  * This is the base class for all classes which are stored in the Freetalk database.<br /><br />
  * 
- * It provides common functions which are needed for storing, updating, retrieving and deleting objects.
- * 
+ * It provides common functions which are needed for storing, updating, retrieving and deleting objects.<br /><br />
+ *
+ * The fields which are stored in the database, i.e. which are neither static nor transient, must
+ * not be final, also in the subclasses and in the classes of the objects which they store: db4o
+ * sets them by reflection when it reads an object from the database, and when it deactivates one.
+ * Java 26 warns about reflection which changes a final field, and a later Java version will deny
+ * it, see JEP 500 "Prepare to Make Final Mean Final". db4o ignores the exception which Java then
+ * throws, so the fields would silently stay null or 0. Fields which the code never changes after
+ * construction are thus final in the code only by convention. The database format does not depend
+ * on the modifiers of a field. See PersistentFieldsTest.
+ *
  * @author xor (xor@freenetproject.org)
  */
 public abstract class Persistent {
@@ -49,7 +58,7 @@ public abstract class Persistent {
 	 * It can be very useful for debugging purposes or sanitizing old databases.
 	 * Also it is needed in many cases for the UI.
 	 */
-	protected final Date mCreationDate = CurrentTimeUTC.get();
+	protected Date mCreationDate = CurrentTimeUTC.get();
 	
 	/**
 	 * The object used for locking transactions.

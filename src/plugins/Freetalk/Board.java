@@ -48,10 +48,10 @@ public class Board extends Persistent implements Comparable<Board> {
     /* Attributes, stored in the database */
     
     @IndexedField
-    private final String mID;
+    private String mID;
 
     @IndexedField
-    private final String mName;
+    private String mName;
     
     private String mDescription;
     
@@ -325,15 +325,15 @@ public class Board extends Persistent implements Comparable<Board> {
     public static final class DownloadedMessageLink extends Persistent {
     	
     	@IndexedField
-    	private final Board mBoard;
+    	private Board mBoard;
     	
     	@IndexedField
-    	private final int mIndex;
+    	private int mIndex;
     	
     	@IndexedField
-    	private final Message mMessage;
+    	private Message mMessage;
     	
-    	private final Identity mAuthor;
+    	private Identity mAuthor;
     	
     	private DownloadedMessageLink(Board myBoard, Message myMessage, int myIndex) {
     		if(myBoard == null) throw new NullPointerException();

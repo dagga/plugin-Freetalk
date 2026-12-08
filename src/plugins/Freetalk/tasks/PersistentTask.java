@@ -30,10 +30,10 @@ import freenet.support.codeshortification.IfNull;
 public abstract class PersistentTask extends Persistent {
 	
 	@IndexedField
-	protected final String mID;
+	protected String mID;
 	
 	@IndexedField
-	protected final OwnIdentity mOwner;
+	protected OwnIdentity mOwner;
 	
 	@IndexedField
 	protected long mNextProcessingTime;

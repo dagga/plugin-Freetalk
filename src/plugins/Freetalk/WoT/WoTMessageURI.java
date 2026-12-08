@@ -34,8 +34,8 @@ import freenet.support.codeshortification.IfNull;
 public final class WoTMessageURI extends MessageURI implements Cloneable {
 
 	/** Actually is a {@link FreenetURI} - stored as String to ease storage inside db4o. */
-	private final String mFreenetURI;
-	private final String mMessageID;
+	private String mFreenetURI;
+	private String mMessageID;
 
 	public WoTMessageURI(FreenetURI myFreenetURI, MessageID myMessageID) {
 		if(myFreenetURI == null)

@@ -32,9 +32,9 @@ import freenet.support.codeshortification.IfNull;
 @IndexedClass
 public final class SubscribedBoard extends Board {
 
-	private final OwnIdentity mSubscriber;
+	private OwnIdentity mSubscriber;
 	
-	private final Board mParentBoard;
+	private Board mParentBoard;
 	
 	/**
 	 * The description which the subscriber has specified for this Board. Null if he has not specified any.
@@ -1196,12 +1196,12 @@ public final class SubscribedBoard extends Board {
     	public static transient final int MAXIMAL_RETRY_DELAY_AT_RETRY_COUNT = (int)(Math.log(MAXIMAL_RETRY_DELAY / MINIMAL_RETRY_DELAY) / Math.log(2));
     	
     	@IndexedField
-    	protected final SubscribedBoard mBoard;
+    	protected SubscribedBoard mBoard;
     	
     	@IndexedField
-    	protected final Message mMessage;
+    	protected Message mMessage;
     	
-    	protected final Identity mAuthor;
+    	protected Identity mAuthor;
     	
     	protected Date mLastRetryDate;
     	
@@ -1336,15 +1336,15 @@ public final class SubscribedBoard extends Board {
     public static abstract class BoardMessageLink extends Persistent {
     	
     	@IndexedField
-    	protected final SubscribedBoard mBoard;
+    	protected SubscribedBoard mBoard;
     	
-    	protected final String mAuthorID;
-    	
-    	@IndexedField
-    	protected final String mThreadID;
+    	protected String mAuthorID;
     	
     	@IndexedField
-    	protected final String mMessageID;
+    	protected String mThreadID;
+    	
+    	@IndexedField
+    	protected String mMessageID;
     	
     	protected Message mMessage;
     	
@@ -1354,7 +1354,7 @@ public final class SubscribedBoard extends Board {
     	protected Date mDate;
     	
     	@IndexedField
-    	protected final int mIndex;
+    	protected int mIndex;
 
     	private boolean mWasRead = false;
 

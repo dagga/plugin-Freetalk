@@ -21,7 +21,7 @@ import freenet.support.codeshortification.IfNull;
  */
 public final class NewBoardTask extends PersistentTask {
 	
-	final String mBoardName;
+	String mBoardName;
 
 	public NewBoardTask(Board board) {
 		super(null);

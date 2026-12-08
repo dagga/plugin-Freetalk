@@ -804,12 +804,22 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	public synchronized void handleWotConnected() {
 		Logger.normal(this, "Connected to WoT plugin.");
 		wotConnected = true;
+		wotDisconnectionLogged = false;
 	}
 	
 	private boolean wotConnected;
 	
+	/**
+	 * True once {@link #handleWotDisconnected()} logged that WoT is not connected, until {@link #handleWotConnected()}: While WoT is
+	 * not loaded, every attempt to connect to it calls handleWotDisconnected(), every few seconds, which must not log it again.
+	 */
+	private boolean wotDisconnectionLogged;
+
 	public synchronized void handleWotDisconnected() {
-		Logger.normal(this, "Disconnected from WoT plugin");
+		if(!wotDisconnectionLogged) {
+			Logger.normal(this, "Disconnected from WoT plugin");
+			wotDisconnectionLogged = true;
+		}
 		wotConnected = false;
 	}
 	

@@ -10,6 +10,7 @@ import plugins.Freetalk.WoT.WoTIdentityManager.IntroductionPuzzle;
 import plugins.Freetalk.WoT.WoTIdentityManager.TrustCounts;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
 import plugins.Freetalk.exceptions.NoSuchTaskException;
+import plugins.Freetalk.exceptions.WoTDisconnectedException;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 import plugins.Freetalk.tasks.WoT.IntroduceIdentityTask;
 import freenet.clients.http.RedirectException;
@@ -25,6 +26,12 @@ public final class IntroduceIdentityPage extends TaskPage {
 	private final WoTIdentityManager mIdentityManager;
 	
 	private final boolean mWasPostponed;
+
+	/**
+	 * The amount of solutions which the user entered but which were not sent to WoT because it is busy or not loaded, see
+	 * {@link WoTIdentityManager#solveIntroductionPuzzle(WoTOwnIdentity, String, String)}: The page tells the user to enter them again.
+	 */
+	private final int mUnsentSolutionCount;
 	
 	public IntroduceIdentityPage(WebInterface myWebInterface, WoTOwnIdentity myViewer, String myTaskID, int numberOfPuzzles, BaseL10n _baseL10n) {
 		super(myWebInterface, myViewer, myTaskID, _baseL10n);
@@ -33,6 +40,7 @@ public final class IntroduceIdentityPage extends TaskPage {
 		
 		mNumberOfPuzzles = numberOfPuzzles;
 		mWasPostponed = false;
+		mUnsentSolutionCount = 0;
 	}
 
 	public IntroduceIdentityPage(WebInterface myWebInterface, WoTOwnIdentity viewer, HTTPRequest request, BaseL10n _baseL10n) {
@@ -49,6 +57,7 @@ public final class IntroduceIdentityPage extends TaskPage {
 				myTask.onHideForSomeTime();
 				mNumberOfPuzzles = 0;
 				mWasPostponed = true;
+				mUnsentSolutionCount = 0;
 				return;
 			}
 		}
@@ -58,11 +67,13 @@ public final class IntroduceIdentityPage extends TaskPage {
 		if(!request.isPartSet("SolvePuzzles")) {
 			// We received an invalid request
 			mNumberOfPuzzles = 0;
+			mUnsentSolutionCount = 0;
 			return;
 		}
 
 		// Not while holding the lock of the task manager: Each solution is sent to WoT, without waiting for WoT.
 		int solvedCount = 0;
+		int unsentCount = 0;
 		int idx = 0;
 
 		while(request.isPartSet("PuzzleID" + idx)) {
@@ -75,6 +86,11 @@ public final class IntroduceIdentityPage extends TaskPage {
 					mIdentityManager.solveIntroductionPuzzle((WoTOwnIdentity)mOwnIdentity, id, solution);
 					++solvedCount;
 				}
+				catch(WoTDisconnectedException e) {
+					// Also a WoTBusyException: The puzzle stays on the page, the user must enter the solution again later.
+					Logger.normal(this, "solveIntroductionPuzzle() failed, WoT is busy or not loaded", e);
+					++unsentCount;
+				}
 				catch(Exception e) {
 					/* The identity or the puzzle might have been deleted here */
 					Logger.error(this, "solveIntroductionPuzzle() failed", e);
@@ -82,6 +98,7 @@ public final class IntroduceIdentityPage extends TaskPage {
 			}
 			++idx;
 		}
+		mUnsentSolutionCount = unsentCount;
 
 		synchronized(taskManager) {
 			final IntroduceIdentityTask myTask = getTask(taskManager);
@@ -122,6 +139,11 @@ public final class IntroduceIdentityPage extends TaskPage {
 		}
 		
 		HTMLNode p;
+
+		if(mUnsentSolutionCount > 0) {
+			contentBox.addChild("p", "class", "error", l10n().getString("IntroduceIdentityPage.IntroduceIdentity.SolutionsNotSent",
+					"count", Integer.toString(mUnsentSolutionCount)));
+		}
 		
 		if(trusterCount > 0) {
 		    String trnsl = l10n().getString(

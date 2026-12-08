@@ -84,6 +84,7 @@ IntroduceIdentityPage.IntroduceIdentity.Postpone=Hide for 24 hours
 IntroduceIdentityPage.IntroduceIdentity.ReceivedNoTrust=You have received no trust values from other identities: your messages will not be seen by anyone!
 IntroduceIdentityPage.IntroduceIdentity.ReceivedLowTrust=You have received less than ${trustcount} trust values from other identities: your messages might not be seen by everyone.
 IntroduceIdentityPage.IntroduceIdentity.SolveAvailablePuzzles=Please solve the following puzzles so that you can be trusted by other identities. This will allow your messages to be visible to the most identities.
+IntroduceIdentityPage.IntroduceIdentity.SolutionsNotSent=The Web of Trust plugin is busy: ${count} of your solutions could not be sent. Please enter them again in a few minutes.
 IntroduceIdentityPage.IntroduceIdentity.SolvePuzzlesLater=For your messages to become visible to others, you will have to solve 'introduction puzzles'. Freetalk will show them to you as soon as they have been downloaded. This might take about 15 minutes.
 IntroduceIdentityPage.IntroduceIdentity.Submit=Submit
 IntroduceIdentityPage.TaskWasPostponed.Header=Identity introduction postponed

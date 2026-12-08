@@ -15,15 +15,22 @@ jobs:
       matrix:
         # TODO: Also test on Debian stable as that's what fred targets.
         # Unfortunately as of 2021-08-05 Debian is not available on GitHub Actions (yet?).
-        # Only Linux since 2026-12-02: Freetalk runs on the JVM inside fred, and the CI only runs
-        # unit tests, so other systems added little. On macOS some jobs were never started on every
-        # run ("not acquired by Runner of type hosted"), which made the CI fail for nothing.
+        # All Java versions on Linux, only the oldest and the newest on Windows and macOS: There are
+        # few macOS runners, with one job per Java version some jobs were never started ("not
+        # acquired by Runner of type hosted") and the CI failed although no test did.
         os: [ubuntu-latest]
         # 8 is $FREENET_MINIMUM_JAVA_VERSION currently.
-        # Unmaintained versions between 8 and 23 have been excluded.
-        # TODO: Code quality: 2024-10-30: Java 23 has been removed because fred doesn't compile
-        # there yet. Try again around March 2025 once Java 24 has been released.
-        java-version: [8, 11, 17, 21]
+        # Unmaintained versions between 8 and 25 have been excluded.
+        java-version: [8, 11, 17, 21, 25]
+        include:
+          - os: windows-latest
+            java-version: 8
+          - os: windows-latest
+            java-version: 25
+          - os: macos-latest
+            java-version: 8
+          - os: macos-latest
+            java-version: 25
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }}, Java ${{ matrix.java-version }}
     

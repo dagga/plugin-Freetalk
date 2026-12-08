@@ -93,7 +93,8 @@ public class PersistentTaskManager implements PrioRunnable, OwnIdentityDeletedCa
 	
 	public void terminate() {
 		if(logDEBUG) Logger.debug(this, "Terminating ...");
-		mTicker.shutdown();
+		if(mTicker != null) // Null in unit tests
+			mTicker.shutdown();
 		if(logDEBUG) Logger.debug(this, "Terminated.");
 	}
 	

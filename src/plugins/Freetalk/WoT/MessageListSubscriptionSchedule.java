@@ -1,0 +1,256 @@
+/* This code is part of Freenet. It is distributed under the GNU General
+ * Public License, version 2 (or at your option any later version). See
+ * http://www.gnu.org/ for further details of the GPL. */
+package plugins.Freetalk.WoT;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+/**
+ * Decides how the {@link WoTNewMessageListFetcher} looks for the new message lists of the identities, other than own identities, from
+ * which an own identity wants messages ("wanted" identities). Most of them never post: a permanent USK subscription for each of them
+ * costs a USK poller and the watched keys in the node, about 4,100 of them on a real node. So:
+ *
+ * <ul>
+ * <li>An identity which posted recently, i.e. whose newest known message is at most {@link #getActivePeriod()} old, gets a permanent
+ * subscription, as before: its next message list is found as fast as the node finds the next edition of a USK.</li>
+ * <li>The other wanted identities ("dormant") are checked one after the other: a check is a single USK lookup from the next
+ * unavailable message list index, which ends when the node has searched, and the fetch of the latest edition if it found one. Each
+ * dormant identity is checked once every {@link #getCheckPeriod()}, and at most {@link #getMaxRunningChecks()} checks run at a time.
+ * A check which finds a message list with a recent message makes the identity active: it is subscribed at the next
+ * {@link #update(long)}.</li>
+ * </ul>
+ *
+ * Expected delays, with the values chosen by {@link WoTNewMessageListFetcher}:
+ * <ul>
+ * <li>An identity which became wanted while Freetalk runs, for example by a trust given in WoT, is checked at the next update.</li>
+ * <li>After a restart, the first check of each dormant identity happens at a random time within one check period, to spread the
+ * load. The recent posters are subscribed at once.</li>
+ * <li>The first message list which a dormant identity inserts is found at its next check: at most one check period later, plus the
+ * duration of the check, provided the node completes the checks in time. If the node is slower, the checks wait for a free slot in
+ * the order in which they are due, and a round takes about (number of dormant identities) &times; (average duration of a check) /
+ * {@link #getMaxRunningChecks()}. A check is cancelled after {@link #getCheckTimeout()}.</li>
+ * <li>An identity stays subscribed until its newest message is older than the active period.</li>
+ * </ul>
+ *
+ * This class holds the state only, it does not fetch anything and does not depend on the node, so that it can be unit tested. It is
+ * not thread-safe: The fetcher synchronizes on itself when calling it.
+ */
+final class MessageListSubscriptionSchedule {
+
+	/** The changes which {@link #update(long)} asks the fetcher to make. The lists contain identity IDs. */
+	static final class Changes {
+		/** Subscribe permanently: The identity posted recently. */
+		final List<String> subscribe = new ArrayList<String>();
+		/** Cancel the subscription: The identity has not posted for the active period. It is dormant now. */
+		final List<String> unsubscribe = new ArrayList<String>();
+		/** Start a check, and call {@link MessageListSubscriptionSchedule#onCheckFinished(String, long)} when it ends. */
+		final List<String> startChecks = new ArrayList<String>();
+		/** Cancel the running check: It took longer than the check timeout. It counts as finished already. */
+		final List<String> cancelChecks = new ArrayList<String>();
+
+		boolean isEmpty() {
+			return subscribe.isEmpty() && unsubscribe.isEmpty() && startChecks.isEmpty() && cancelChecks.isEmpty();
+		}
+	}
+
+	/** The state of a wanted identity: Each wanted identity is in exactly one of these. */
+	enum State {
+		/** It has a permanent subscription. */
+		SUBSCRIBED,
+		/** It is dormant and a check is running. */
+		CHECKING,
+		/** It is dormant and waits for its next check, or for the update which subscribes it. */
+		WAITING
+	}
+
+	private final long mActivePeriod;
+	private final long mCheckPeriod;
+	private final long mCheckTimeout;
+	private final int mMaxRunningChecks;
+	private final Random mRandom;
+
+	/**
+	 * The date of the newest message of each identity, as far as known: from the message lists fetched since the start, and from the
+	 * database at the start. Never later than the time at which it was reported, see {@link #onPosted(String, long, long)}.
+	 * The message lists only hold the day of each message: such a date is 00:00 UTC of that day.
+	 */
+	private final HashMap<String, Long> mNewestMessageDates = new HashMap<String, Long>();
+
+	/** The wanted identities which have a permanent subscription. */
+	private final HashSet<String> mSubscribed = new HashSet<String>();
+
+	/** The wanted identities whose check is running, with the time at which it started. */
+	private final HashMap<String, Long> mRunningChecks = new HashMap<String, Long>();
+
+	/** The other wanted identities, with the time from which they should be checked. */
+	private final HashMap<String, Long> mNextCheckTimes = new HashMap<String, Long>();
+
+	/**
+	 * @param activePeriod An identity whose newest message is at most this old gets a permanent subscription.
+	 * @param checkPeriod Each dormant identity is checked once per this period.
+	 * @param checkTimeout A check which runs longer than this is cancelled.
+	 * @param maxRunningChecks At most this many checks run at a time.
+	 * @param random Spreads the first checks after a restart.
+	 */
+	MessageListSubscriptionSchedule(long activePeriod, long checkPeriod, long checkTimeout, int maxRunningChecks, Random random) {
+		if(activePeriod <= 0 || checkPeriod <= 0 || checkTimeout <= 0 || maxRunningChecks <= 0)
+			throw new IllegalArgumentException("The periods and the number of checks must be positive.");
+		mActivePeriod = activePeriod;
+		mCheckPeriod = checkPeriod;
+		mCheckTimeout = checkTimeout;
+		mMaxRunningChecks = maxRunningChecks;
+		mRandom = random;
+	}
+
+	long getActivePeriod() {
+		return mActivePeriod;
+	}
+
+	long getCheckPeriod() {
+		return mCheckPeriod;
+	}
+
+	long getCheckTimeout() {
+		return mCheckTimeout;
+	}
+
+	int getMaxRunningChecks() {
+		return mMaxRunningChecks;
+	}
+
+	/**
+	 * Adds a wanted identity. Does nothing if it is wanted already. It is subscribed or checked by the next {@link #update(long)}.
+	 *
+	 * @param spreadFirstCheck If false, the identity is checked at the next update, unless it posted recently: use it for an identity
+	 *     which became wanted while Freetalk runs. If true, the first check happens at a random time within one check period: use it for
+	 *     the identities which are wanted after a restart, so that they are not all checked at once.
+	 */
+	void add(String identityID, long now, boolean spreadFirstCheck) {
+		if(getState(identityID) != null)
+			return;
+		final long delay = spreadFirstCheck ? (long)(mRandom.nextDouble() * mCheckPeriod) : 0;
+		mNextCheckTimes.put(identityID, now + delay);
+	}
+
+	/**
+	 * Removes an identity which is not wanted anymore, and forgets its messages.
+	 * @return Its state before, so the caller knows whether to cancel a subscription or a check, or null if it was not wanted.
+	 */
+	State remove(String identityID) {
+		final State state = getState(identityID);
+		mSubscribed.remove(identityID);
+		mRunningChecks.remove(identityID);
+		mNextCheckTimes.remove(identityID);
+		mNewestMessageDates.remove(identityID);
+		return state;
+	}
+
+	/** @return The state of the given identity, or null if it is not wanted. */
+	State getState(String identityID) {
+		if(mSubscribed.contains(identityID))
+			return State.SUBSCRIBED;
+		if(mRunningChecks.containsKey(identityID))
+			return State.CHECKING;
+		if(mNextCheckTimes.containsKey(identityID))
+			return State.WAITING;
+		return null;
+	}
+
+	/**
+	 * Tells that the given identity has a message of the given date. May be called for identities which are not wanted yet, for
+	 * example with the messages in the database at the start.
+	 * A date later than now counts as now: An author can set any date, a date in the future would keep it subscribed for ever.
+	 */
+	void onPosted(String identityID, long messageDate, long now) {
+		final long date = Math.min(messageDate, now);
+		final Long previous = mNewestMessageDates.get(identityID);
+		if(previous == null || previous < date)
+			mNewestMessageDates.put(identityID, date);
+	}
+
+	/** Tells that the check of the given identity ended, whatever its result. Its next check is one check period later. */
+	void onCheckFinished(String identityID, long now) {
+		if(mRunningChecks.remove(identityID) != null)
+			mNextCheckTimes.put(identityID, now + mCheckPeriod);
+	}
+
+	/** @return True if the newest known message of the given identity is at most the active period old. */
+	boolean postedRecently(String identityID, long now) {
+		final Long date = mNewestMessageDates.get(identityID);
+		return date != null && date >= now - mActivePeriod;
+	}
+
+	/**
+	 * Computes the changes to make now, and assumes that the fetcher makes them: subscribes the identities which posted recently,
+	 * unsubscribes the ones which did not, cancels the checks which timed out and starts the checks which are due, the most overdue
+	 * first, as long as fewer than {@link #getMaxRunningChecks()} run. Should be called about once per minute.
+	 */
+	Changes update(long now) {
+		final Changes changes = new Changes();
+
+		for(String identityID : new ArrayList<String>(mSubscribed)) {
+			if(postedRecently(identityID, now))
+				continue;
+			mSubscribed.remove(identityID);
+			// The subscription watched it until now
+			mNextCheckTimes.put(identityID, now + mCheckPeriod);
+			changes.unsubscribe.add(identityID);
+		}
+
+		for(Map.Entry<String, Long> entry : new ArrayList<Map.Entry<String, Long>>(mRunningChecks.entrySet())) {
+			if(now - entry.getValue() < mCheckTimeout)
+				continue;
+			onCheckFinished(entry.getKey(), now);
+			changes.cancelChecks.add(entry.getKey());
+		}
+
+		// A running check of an identity which posted recently is left alone: onCheckFinished() makes it waiting, and the next update
+		// subscribes it.
+		final ArrayList<Map.Entry<String, Long>> due = new ArrayList<Map.Entry<String, Long>>();
+		for(Map.Entry<String, Long> entry : new ArrayList<Map.Entry<String, Long>>(mNextCheckTimes.entrySet())) {
+			final String identityID = entry.getKey();
+			if(postedRecently(identityID, now)) {
+				mNextCheckTimes.remove(identityID);
+				mSubscribed.add(identityID);
+				changes.subscribe.add(identityID);
+			} else if(entry.getValue() <= now)
+				due.add(entry);
+		}
+
+		Collections.sort(due, new Comparator<Map.Entry<String, Long>>() {
+			@Override public int compare(Map.Entry<String, Long> a, Map.Entry<String, Long> b) {
+				return Long.compare(a.getValue(), b.getValue());
+			}
+		});
+		for(Map.Entry<String, Long> entry : due) {
+			if(mRunningChecks.size() >= mMaxRunningChecks)
+				break;
+			mNextCheckTimes.remove(entry.getKey());
+			mRunningChecks.put(entry.getKey(), now);
+			changes.startChecks.add(entry.getKey());
+		}
+
+		return changes;
+	}
+
+	int getSubscribedCount() {
+		return mSubscribed.size();
+	}
+
+	int getRunningCheckCount() {
+		return mRunningChecks.size();
+	}
+
+	/** @return The number of wanted identities which are not subscribed: the dormant ones. */
+	int getDormantCount() {
+		return mRunningChecks.size() + mNextCheckTimes.size();
+	}
+
+}

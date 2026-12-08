@@ -6,13 +6,18 @@ package plugins.Freetalk.WoT;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.MalformedURLException;
+import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 
 import plugins.Freetalk.FetchFailedMarker;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.Identity;
 import plugins.Freetalk.IdentityManager;
+import plugins.Freetalk.Message.MessageID;
+import plugins.Freetalk.MessageList.MessageReference;
 import plugins.Freetalk.MessageListFetcher;
+import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.Persistent;
 import plugins.Freetalk.Persistent.IndexedClass;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
@@ -26,6 +31,10 @@ import freenet.client.FetchException;
 import freenet.client.FetchResult;
 import freenet.client.HighLevelSimpleClient;
 import freenet.client.async.ClientContext;
+import freenet.client.async.ClientGetCallback;
+import freenet.client.async.ClientGetState;
+import freenet.client.async.ClientGetter;
+import freenet.client.async.USKFetcherCallback;
 import freenet.client.async.USKManager;
 import freenet.client.async.USKRetriever;
 import freenet.client.async.USKRetrieverCallback;
@@ -34,16 +43,22 @@ import freenet.keys.USK;
 import freenet.node.PrioRunnable;
 import freenet.node.RequestClient;
 import freenet.node.RequestStarter;
+import freenet.support.CurrentTimeUTC;
 import freenet.support.Logger;
 import freenet.support.TrivialTicker;
 import freenet.support.api.Bucket;
 import freenet.support.codeshortification.IfNull;
 import freenet.support.io.Closer;
 import freenet.support.io.NativeThread;
+import freenet.support.io.ResumeFailedException;
 
 /**
- * Permanently subscribes to the {@link WoTMessageList} USKs of the own identities, and of the identities from which an own identity
- * wants messages, see {@link WoTIdentityManager#updateFetchedIdentities()}.
+ * Finds the new {@link WoTMessageList}s of the own identities, and of the identities from which an own identity wants messages, see
+ * {@link WoTIdentityManager#updateFetchedIdentities()}.
+ * 
+ * The own identities, and the wanted identities which posted recently, have a permanent subscription to their message list USK. The
+ * other wanted identities, most of which never post, are checked by a single USK lookup once per {@link #CHECK_PERIOD}, at most
+ * {@link #MAX_RUNNING_CHECKS} at a time, see {@link MessageListSubscriptionSchedule} for the rules and the expected delays.
  * 
  * TODO: This class was copy-pasted from plugins.WoT.IdentityFetcher and adapted & improved. The changes should be backported.
  *  
@@ -52,6 +67,30 @@ import freenet.support.io.NativeThread;
 public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRetrieverCallback, PrioRunnable, IdentityManager.ShouldFetchStateChangedCallback {
 
 	private static final long PROCESS_COMMANDS_DELAY = 60 * 1000;
+	
+	/**
+	 * A wanted identity whose newest message is at most this old has a permanent subscription. An author who posted in the last
+	 * 30 days is likely to post again soon, and there are few of them.
+	 * The dates come from the message lists, which only hold the day of each message, see {@link WoTMessageListXML}: A message
+	 * counts as posted at 00:00 UTC of its day, so its author stays subscribed for 29 to 30 days after it.
+	 */
+	private static final long ACTIVE_PERIOD = Freetalk.FAST_DEBUG_MODE ? (10 * 60 * 1000) : (30L * 24 * 60 * 60 * 1000);
+	
+	/**
+	 * Each wanted identity which did not post recently is checked once per this period: A new message list of such an identity is
+	 * found at most this late, if the node completes the checks in time. With about 4,000 such identities on a real node, that is
+	 * about 6 checks per minute.
+	 */
+	private static final long CHECK_PERIOD = Freetalk.FAST_DEBUG_MODE ? (3 * 60 * 1000) : (12 * 60 * 60 * 1000);
+	
+	/** A check which runs longer than this is cancelled. It is done again one {@link #CHECK_PERIOD} later. */
+	private static final long CHECK_TIMEOUT = Freetalk.FAST_DEBUG_MODE ? (2 * 60 * 1000) : (15 * 60 * 1000);
+	
+	/** At most this many checks run at a time, like the fetcher of old message lists. */
+	private static final int MAX_RUNNING_CHECKS = 32;
+	
+	/** How often the schedule is updated: subscriptions started and stopped, checks started and timed out. */
+	private static final long SCHEDULE_UPDATE_PERIOD = Freetalk.FAST_DEBUG_MODE ? (20 * 1000) : (60 * 1000);
 	
 	private final Freetalk mFreetalk;
 	private final WoTIdentityManager mIdentityManager;
@@ -69,6 +108,28 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 	 * if the WoT becomes large. We should instead ask the node whether we already have a request for the given SSK URI. 
 	 * Therefore, we should change the node to provide interfaces which serve the purposes of this HashMap. */
 	private final HashMap<String, USKRetriever> mRequests = new HashMap<String, USKRetriever>(1024); /* TODO: profile & tweak */
+	
+	/** Which wanted identities are subscribed and which are checked. Synchronized on this fetcher. */
+	private final MessageListSubscriptionSchedule mSchedule;
+	
+	/** The running checks, by identity ID. Synchronized on this fetcher. */
+	private final HashMap<String, Check> mChecks = new HashMap<String, Check>();
+	
+	/**
+	 * False until the first wanted identities were added to {@link #mSchedule}: After a restart, the identity manager asks to fetch
+	 * all of them at once. If they are more than {@link #MAX_RUNNING_CHECKS}, their first check is spread over one
+	 * {@link #CHECK_PERIOD}. Synchronized on this fetcher.
+	 */
+	private boolean mFirstWantedIdentitiesAdded = false;
+
+	/** True once {@link #stop()} was called: No subscription or check is started anymore. Synchronized on this fetcher. */
+	private boolean mStopped = false;
+	
+	private final Runnable mScheduleUpdater = new Runnable() {
+		@Override public void run() {
+			updateSchedule();
+		}
+	};
 	
 	private final TrivialTicker mTicker;
 	
@@ -100,6 +161,9 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		mTicker = new TrivialTicker(mFreetalk.getPluginRespirator().getNode().executor);
 		
 		mXML = myMessageListXML;
+		
+		mSchedule = new MessageListSubscriptionSchedule(ACTIVE_PERIOD, CHECK_PERIOD, CHECK_TIMEOUT, MAX_RUNNING_CHECKS,
+			mFreetalk.getPluginRespirator().getNode().fastWeakRandom);
 		
 		deleteAllCommands();
 		mIdentityManager.registerShouldFetchStateChangedCallback(this);
@@ -332,6 +396,34 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 			}
 		}
 		}
+		readRecentMessageDates();
+		mTicker.queueTimedJob(mScheduleUpdater, "FT NewMessageListFetcher schedule", SCHEDULE_UPDATE_PERIOD, false, true);
+	}
+	
+	/**
+	 * Tells {@link #mSchedule} the dates of the messages of the last {@link #ACTIVE_PERIOD} which are in the database, so that their
+	 * authors are subscribed at once after a restart, as soon as the identity manager asks to fetch them.
+	 */
+	private void readRecentMessageDates() {
+		final long now = CurrentTimeUTC.getInMillis();
+		int count = 0;
+		synchronized(this) {
+		synchronized(mMessageManager) {
+			final Query q = mDB.query();
+			q.constrain(MessageReference.class);
+			q.descend("mDate").constrain(new Date(now - ACTIVE_PERIOD)).smaller().not();
+			for(MessageReference reference : new Persistent.InitializingObjectSet<MessageReference>(mFreetalk, q)) {
+				try {
+					final String authorID = MessageID.construct(reference.getMessageID()).getAuthorID().toString();
+					mSchedule.onPosted(authorID, reference.getDate().getTime(), now);
+					++count;
+				} catch(RuntimeException e) {
+					Logger.error(this, "Reading the date of a message failed", e);
+				}
+			}
+		}
+		}
+		Logger.normal(this, "Messages of the last " + (ACTIVE_PERIOD / (60 * 1000)) + " minutes in the database: " + count);
 	}
 
 	@Override public void run() {
@@ -344,21 +436,31 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 				
 				for(FetcherCommand command : getCommands(AbortFetchCommand.class)) {
 					try {
-						abortFetch(command.getIdentityID());
+						stopFetching(command.getIdentityID());
 						command.deleteWithoutCommit();
 					} catch(Exception e) {
 						Logger.error(this, "Aborting fetch failed", e);
 					}
 				}
 				
+				final ArrayList<String> wantedIdentityIDs = new ArrayList<String>();
 				for(FetcherCommand command : getCommands(StartFetchCommand.class)) {
 					try {
-						fetch(command.getIdentityID());
+						if(fetch(command.getIdentityID()))
+							wantedIdentityIDs.add(command.getIdentityID());
 						command.deleteWithoutCommit();
 					} catch (Exception e) {
 						Logger.error(this, "Fetching identity failed", e);
 					}
 					
+				}
+				if(!wantedIdentityIDs.isEmpty()) {
+					// After a restart, the identity manager asks to fetch all wanted identities at once: spread their first checks
+					final boolean spread = !mFirstWantedIdentitiesAdded && wantedIdentityIDs.size() > MAX_RUNNING_CHECKS;
+					final long now = CurrentTimeUTC.getInMillis();
+					for(String identityID : wantedIdentityIDs)
+						mSchedule.add(identityID, now, spread);
+					mFirstWantedIdentitiesAdded = true;
 				}
 				
 				for(FetcherCommand command : getCommands(UpdateEditionHintCommand.class)) {
@@ -380,16 +482,226 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		}
 		}
 		}
+		updateSchedule(); // Subscribes to or checks the new wanted identities now
 	}
 	
-	private synchronized void fetch(String identityID) throws Exception {
+	/**
+	 * Subscribes to the given identity if it is an own identity. The caller adds the other ones, the wanted identities, to
+	 * {@link #mSchedule}, which decides at the next {@link #updateSchedule()} whether they are subscribed or checked.
+	 * @return True if it is a wanted identity, false if it is an own identity or was deleted already.
+	 */
+	private synchronized boolean fetch(String identityID) throws Exception {
 		try {
 			synchronized(mIdentityManager) {
 				WoTIdentity identity = mIdentityManager.getIdentity(identityID);
-				fetch(identity);
+				if(identity instanceof OwnIdentity) {
+					fetch(identity);
+					return false;
+				}
+				return true;
 			}
 		} catch (NoSuchIdentityException e) {
 			Logger.normal(this, "Fetching identity failed, it was deleted already.", e);
+			return false;
+		}
+	}
+	
+	/** Stops fetching the given identity: aborts its subscription or its check, and removes it from {@link #mSchedule}. */
+	private synchronized void stopFetching(String identityID) {
+		final MessageListSubscriptionSchedule.State state = mSchedule.remove(identityID);
+		final Check check = mChecks.remove(identityID);
+		if(check != null)
+			check.cancel();
+		// Own identities are not in the schedule and always subscribed
+		if(state == null || state == MessageListSubscriptionSchedule.State.SUBSCRIBED)
+			abortFetch(identityID);
+	}
+	
+	/**
+	 * Makes the changes which {@link MessageListSubscriptionSchedule#update(long)} asks for: subscribes to the wanted identities which
+	 * posted recently, unsubscribes from the other ones, and starts and cancels checks. Runs every {@link #SCHEDULE_UPDATE_PERIOD}.
+	 */
+	private void updateSchedule() {
+		try {
+			synchronized(this) {
+			synchronized(mIdentityManager) {
+			synchronized(mMessageManager) {
+				if(mStopped)
+					return;
+				final long now = CurrentTimeUTC.getInMillis();
+				final MessageListSubscriptionSchedule.Changes changes = mSchedule.update(now);
+				
+				for(String identityID : changes.unsubscribe)
+					abortFetch(identityID);
+				
+				for(String identityID : changes.cancelChecks) {
+					final Check check = mChecks.remove(identityID);
+					if(check != null)
+						check.cancel();
+				}
+				
+				for(String identityID : changes.subscribe) {
+					try {
+						fetch(mIdentityManager.getIdentity(identityID));
+					} catch(Exception e) {
+						Logger.error(this, "Subscribing to the message lists failed for " + identityID, e);
+					}
+				}
+				
+				for(String identityID : changes.startChecks) {
+					try {
+						startCheck(mIdentityManager.getIdentity(identityID));
+					} catch(Exception e) {
+						Logger.error(this, "Checking the message lists failed for " + identityID, e);
+						mChecks.remove(identityID);
+						mSchedule.onCheckFinished(identityID, now);
+					}
+				}
+				
+				if(!changes.isEmpty() || logMINOR) {
+					Logger.normal(this, "Message list subscriptions: " + mRequests.size() + " (started " + changes.subscribe.size()
+						+ ", stopped " + changes.unsubscribe.size() + "); identities which did not post recently: "
+						+ mSchedule.getDormantCount() + ", checks running: " + mSchedule.getRunningCheckCount() + " (started "
+						+ changes.startChecks.size() + ", timed out " + changes.cancelChecks.size() + ")");
+				}
+			}
+			}
+			}
+		} finally {
+			mTicker.queueTimedJob(mScheduleUpdater, "FT NewMessageListFetcher schedule", SCHEDULE_UPDATE_PERIOD, false, true);
+		}
+	}
+	
+	/** Starts a {@link Check} of the given wanted identity, from the index after its latest fetched message list. */
+	private synchronized void startCheck(WoTIdentity identity) throws MalformedURLException {
+		final USK usk;
+		synchronized(mMessageManager) {
+			usk = USK.create(WoTMessageList.generateURI(identity, mMessageManager.getUnavailableNewMessageListIndex(identity)));
+		}
+		final Check check = new Check(identity.getID(), usk);
+		mChecks.put(identity.getID(), check);
+		if(logDEBUG) Logger.debug(this, "Checking " + usk);
+		check.start();
+	}
+	
+	/**
+	 * A check of a wanted identity which did not post recently: a single USK lookup from the index after its latest fetched message list,
+	 * which ends when the node has searched, then the fetch of the latest edition if the lookup found one. Unlike a subscription, it
+	 * leaves no USK poller and no watched keys in the node. Tells {@link #mSchedule} when it ends.
+	 */
+	private final class Check implements USKFetcherCallback, ClientGetCallback {
+		
+		private final String mIdentityID;
+		
+		private final USK mUSK;
+		
+		/** Synchronized on the fetcher. */
+		private ClientGetState mLookup = null;
+		
+		/** The fetch of the edition which the lookup found. Synchronized on the fetcher. */
+		private ClientGetter mGetter = null;
+		
+		/** The edition which the lookup found. Synchronized on the fetcher. */
+		private long mEdition = -1;
+		
+		Check(String identityID, USK usk) {
+			mIdentityID = identityID;
+			mUSK = usk;
+		}
+		
+		/** Must be called while holding the lock of the fetcher. */
+		void start() {
+			mLookup = mUSKManager.getFetcher(mUSK, mClient.getFetchContext(), false, false, false, this, false, mClientContext, false);
+			mLookup.schedule(mClientContext);
+		}
+		
+		/** Cancels the lookup or the fetch. Must be called while holding the lock of the fetcher, after removing it from mChecks. */
+		void cancel() {
+			if(mGetter != null)
+				mGetter.cancel(mClientContext);
+			else if(mLookup != null)
+				mLookup.cancel(mClientContext);
+		}
+		
+		/** Must be called while holding the lock of the fetcher. */
+		private boolean isRunning() {
+			return mChecks.get(mIdentityID) == this;
+		}
+		
+		private void finish() {
+			synchronized(WoTNewMessageListFetcher.this) {
+				if(!isRunning())
+					return; // Cancelled
+				mChecks.remove(mIdentityID);
+				mSchedule.onCheckFinished(mIdentityID, CurrentTimeUTC.getInMillis());
+			}
+		}
+		
+		@Override public void onFoundEdition(long edition, USK key, ClientContext context, boolean metadata, short codec, byte[] data,
+				boolean newKnownGood, boolean newSlotToo) {
+			synchronized(WoTNewMessageListFetcher.this) {
+				if(!isRunning())
+					return;
+				if(edition >= mUSK.suggestedEdition) {
+					if(logDEBUG) Logger.debug(WoTNewMessageListFetcher.this, "Check found edition " + edition + " of " + mUSK);
+					mEdition = edition;
+					final FetchContext fetchContext = mClient.getFetchContext();
+					fetchContext.maxSplitfileBlockRetries = 2;
+					fetchContext.maxNonSplitfileRetries = 2;
+					fetchContext.maxOutputLength = WoTMessageListXML.MAX_XML_SIZE;
+					try {
+						// A SSK, to disallow redirects
+						mGetter = mClient.fetch(mUSK.copy(edition).getURI().sskForUSK(), WoTMessageListXML.MAX_XML_SIZE, this,
+							fetchContext, RequestStarter.UPDATE_PRIORITY_CLASS);
+						return;
+					} catch(FetchException e) {
+						Logger.error(WoTNewMessageListFetcher.this, "Fetching the message list found by a check failed: " + mUSK, e);
+					}
+				}
+			}
+			finish();
+		}
+		
+		/** The lookup found no edition. */
+		@Override public void onFailure(ClientContext context) {
+			finish();
+		}
+		
+		@Override public void onCancelled(ClientContext context) {
+			finish();
+		}
+		
+		@Override public void onSuccess(FetchResult result, ClientGetter state) {
+			final long edition;
+			synchronized(WoTNewMessageListFetcher.this) {
+				edition = mEdition;
+			}
+			final FreenetURI uri = mUSK.copy(edition).getURI();
+			Logger.normal(WoTNewMessageListFetcher.this, "Fetched WoTMessageList found by a check: " + uri);
+			onMessageListFetched(uri, result);
+			finish();
+		}
+		
+		@Override public void onFailure(FetchException e, ClientGetter state) {
+			if(e.getMode() != FetchException.FetchExceptionMode.CANCELLED)
+				Logger.normal(WoTNewMessageListFetcher.this, "Fetching the message list found by a check failed: " + state.getURI(), e);
+			finish();
+		}
+		
+		@Override public void onResume(ClientContext context) throws ResumeFailedException {
+			throw new ResumeFailedException("Checks are not persistent");
+		}
+		
+		@Override public RequestClient getRequestClient() {
+			return mRequestClient;
+		}
+		
+		@Override public short getPollingPriorityNormal() {
+			return RequestStarter.UPDATE_PRIORITY_CLASS;
+		}
+		
+		@Override public short getPollingPriorityProgress() {
+			return RequestStarter.UPDATE_PRIORITY_CLASS;
 		}
 	}
 
@@ -512,6 +824,7 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		if(logDEBUG) Logger.debug(this, "Trying to stop all requests");
 		
 		mTicker.shutdown();
+		mStopped = true;
 		
 		USKRetriever[] retrievers = mRequests.values().toArray(new USKRetriever[mRequests.size()]);		
 		int counter = 0;		 
@@ -521,6 +834,10 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 			 ++counter;
 		}
 		mRequests.clear();
+		
+		for(Check check : mChecks.values())
+			check.cancel();
+		mChecks.clear();
 		
 		if(logDEBUG) Logger.debug(this, "Stopped " + counter + " current requests");
 	}
@@ -561,9 +878,19 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		final FreenetURI uri = origUSK.getURI().setSuggestedEdition(edition);
 		
 		Logger.normal(this, "Fetched WoTMessageList: " + uri);
-
+		onMessageListFetched(uri, result);
+	}
+	
+	/**
+	 * Parses and stores the given fetched message list, and tells {@link #mSchedule} the date of its newest message: an author who
+	 * posted recently gets a permanent subscription.
+	 * Must be called without holding the lock of the identity manager or of the message manager.
+	 */
+	private void onMessageListFetched(FreenetURI uri, FetchResult result) {
 		Bucket bucket = null;
 		InputStream inputStream = null;
+		String authorID = null;
+		long newestMessageDate = Long.MIN_VALUE;
 		
 		try {
 			bucket = result.asBucket();
@@ -575,6 +902,9 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 				synchronized(mMessageManager) {
 					try {
 						WoTMessageList list = mXML.decode(mFreetalk, identity, uri, inputStream);
+						authorID = identity.getID();
+						for(MessageReference reference : list)
+							newestMessageDate = Math.max(newestMessageDate, reference.getDate().getTime());
 						mMessageManager.onMessageListReceived(list);
 					}
 					catch (Exception e) {
@@ -593,6 +923,12 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		finally {
 			Closer.close(inputStream);
 			Closer.close(bucket);
+		}
+		
+		if(authorID != null && newestMessageDate != Long.MIN_VALUE) {
+			synchronized(this) {
+				mSchedule.onPosted(authorID, newestMessageDate, CurrentTimeUTC.getInMillis());
+			}
 		}
 	}
 

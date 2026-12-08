@@ -2,6 +2,55 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## 0.1 (version 22)
+
+First release of this fork which is not a release candidate. Compared with 0.1-RC8: fixes found while
+testing 0.1-RC8 on fred 1507 and fred-ng, the introduction puzzles while WoT is busy (#79), and the
+preparation for Java versions which deny changes to final fields by reflection (#6).
+
+### Changes
+
+- Java 26 and later warn when reflection changes a final field, and a later Java will deny it
+  (JEP 500). db4o sets the stored fields of the objects which it reads, and ignored the error, so
+  Freetalk would have read its objects with empty fields. The fields which db4o stores are no longer
+  `final` (#97), and the embedded db4o no longer writes the fields of `java.lang.Enum` into the enum
+  constants (#98). On Java 26 and later the unit tests run with `--illegal-final-field-mutation=deny`.
+- When WoT is busy, the introduction page no longer drops the solutions silently: it says how many
+  were not sent and asks to enter them again in a few minutes (#104).
+- A puzzle which was solved while the puzzles were being fetched is no longer shown again (#106).
+- `WoTNewMessageListFetcher.stop()` threw a `ConcurrentModificationException` when checks were
+  running: unloading Freetalk then stopped its termination, and the checks kept their USK lookups in
+  the node (#108).
+- When Freetalk refuses to start, its termination skips the parts which were never created instead of
+  logging one `NullPointerException` per part (#99).
+- The replies of WoT which arrive after Freetalk was unloaded are ignored (#102).
+- The loss of the connection to WoT is logged once, not every 5 seconds (#100).
+- An introduction task whose owner's number of trusters is not known yet waits for it, and is no
+  longer logged as an error (#101).
+- A request for a stylesheet which does not exist answers 404 instead of 500 with a stack trace
+  (#107).
+- CI: Linux with Java 8, 11, 17, 21 and 25, Windows with Java 8 and 25. macOS with Java 8 and 25 runs
+  weekly or by hand (#96, #105).
+
+### Compatibility
+
+- The database format stays version 4, as in 0.1-RC8: db4o does not store the modifiers of a field.
+  0.1-RC8 and 0.1 can open each other's database.
+
+### Tested
+
+- Unit tests: 141 (CI on Linux and Windows).
+- A build of the same code (`v0.1-RC8-28-g6bf7`, version 22) ran on a fred-ng node, where it replaced
+  0.1-RC8 on the same database, and was tested on a second machine before the release.
+- Introduction puzzles while the lock of WoT is held by a test plugin, on two isolated nodes (fred
+  1507, WoT 0.4.5 build0021): #104 and #106.
+
+### Known limitations
+
+- Those of 0.1-RC8: a rating can still keep WoT busy for a long time, which needs a change in WoT.
+- Not tested on a node with Java 8, 17 or 25, nor on Windows and macOS apart from the unit tests
+  (#80). The introduction puzzles are not fully tested yet (#79).
+
 ## 0.1-RC8 (version 21)
 
 Freetalk never waits for WoT anymore: its requests to WoT are asynchronous (#78). Freetalk also keeps

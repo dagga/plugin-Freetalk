@@ -5,6 +5,22 @@ your node ("Load a plugin from Freenet") with its key. The changes are listed in
 archives are for reading and comparing. To build a release, use a git clone of its tag: the Gradle build
 needs git.
 
+## 0.1-RC8 (2026-12-08)
+
+Eighth release candidate: Freetalk never waits for WoT, its requests are asynchronous (#78: #87 to #90,
+#92, #93). Fewer permanent USK subscriptions (#82: #91), FCP server through fred's current plugin API
+(#77: #86), message texts without leading tabs (#73: #74), wizard step parsing (#75: #84), and a
+renamed database field (#76: #85). The database format changes from 3 to 4: 0.1-RC7 and older refuse
+an upgraded database, see CHANGELOG.md.
+
+| File | SHA-256 | Hyphanet |
+|---|---|---|
+| Freetalk-0.1-RC8.jar (plugin) | `0b283a70d5f1110d9d4d70b98e3bb04d7c4485c4562bcafe02fb3be1304a6863` | `CHK@-5CxnoXzp9NHHvN~fRrnWToiXETaMDH2Hl-ObeDRU5s,PCmrl7kWWkFVYMdfaEksbmARyujABlxymOXiFpSJs~I,AAMC--8/Freetalk-0.1-RC8.jar` |
+| Freetalk-0.1-RC8-src.zip (sources) | `aff4ac904a3f44cb50c7147fc19f9b36707ff583506f8135012d66059047321a` | `CHK@GkjiucJ9-8CHqkAIRvqrAXeRGDFG8lPN204nx2VRpPM,s5RPcmK7Dn-xhlIreVhPD1zxWasmz4lL4vAH-jcXUNE,AAMC--8/Freetalk-0.1-RC8-src.zip` |
+| Freetalk-0.1-RC7-to-0.1-RC8.diff.zip (diff from 0.1-RC7) | `dac104aeb3493c71048421db9510a2e1052cb774fa6f0a1556cdaf4eea6f2cc6` | `CHK@0c054EM9T9q1Rt0ufE2Gq26rfx1~QGkpOLiORSYJMdQ,CXkoeq8hMIrjOa6Q6s1CV6GH2pc1h-sxzgaaFu~neF4,AAMC--8/Freetalk-0.1-RC7-to-0.1-RC8.diff.zip` |
+
+Tag `v0.1-RC8` (`8e1f0882`). Diff from 0.1-RC7: 33 files changed, 3587 insertions(+), 986 deletions(-).
+
 ## 0.1-RC7 (2026-12-07)
 
 Seventh release candidate: Freetalk stays usable while WoT is busy for a long time. It sends nothing to

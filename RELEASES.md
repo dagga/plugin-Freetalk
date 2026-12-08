@@ -5,6 +5,21 @@ your node ("Load a plugin from Freenet") with its key. The changes are listed in
 archives are for reading and comparing. To build a release, use a git clone of its tag: the Gradle build
 needs git.
 
+## 0.1 (2026-12-08)
+
+First release which is not a release candidate. Fixes found while testing 0.1-RC8 on fred 1507 and
+fred-ng (#99 to #102, #107, #108), introduction puzzles while WoT is busy (#79: #104, #106), and stored
+fields which a later Java will not let db4o set (#6: #97, #98). The database format stays 4, as in
+0.1-RC8, see CHANGELOG.md.
+
+| File | SHA-256 | Hyphanet |
+|---|---|---|
+| Freetalk-0.1.jar (plugin) | `58326e42e45fcc46c6e2ad41cadcf8fcc0f5dd65777687f2e671cecb0458c5ff` | `CHK@AM4XeRKKEePsOJJFICvSHGGkz2oVF1wRl6zIbqh0qyI,HCv6wYBm~LFbfSEndFr6ayy2s6gdsdU-lOYUhn1j4Go,AAMC--8/Freetalk-0.1.jar` |
+| Freetalk-0.1-src.zip (sources) | `d79025dadf737adfa65e5cc9faa87666d74f481ff043dbf80486722d43610ee0` | `CHK@aPk~dt-v2Vw1WpITq6aWjtq-gCiBhOJ3ugB42CSFS8c,I6LWNz7t-Jrb9ccab4LZd09LgPh3DWmxyG1RaFSWMwU,AAMC--8/Freetalk-0.1-src.zip` |
+| Freetalk-0.1-RC8-to-0.1.diff.zip (diff from 0.1-RC8) | `a21608a841e6873fb0280e0e7e57154ae9fbb82287652fda89005096949f69a4` | `CHK@juTV0HBGu~sBGuzSac4O28v1saaqszmsySq72KoqdxM,ikLzqPzRrBWovBN-8SwT6SUfJL3c0xyhDloz2y8z9nE,AAMC--8/Freetalk-0.1-RC8-to-0.1.diff.zip` |
+
+Tag `v0.1` (`dbf70244`). Diff from 0.1-RC8: 35 files changed, 960 insertions(+), 164 deletions(-).
+
 ## 0.1-RC8 (2026-12-08)
 
 Eighth release candidate: Freetalk never waits for WoT, its requests are asynchronous (#78: #87 to #90,

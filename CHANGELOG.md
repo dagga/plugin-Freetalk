@@ -2,6 +2,79 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## 0.1-RC8 (version 21)
+
+Freetalk never waits for WoT anymore: its requests to WoT are asynchronous (#78). Freetalk also keeps
+far fewer permanent USK subscriptions (#82), answers FCP requests through fred's current plugin API
+(#77), and fixes the display of message texts (#73) and smaller bugs (#75, #76).
+
+### Changes
+
+- Requests to WoT are sent with the asynchronous `FCPPluginConnection.send()` and their replies are
+  matched by identifier. WoT counts as busy when a request which needs its lock has had no reply for
+  3 s: Freetalk then sends nothing else but one probe until WoT replies. The poll runs at once when
+  WoT is free again, at most one poll is outstanding, and the trust changes of ratings, the fetchers
+  and the pages no longer wait for WoT. A reply which never arrives no longer stops the requests for
+  2 hours: a request is considered lost 5 minutes after WoT replied to a later one (#87, #88, #89,
+  #90, #92, #93).
+- Fixed: when adding the messages of a board to a subscription failed on an author whose score was
+  not known yet, the messages added before the failure were never shown in the subscription. These
+  retries are now logged at NORMAL level instead of as errors (#90).
+- Permanent USK subscriptions are kept only for own identities and for authors whose newest message
+  is at most 30 days old. Every other wanted author is checked once every 12 hours by a single USK
+  lookup, at most 32 at a time, which leaves nothing running in the node; an author found to have
+  posted is subscribed again (#91).
+- The FCP server of Freetalk uses `ServerSideFCPMessageHandler`. `FredPluginFCP` is kept, deprecated,
+  for plugins which use the legacy `PluginTalker` (#86).
+- The text of a message was shown with tabs before its first line and empty lines before the Reply
+  button: fred indents the HTML of `div` and `td`, and the text is shown with `pre-wrap` (#74).
+- The identity creation wizard no longer throws `NumberFormatException` on an invalid `Step`
+  parameter: it shows the first step (#84).
+- `SubscribedBoard.mDescription` no longer shadows `Board.mDescription`: it is renamed
+  `mSubscriberDescription` in the database (#85).
+
+### Changes for users
+
+- The thread page shows the last known trust counts and scores at once, or "?" until a reload.
+- Rating an author whose trust was not fetched yet fails with "Not fetched from WoT yet": retry a few
+  seconds later. The reply page says when the trust is still being fetched.
+- The introduction page shows the puzzles of the last fetch: on the first visit there may be none
+  until a reload.
+- Creating an identity still waits for WoT, at most 3 s in the web interface and 1 minute over FCP.
+- A new message of an author who did not post for 30 days can take up to 12 hours to appear. Authors
+  who posted recently are found as fast as before.
+
+### Compatibility
+
+- The database format changes from 3 to 4. 0.1-RC7 and older refuse a database opened by this
+  version: to go back, restore a backup of the database made before the upgrade.
+- Every `FCPPluginReply` of Freetalk now has a top-level `Success=true|false` field, which fred adds
+  to replies; the other fields are unchanged. Plugins which call Freetalk with
+  `FCPPluginConnection.sendSynchronous()` only receive the last message of the replies made of
+  several messages (`List*`): they should use `send()`.
+
+### Tested
+
+- Unit tests on Java 8, 11, 17 and 21 (CI): 132 tests.
+- Isolated node (fred 1507, WoT 0.4.5 build0021) with a test plugin which holds the lock of WoT for
+  300 s: the pages answered in 0.01 to 0.2 s, a rating was sent to WoT once and applied when WoT
+  replied after 298 s, and the poll resumed in the same second.
+- Two connected isolated nodes, with the delays of #91 shortened in the test build: an author whose
+  newest message was older than the limit was checked, not subscribed; his new message was found by a
+  check about 2 minutes after its insertion and he was subscribed again; the number of USK fetchers of the
+  node went back to its previous value after each check.
+- FCP on fred 1507, before and after #86: the replies of the read and write messages were identical
+  apart from the `Success` field.
+- A copy of a real format 3 database (22 subscribed boards) was upgraded to format 4 with its values
+  kept; a build of the previous code then refused it as expected.
+
+### Known limitations
+
+- Those of 0.1-RC7: a rating can still keep WoT busy for a long time, which needs a change in WoT.
+- Not tested on a node: introduction puzzles, and subscribing while the score of an author is not
+  known yet (unit tests only). The load of a real node with about 4,100 wanted identities was not
+  measured after #91.
+
 ## 0.1-RC7 (version 20)
 
 Freetalk stays usable while WoT is busy for a long time (#68). Seen on the real node with 0.1-RC6: a

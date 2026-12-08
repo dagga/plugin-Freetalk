@@ -2,7 +2,21 @@
 # versions.
 # Beyond being run on commits & PRs it's also run under certain conditions by cron-*.yml
 name: CI
-on: [push, pull_request, workflow_call] # workflow_call is for the workflow files cron-*.yml
+on:
+  push:
+  pull_request:
+  workflow_call: # For the workflow files cron-*.yml
+    inputs:
+      macos:
+        description: 'Also run on macOS'
+        type: boolean
+        default: false
+  workflow_dispatch: # Run by hand, e.g. with macOS: Actions > CI > Run workflow
+    inputs:
+      macos:
+        description: 'Also run on macOS'
+        type: boolean
+        default: false
 
 env:
   # Also adapt the "matrix" section below when changing this.
@@ -15,22 +29,15 @@ jobs:
       matrix:
         # TODO: Also test on Debian stable as that's what fred targets.
         # Unfortunately as of 2021-08-05 Debian is not available on GitHub Actions (yet?).
-        # All Java versions on Linux, only the oldest and the newest on Windows and macOS: There are
-        # few macOS runners, with one job per Java version some jobs were never started ("not
-        # acquired by Runner of type hosted") and the CI failed although no test did.
+        # All Java versions on Linux, only the oldest and the newest on Windows and macOS.
+        # macOS only when asked for (input "macos", e.g. by cron-weekly.yml or by hand): There are
+        # few macOS runners, jobs were often never started ("not acquired by Runner of type hosted")
+        # and the CI of pushes and pull requests failed although no test did.
         os: [ubuntu-latest]
         # 8 is $FREENET_MINIMUM_JAVA_VERSION currently.
         # Unmaintained versions between 8 and 25 have been excluded.
         java-version: [8, 11, 17, 21, 25]
-        include:
-          - os: windows-latest
-            java-version: 8
-          - os: windows-latest
-            java-version: 25
-          - os: macos-latest
-            java-version: 8
-          - os: macos-latest
-            java-version: 25
+        include: ${{ fromJSON(inputs.macos && '[{"os":"windows-latest","java-version":8},{"os":"windows-latest","java-version":25},{"os":"macos-latest","java-version":8},{"os":"macos-latest","java-version":25}]' || '[{"os":"windows-latest","java-version":8},{"os":"windows-latest","java-version":25}]') }}
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }}, Java ${{ matrix.java-version }}
     

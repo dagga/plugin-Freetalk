@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URL;
 import java.net.URLConnection;
 
 import plugins.Freetalk.Board;
@@ -713,7 +714,12 @@ public final class WebInterface {
 			try {
 				String cssFilename = uri.getPath();
 				cssFilename = cssFilename.substring((Freetalk.PLUGIN_URI + "/css/").length());
-				URLConnection cssUrlConnection = getClass().getResource("/plugins/Freetalk/ui/web/css/" + cssFilename).openConnection();
+				URL cssURL = getClass().getResource("/plugins/Freetalk/ui/web/css/" + cssFilename);
+				if(cssURL == null) {
+					sendErrorPage(context, 404, "Not found", "There is no stylesheet called " + cssFilename + ".");
+					return;
+				}
+				URLConnection cssUrlConnection = cssURL.openConnection();
 				cssUrlConnection.setUseCaches(false);
 				cssInputStream = cssUrlConnection.getInputStream();
 				if (cssInputStream != null) {

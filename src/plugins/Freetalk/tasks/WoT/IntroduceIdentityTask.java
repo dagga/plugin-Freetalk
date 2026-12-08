@@ -135,8 +135,13 @@ public class IntroduceIdentityTask extends OwnMessageTask {
 				int minimumTrusterCount = mFreetalk.getConfig().getInt(Configuration.MINIMUM_TRUSTER_COUNT); 
 				
 				// ... and if he has not received enough trust values.
-				if(trusterCount == null)
-					throw new Exception("The amount of trusters was not fetched from WoT yet, see prepareProcessing()");
+				if(trusterCount == null) {
+					// Not an error: WoT is not loaded, or did not reply yet to the request of prepareProcessing().
+					mNextProcessingTime = now + PROCESSING_INTERVAL_SHORT;
+					Logger.normal(this, "The amount of trusters of the owner of " + this + " was not fetched from WoT yet,"
+						+ " trying again in " + (PROCESSING_INTERVAL_SHORT / (60 * 1000)) + " minutes");
+					return;
+				}
 
 				if(trusterCount < minimumTrusterCount) {
 					mPuzzlesToSolve = minimumTrusterCount * 2;  

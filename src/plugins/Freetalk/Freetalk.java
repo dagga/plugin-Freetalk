@@ -6,6 +6,7 @@ package plugins.Freetalk;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.util.function.Consumer;
 
 import plugins.Freetalk.WoT.WoTIdentity;
 import plugins.Freetalk.WoT.WoTIdentityManager;
@@ -821,90 +822,25 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		return false;
 	}
 
+	/**
+	 * Terminates the parts of Freetalk and closes the database. Also called by {@link #runPlugin(PluginRespirator)} if the startup
+	 * failed, for example because the database format is newer than this Freetalk: Then the parts which were not created yet are null,
+	 * and are skipped.
+	 */
 	@Override public void terminate() {
 		if(logDEBUG) Logger.debug(this, "Terminating Freetalk ...");
 		
-		/* We use single try/catch blocks so that failure of termination of one service does not prevent termination of the others */
-		try {
-			mWebInterface.terminate();
-		}
-		catch(Exception e) {
-			Logger.error(this, "Error during termination.", e);
-		}
-		
-		if (mNNTPServer != null) {
-    		try {
-		        mNNTPServer.terminate();
-    		}
-    		catch(Exception e) {
-    			Logger.error(this, "Error during termination.", e);
-    		}
-		}
-		
-        try {
-            mFCPInterface.terminate();
-        }
-        catch(Exception e) {
-            Logger.error(this, "Error during termination.", e);
-        }
-		
-		/* WebInterface is stateless and does not need to be terminated */
-		
-        try {
-        	mTaskManager.terminate();
-        }
-        catch(Exception e) {
-        	Logger.error(this, "Error during termination.", e);	
-        }
-        
-		try {
-			mMessageListInserter.terminate();
-		}
-		catch(Exception e) {
-			Logger.error(this, "Error during termination.", e);
-		}
-		
-		try {
-			mOldMessageListFetcher.terminate();
-		}
-		catch(Exception e) {
-			Logger.error(this, "Error during termination.", e);
-		}
-		
-		try {
-			mNewMessageListFetcher.stop();
-		}
-		catch(Exception e) {
-			Logger.error(this, "Error during termination.", e);
-		}
-		
-		try {
-			mMessageInserter.terminate();
-		}
-		catch(Exception e) {
-			Logger.error(this, "Error during termination.", e);
-		}
-		
-		try {
-			mMessageFetcher.terminate();
-		}
-		catch(Exception e) {
-			Logger.error(this, "Error during termination.", e);
-		}
-		
-		try {
-			mMessageManager.terminate();
-		}
-		catch(Exception e) {
-			Logger.error(this, "Error during termination.", e);
-		}
-		
-		try {
-			mIdentityManager.terminate();
-		}
-		catch(Exception e) {
-			Logger.error(this, "Error during termination.", e);
-		}
+		terminate(mWebInterface, WebInterface::terminate);
+		terminate(mNNTPServer, FreetalkNNTPServer::terminate);
+		terminate(mFCPInterface, FCPInterface::terminate);
+		terminate(mTaskManager, PersistentTaskManager::terminate);
+		terminate(mMessageListInserter, WoTMessageListInserter::terminate);
+		terminate(mOldMessageListFetcher, WoTOldMessageListFetcher::terminate);
+		terminate(mNewMessageListFetcher, WoTNewMessageListFetcher::stop);
+		terminate(mMessageInserter, WoTMessageInserter::terminate);
+		terminate(mMessageFetcher, WoTMessageFetcher::terminate);
+		terminate(mMessageManager, WoTMessageManager::terminate);
+		terminate(mIdentityManager, WoTIdentityManager::terminate);
 
 		try {
 			closeDatabase();
@@ -913,6 +849,21 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		}
 		
 		if(logDEBUG) Logger.debug(this, "Freetalk plugin terminated.");
+	}
+
+	/**
+	 * Terminates one part of Freetalk for {@link #terminate()}, unless it is null because it was not created. Logs its failure instead
+	 * of throwing, so it does not prevent the termination of the other parts.
+	 */
+	private <T> void terminate(final T part, final Consumer<T> termination) {
+		if(part == null)
+			return;
+
+		try {
+			termination.accept(part);
+		} catch(Exception e) {
+			Logger.error(this, "Error during termination of " + part.getClass().getSimpleName(), e);
+		}
 	}
 	
 	/**

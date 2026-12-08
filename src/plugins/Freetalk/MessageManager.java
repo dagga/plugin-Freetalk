@@ -220,7 +220,8 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 
 	public void terminate() {
 		if(logDEBUG) Logger.debug(this, "Stopping ..."); 
-		mTicker.shutdown();
+		if(mTicker != null) // Null in unit tests
+			mTicker.shutdown();
 		if(logDEBUG) Logger.debug(this, "Stopped.");
 	}
 	

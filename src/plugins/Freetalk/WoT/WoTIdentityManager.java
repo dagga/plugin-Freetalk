@@ -217,6 +217,12 @@ public final class WoTIdentityManager extends IdentityManager
 
 	/** True if the main loop did not poll because WoT was busy: {@link #onWoTAvailable()} then polls at once. */
 	private volatile boolean mPollSkippedWhileBusy = false;
+
+	/**
+	 * Set by {@link #terminate()}: The replies of WoT which arrive later are ignored, see
+	 * {@link #handlePluginFCPMessage(FCPPluginConnection, FCPPluginMessage)}.
+	 */
+	private volatile boolean mTerminated = false;
 	
 	/**
 	 * The instance of WoT to which {@link #mConnection} was opened.
@@ -1957,6 +1963,12 @@ public final class WoTIdentityManager extends IdentityManager
 			FCPPluginMessage message) {
 
 		if(message.isReplyMessage()) {
+			if(mTerminated) {
+				// The connection outlives Freetalk, and WoT may reply to a request long after it was sent, for example while the node
+				// shuts down. Using the reply would access the closed database, and load classes from the closed JAR of Freetalk.
+				Logger.normal(this, "Ignoring a reply from WoT which arrived after Freetalk was terminated: " + message);
+				return null;
+			}
 			if(mPendingRequests.onReply(message, CurrentTimeUTC.getInMillis()) == null) {
 				// For example the reply to a request which was failed when its connection was dropped
 				Logger.warning(this, "Reply from WoT to an unknown request, maybe one which failed meanwhile: " + message);
@@ -2216,6 +2228,7 @@ public final class WoTIdentityManager extends IdentityManager
 
 	@Override public void terminate() {
 		if(logDEBUG) Logger.debug(this, "Terminating ...");
+		mTerminated = true;
 		if(mTicker != null) // Null in unit tests
 			mTicker.shutdown();
 		if(logDEBUG) Logger.debug(this, "Terminated.");

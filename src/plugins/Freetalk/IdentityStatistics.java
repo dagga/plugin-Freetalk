@@ -17,7 +17,7 @@ import freenet.support.Logger;
 public final class IdentityStatistics extends Persistent {
 	
 	@IndexedField
-	private final Identity mIdentity;
+	private Identity mIdentity;
 
 	/**
 	 * The index of the latest message list which is available for this identity.

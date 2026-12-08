@@ -49,12 +49,12 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 	protected String mID; /* Not final because OwnMessageList.incrementInsertIndex() might need to change it */
 	
 	@IndexedField
-	protected final Identity mAuthor;
+	protected Identity mAuthor;
 	
 	@IndexedField
 	protected long mIndex; /* Not final because OwnMessageList.incrementInsertIndex() might need to change it */
 	
-	protected final ArrayList<MessageReference> mMessages;
+	protected ArrayList<MessageReference> mMessages;
 
 
 	@Override
@@ -174,17 +174,17 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 		private MessageList mMessageList = null;
 		
 		@IndexedField
-		private final String mMessageID;
+		private String mMessageID;
 		
 		/** Actually is a {@link FreenetURI} - stored as String to ease storage inside db4o. */
 		@IndexedField
-		private final String mFreenetURI;
+		private String mFreenetURI;
 		
 		@IndexedField
-		private final Board mBoard;
+		private Board mBoard;
 		
 		@IndexedField
-		private final Date mDate;
+		private Date mDate;
 		
 		@IndexedField
 		private boolean mWasDownloaded = false;
@@ -367,7 +367,7 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 	public static final class MessageListFetchFailedMarker extends FetchFailedMarker {
 
 		@IndexedField
-		private final String mMessageListID;
+		private String mMessageListID;
 		
 		
 		public MessageListFetchFailedMarker(MessageList myMessageList, Reason myReason, Date myDate, Date myDateOfNextRetry) {
@@ -407,7 +407,7 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 	public static final class MessageFetchFailedMarker extends FetchFailedMarker {
 
 		@IndexedField
-		private final MessageReference mMessageReference;
+		private MessageReference mMessageReference;
 		
 		
 		public MessageFetchFailedMarker(MessageReference myMessageReference, Reason myReason, Date myDate, Date myDateOfNextRetry) {

@@ -34,14 +34,14 @@ public class WoTIdentity extends Persistent implements Identity {
 	/* Attributes, stored in the database. */
 	
 	@IndexedField
-	private final String mID;
+	private String mID;
     
 	/** The {@link FreenetURI} used to fetch this identity from Freenet.
 	 *  Is a SSK request URI. */
-	private final String mRequestURI;
+	private String mRequestURI;
 	
 	/** The nickname of this Identity */
-	private final String mNickname;
+	private String mNickname;
 	
 	/**
 	 * Used for garbage collecting old identities which are not returned by the WoT plugin anymore.

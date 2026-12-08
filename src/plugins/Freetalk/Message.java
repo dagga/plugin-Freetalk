@@ -75,7 +75,7 @@ public abstract class Message extends Persistent {
 	 * The ID of the message. Format: Hex encoded author routing key + "@" + hex encoded random UUID.
 	 */
 	@IndexedField /* IndexedField because it is our primary key */
-	protected final String mID;
+	protected String mID;
 
 	protected MessageList mMessageList; /* Not final because OwnMessages are assigned to message lists after a certain delay */
 
@@ -84,68 +84,68 @@ public abstract class Message extends Persistent {
 	 * Notice that the message referenced by this URI might NOT be a thread itself - you are allowed to reply to a message saying that the message is a thread
 	 * even though it is a reply to a different thread. Doing this is called forking a thread.
 	 */
-	protected final MessageURI mThreadURI;
+	protected MessageURI mThreadURI;
 
 	/**
 	 * The parent thread ID which was calculated from {@link mThreadURI}
 	 */
 	@IndexedField /* IndexedField for being able to query all messages of a thread */
-	protected final String mThreadID;
+	protected String mThreadID;
 
 	/**
 	 * The URI of the message to which this message is a reply. Null if it is a thread.
 	 */
-	protected final MessageURI mParentURI;
+	protected MessageURI mParentURI;
 
 	/**
 	 * The parent message ID which was calculated from {@link mParentURI}
 	 */
 	@IndexedField /* IndexedField for being able to get all replies to a message */
-	protected final String mParentID;
+	protected String mParentID;
 
 	/**
 	 * The boards to which this message was posted, in alphabetical order.
 	 */
-	protected final Board[] mBoards; 
+	protected Board[] mBoards; 
 	
-	protected final Board mReplyToBoard;
+	protected Board mReplyToBoard;
 
-	protected final Identity mAuthor;
+	protected Identity mAuthor;
 
-	protected final String mTitle;
+	protected String mTitle;
 
 	/**
 	 * The date when the message was written in <strong>UTC time</strong>.
 	 */
-	protected final Date mDate;
+	protected Date mDate;
 
-	protected final String mText;
+	protected String mText;
 
 	/**
 	 * The attachments of this message, in the order in which they were received in the original message.
 	 */
-	protected final Attachment[] mAttachments;
+	protected Attachment[] mAttachments;
 
 	public static class Attachment extends Persistent {
 		private Message mMessage;
 		
 		/** Actually is a {@link FreenetURI} - stored as String to ease storage inside db4o. */
-		private final String mFreenetURI;
+		private String mFreenetURI;
 		
 		/**
 		 * We store the filename - which is stored in the URI as well - for fast database searches. 
 		 */
 		@IndexedField
-		private final String mFilename; 
+		private String mFilename; 
 		
 		/**
 		 * We store the MIME-Type as String for fast database searches.
 		 */
 		@IndexedField
-		private final String mMIMEType;
+		private String mMIMEType;
 		
 		@IndexedField
-		private final long mSize; /* Size in bytes, -1 if unknown */
+		private long mSize; /* Size in bytes, -1 if unknown */
 		
 		// TODO: Maybe store some hashes.
 		

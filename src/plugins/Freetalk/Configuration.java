@@ -66,12 +66,12 @@ public final class Configuration extends Persistent {
 	/**
 	 * The {@link HashMap} that contains all {@link String} configuration parameters
 	 */
-	private final HashMap<String, String> mStringParams;
+	private HashMap<String, String> mStringParams;
 	
 	/**
 	 * The {@link HashMap} that contains all {@link Integer} configuration parameters
 	 */
-	private final HashMap<String, Integer> mIntParams;
+	private HashMap<String, Integer> mIntParams;
 	
 	/* These booleans are used for preventing the construction of log-strings if logging is disabled (for saving some cpu cycles) */
 	

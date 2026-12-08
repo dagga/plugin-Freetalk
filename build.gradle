@@ -228,6 +228,12 @@ test {
 	if(JavaVersion.current().getMajorVersion().toInteger() >= 9)
 		jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED'
 	
+	// db4o sets the stored fields by reflection. Java 26 warns if that changes a final field, a
+	// later Java will deny it, see JEP 500. Deny it in the tests already, so PersistentFieldsTest
+	// notices if a stored field is final: db4o ignores the exception, so the field stays empty.
+	if(JavaVersion.current().getMajorVersion().toInteger() >= 26)
+		jvmArgs '--illegal-final-field-mutation=deny'
+	
 	maxHeapSize = "512m"
 	maxParallelForks = Runtime.runtime.availableProcessors()
 	forkEvery = 1 // One VM per test, for safety and probably needed for maxParallelForks to work

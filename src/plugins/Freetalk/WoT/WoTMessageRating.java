@@ -38,7 +38,7 @@ import freenet.support.Logger;
 //@IndexedField // I can't think of any query which would need to get all WoTMessageRating objects.
 public final class WoTMessageRating extends MessageRating {
 
-	private final byte mValue;
+	private byte mValue;
 
 	/**
 	 * True if {@link #mTrustToSet} must still be sent to WoT.

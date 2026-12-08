@@ -172,7 +172,7 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 	public static abstract class FetcherCommand extends Persistent {
 		
 		@IndexedField
-		private final String mIdentityID;
+		private String mIdentityID;
 
 
 		protected FetcherCommand(String myIdentityID) {

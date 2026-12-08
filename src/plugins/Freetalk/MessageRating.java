@@ -28,19 +28,19 @@ public abstract class MessageRating extends Persistent {
 	 * The {@link OwnIdentity} which has assigned this rating. 
 	 */
 	@IndexedField
-	private final OwnIdentity mRater;
+	private OwnIdentity mRater;
 
 	/**
 	 * The affected {@link Message}.
 	 */
 	@IndexedField
-	private final Message mMessage;
+	private Message mMessage;
 	
 	/**
 	 * The author of the affected {@link Message}
 	 */
 	@IndexedField
-	private final Identity mMessageAuthor;
+	private Identity mMessageAuthor;
 
 
 	/**

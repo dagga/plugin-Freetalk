@@ -71,7 +71,17 @@ tasks.register('relocateDb4oSources', Copy) {
 	// The names of fields, see above. In FieldMetadata and TypeHandlerAspect.
 	def fieldNames = [ 'translator.getClass().getName()', '_typeHandler.getClass().getName()' ]
 	def fieldNamesFound = [:]
-	doFirst { fieldNames.each { fieldNamesFound[it] = 0 } }
+
+	// db4o stores an enum constant as an object with the fields of java.lang.Enum. When it opens
+	// the database it binds the stored objects to the constants of the enum, and reads the stored
+	// fields into the constants. The fields name and ordinal are final: Java 26 warns about changing
+	// them by reflection, a later Java will deny it, see JEP 500. And Enum.hash of Java >= 21 would
+	// get the value of a previous run. So db4o doesn't set the fields of java.lang.Enum anymore,
+	// the JVM has set them. The database format is unchanged. In JdkField.set().
+	def enumFieldSet = 'field.set(onObject, attribute);'
+	def enumFieldSetFound = 0
+
+	doFirst { fieldNames.each { fieldNamesFound[it] = 0 } ; enumFieldSetFound = 0 }
 	filter { line ->
 		line = line.replace('com.db4o', db4oPackage)
 		fieldNames.each { name ->
@@ -80,11 +90,18 @@ tasks.register('relocateDb4oSources', Copy) {
 				line = line.replace(name, name + ".replace(\"${db4oPackage}.\", \"com.db4o.\")")
 			}
 		}
+		if(line.contains(enumFieldSet)) {
+			enumFieldSetFound++
+			line = line.replace(enumFieldSet,
+				"if(field.getDeclaringClass() != Enum.class) ${enumFieldSet}")
+		}
 		return line
 	}
 	doLast {
 		if(fieldNamesFound.values().any { it != 1 })
 			throw new GradleException("db4o changed, check renaming of fields: $fieldNamesFound")
+		if(enumFieldSetFound != 1)
+			throw new GradleException("db4o changed, check JdkField.set(): $enumFieldSetFound")
 	}
 }
 

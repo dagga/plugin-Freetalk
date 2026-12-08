@@ -835,9 +835,11 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		}
 		mRequests.clear();
 		
-		for(Check check : mChecks.values())
-			check.cancel();
+		// Cancelling a check can call its finish() in this thread, which removes it from mChecks: Empty mChecks first.
+		final Check[] checks = mChecks.values().toArray(new Check[mChecks.size()]);
 		mChecks.clear();
+		for(Check check : checks)
+			check.cancel();
 		
 		if(logDEBUG) Logger.debug(this, "Stopped " + counter + " current requests");
 	}

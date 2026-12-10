@@ -680,6 +680,60 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		assertEquals(0, mMessageManager.getNotInsertedOwnMessages(mOwnIdentities[2]).size());
 	}
 	
+	/** Makes the message list fetch failures of the given editions of the author, and lets them expire. */
+	@SuppressWarnings("unchecked")
+	private List<MessageListFetchFailedMarker> expiredMessageListFetchFailures(WoTOwnIdentity author, int amount) {
+		for(int i = 1; i <= amount; ++i)
+			mMessageManager.onMessageListFetchFailed(author, WoTMessageList.assembleURI(author.getRequestURI(), i), FetchFailedMarker.Reason.DataNotFound);
+		final Query q = db.query();
+		q.constrain(MessageListFetchFailedMarker.class);
+		final ArrayList<MessageListFetchFailedMarker> markers = new ArrayList<MessageListFetchFailedMarker>(q.execute());
+		assertEquals(amount, markers.size());
+		synchronized(Persistent.transactionLock(db)) {
+			for(MessageListFetchFailedMarker marker : markers) {
+				marker.initializeTransient(mFreetalk);
+				marker.setDateOfNextRetry(marker.getDate());
+				marker.setAllowRetryNow(false); // Needed for clearExpiredFetchFailedMarkers to process the marker
+				marker.storeWithoutCommit();
+			}
+			Persistent.checkedCommit(db, this);
+		}
+		return markers;
+	}
+
+	/**
+	 * Clearing many expired fetch failures: each marker allows a retry and keeps existing, and the ghost message list of each failed
+	 * message list fetch is deleted, so the fetchers try again.
+	 */
+	@SuppressWarnings("unchecked")
+	public void testClearManyExpiredFetchFailedMarkers() {
+		final List<MessageListFetchFailedMarker> markers = expiredMessageListFetchFailures(mOwnIdentities[0], 120);
+		Query q = db.query();
+		q.constrain(MessageList.class);
+		assertEquals(120, q.execute().size());
+
+		mMessageManager.clearExpiredFetchFailedMarkers();
+
+		q = db.query();
+		q.constrain(MessageListFetchFailedMarker.class);
+		final ObjectSet<MessageListFetchFailedMarker> result = q.execute();
+		assertEquals(120, result.size());
+		for(MessageListFetchFailedMarker marker : result) {
+			marker.initializeTransient(mFreetalk);
+			assertTrue(marker.isRetryAllowedNow());
+			assertTrue(markers.contains(marker));
+		}
+		q = db.query();
+		q.constrain(MessageList.class);
+		assertEquals(0, q.execute().size());
+
+		// Nothing is expired anymore: a second run changes nothing
+		mMessageManager.clearExpiredFetchFailedMarkers();
+		q = db.query();
+		q.constrain(MessageListFetchFailedMarker.class);
+		assertEquals(120, q.execute().size());
+	}
+
 	public void testOnMessageFetchFailed() {
 		
 	}

@@ -398,7 +398,7 @@ public final class WoTIdentityManager extends IdentityManager
 		super(myFreetalk);
 		mIsUnitTest = true;
 		mTicker = null;
-		mRandom = null;
+		mRandom = new Random(); // For the fetch IDs and the period of the garbage collection
 		mPollExecutor = null;
 	}
 	
@@ -1363,7 +1363,7 @@ public final class WoTIdentityManager extends IdentityManager
 	 * 
 	 * Takes and frees the lock of this identity manager for each identity to allow other threads to access it meanwhile.
 	 */
-	private void importIdentities(final WoTScoreSnapshot snapshot) {
+	void importIdentities(final WoTScoreSnapshot snapshot) { // Package-private for the unit tests
 		final HashSet<String> receivedIDs = snapshot.getImportableIdentityIDs();
 		final HashSet<String> knownIDs;
 		synchronized(this) {
@@ -1762,7 +1762,7 @@ public final class WoTIdentityManager extends IdentityManager
 	 *
 	 * @param contextFailedIDs The own identities to which adding the Freetalk context failed: They are not imported.
 	 */
-	private void parseOwnIdentities(SimpleFieldSet params, Set<String> contextFailedIDs) {
+	void parseOwnIdentities(SimpleFieldSet params, Set<String> contextFailedIDs) { // Package-private for the unit tests
 		Logger.normal(this, "Parsing received own identities...");
 	
 		int idx;
@@ -1832,7 +1832,7 @@ public final class WoTIdentityManager extends IdentityManager
 		Logger.normal(this, "parseOwnIdentities() received " + idx + " identities. Ignored " + ignoredCount + "; New: " + newCount );
 	}
 
-	private void garbageCollectIdentities() {
+	void garbageCollectIdentities() { // Package-private for the unit tests
 		garbageCollectIdentities(true);
 		garbageCollectIdentities(false);
 	}

@@ -1956,23 +1956,32 @@ public final class SubscribedBoard extends Board {
 			mWasThreadRead = false;
 		}
 		
+		/**
+		 * Stores only the links whose state changes, and commits only if one changed: The thread page calls it at each view, and a commit
+		 * with changes syncs the database to the disk while holding the lock of db4o, which every page needs.
+		 */
 		private void changeThreadAndRepliesReadStateAndCommit(boolean newReadState) {
 			checkedActivate(1);
 			
 			synchronized(mBoard) {
 			synchronized(Persistent.transactionLock(mDB)) {
 				try {
-					// Mark this object as unread
-					if(newReadState) {
-						markAsRead();
-						markThreadAsRead();
-					} else {
-						markAsUnread();
-						markThreadAsUnread();
-					}
+					boolean changed = false;
 					
-					mWasThreadRead = newReadState;
-					storeWithoutCommit();
+					// Mark this object as unread
+					if(wasRead() != newReadState || mWasThreadRead != newReadState) {
+						if(newReadState) {
+							markAsRead();
+							markThreadAsRead();
+						} else {
+							markAsUnread();
+							markThreadAsUnread();
+						}
+						
+						mWasThreadRead = newReadState;
+						storeWithoutCommit();
+						changed = true;
+					}
 
 					// Mark its replies as unread
 					for(BoardReplyLink reference : getBoard().getAllThreadReplies(mThreadID, false)) {
@@ -1983,10 +1992,12 @@ public final class SubscribedBoard extends Board {
 							else 
 								reference.markAsUnread();
 							reference.storeWithoutCommit();
+							changed = true;
 						}
 					}
 
-					checkedCommit(this);
+					if(changed)
+						checkedCommit(this);
 				}
 				catch(RuntimeException e) {
 					checkedRollbackAndThrow(e);

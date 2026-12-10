@@ -745,6 +745,10 @@ public final class WebInterface {
 
 	}
 
+	/**
+	 * Gets the own identity of the session. Does not take the lock of the identity manager, which every page needs: a background task
+	 * which holds it for long, for example the garbage collection of the identities, would block all pages.
+	 */
 	private OwnIdentity getLoggedInOwnIdentity(ToadletContext context) throws RedirectException {
 		try {
 			Session session = mSessionManager.useSession(context);
@@ -752,7 +756,7 @@ public final class WebInterface {
 			if(session == null)
 				throw new RedirectException(logIn);
 			
-			return mFreetalk.getIdentityManager().getOwnIdentity(session.getUserID());
+			return mFreetalk.getIdentityManager().getOwnIdentityWithoutLock(session.getUserID());
 		} catch(NoSuchIdentityException e) {
 			Logger.warning(this, "Session is invalid, the own identity was deleted already.", e);
 			mSessionManager.deleteSession(context);

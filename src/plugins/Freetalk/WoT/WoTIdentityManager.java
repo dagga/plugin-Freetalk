@@ -697,10 +697,25 @@ public final class WoTIdentityManager extends IdentityManager
 		return getIdentity(WoTIdentity.getIDFromURI(uri));
 	}
 
-	@SuppressWarnings("unchecked")
 	@Override public synchronized WoTOwnIdentity getOwnIdentity(String id)
 			throws NoSuchIdentityException {
-		
+		return queryOwnIdentity(id);
+	}
+
+	/**
+	 * Like {@link #getOwnIdentity(String)}, but without taking the lock of this identity manager: For the web interface, which needs
+	 * the own identity of the session on every page, also while a background task holds that lock for long, for example the
+	 * garbage collection of the identities. Still waits for the lock of db4o, which a commit holds for the time of one sync to disk.
+	 * 
+	 * As with {@link #getOwnIdentity(String)} once its lock is released, the identity may be deleted meanwhile: Callers which modify
+	 * it or store objects which reference it must get it again while holding the lock.
+	 */
+	public WoTOwnIdentity getOwnIdentityWithoutLock(String id) throws NoSuchIdentityException {
+		return queryOwnIdentity(id);
+	}
+
+	@SuppressWarnings("unchecked")
+	private WoTOwnIdentity queryOwnIdentity(String id) throws NoSuchIdentityException {
 		Query q = db.query();
 		q.constrain(WoTOwnIdentity.class);
 		q.descend("mID").constrain(id);

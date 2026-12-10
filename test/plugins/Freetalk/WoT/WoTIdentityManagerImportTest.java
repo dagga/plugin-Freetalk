@@ -12,6 +12,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import plugins.Freetalk.DatabaseBasedTest;
 import plugins.Freetalk.Persistent;
+import plugins.Freetalk.db4o.events.Event4;
+import plugins.Freetalk.db4o.events.EventArgs;
+import plugins.Freetalk.db4o.events.EventListener4;
+import plugins.Freetalk.db4o.events.EventRegistry;
+import plugins.Freetalk.db4o.events.EventRegistryFactory;
+import plugins.Freetalk.db4o.events.ObjectEventArgs;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import freenet.keys.FreenetURI;
 import freenet.keys.InsertableClientSSK;
@@ -205,5 +211,66 @@ public final class WoTIdentityManagerImportTest extends DatabaseBasedTest {
 
 		assertEquals(identities.size(), mIdentityManager.countKnownIdentities());
 		assertTrue("The lock was never available during the import", acquiredDuringImport.get() > 0);
+	}
+
+	/** Counts the commits of the database. */
+	private AtomicInteger countCommits() {
+		final AtomicInteger commits = new AtomicInteger();
+		EventRegistryFactory.forObjectContainer(db).committed().addListener(new EventListener4() {
+			@Override public void onEvent(Event4 e, EventArgs args) {
+				commits.incrementAndGet();
+			}
+		});
+		return commits;
+	}
+
+	/**
+	 * The import commits once per batch, not once per identity: Each commit syncs the database to the disk and holds the lock of db4o
+	 * meanwhile, which the pages of the web interface need.
+	 */
+	public void testImportCommitsInBatches() throws Exception {
+		final List<Listed> identities = randomIdentities(3 * WoTIdentityManager.IMPORT_BATCH_SIZE + 10);
+		final WoTScoreSnapshot snapshot = snapshot(identities);
+		final AtomicInteger commits = countCommits();
+		mIdentityManager.importIdentities(snapshot);
+
+		assertImported(identities);
+		assertEquals(identities.size(), getLastIdentityFetchIDs().size());
+		// At least 4 batches. A batch also ends after some time, so a slow computer makes more of them.
+		assertTrue("Commits: " + commits.get(), commits.get() >= 4);
+		assertTrue("Commits: " + commits.get(), commits.get() <= identities.size() / 10);
+	}
+
+	/**
+	 * If the transaction of a batch fails, its identities are imported one by one: Only the one which fails is not imported, and it is
+	 * left out of mLastIdentityFetchIDs so the next poll tries again.
+	 */
+	public void testFailingBatchIsImportedOneByOne() throws Exception {
+		final List<Listed> identities = randomIdentities(60);
+		final Listed poison = randomIdentity("poison");
+		identities.add(30, poison);
+		final EventRegistry events = EventRegistryFactory.forObjectContainer(db);
+		events.creating().addListener(new EventListener4() {
+			@Override public void onEvent(Event4 e, EventArgs args) {
+				final Object object = ((ObjectEventArgs)args).object();
+				if(object instanceof WoTIdentity && ((WoTIdentity)object).getNickname().equals("poison"))
+					throw new RuntimeException("Storing the poison fails");
+			}
+		});
+
+		mIdentityManager.importIdentities(snapshot(identities));
+
+		identities.remove(poison);
+		assertImported(identities);
+		assertEquals(identities.size(), mIdentityManager.countKnownIdentities());
+		try {
+			mIdentityManager.getIdentity(poison.id);
+			fail("The identity whose storing failed is in the database");
+		} catch(NoSuchIdentityException e) {
+			// Expected
+		}
+		final HashSet<String> lastIDs = getLastIdentityFetchIDs();
+		assertEquals(identities.size(), lastIDs.size());
+		assertFalse(lastIDs.contains(poison.id));
 	}
 }

@@ -1493,7 +1493,8 @@ public final class WoTIdentityManager extends IdentityManager
 						invalidIDs.add(identityID);
 						continue;
 					}
-					Logger.normal(this, "Importing identity from WoT: " + data.requestURI);
+					// Not normal: onNewIdentityAdded() logs it, and fred's logger drops lines when thousands are logged at once.
+					if(logMINOR) Logger.minor(this, "Importing identity from WoT: " + data.requestURI);
 					identity.initializeTransient(mFreetalk);
 					identity.setLastReceivedFromWoT(fetchID);
 					identity.storeWithoutCommit();

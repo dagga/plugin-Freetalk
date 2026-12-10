@@ -732,6 +732,38 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		q = db.query();
 		q.constrain(MessageListFetchFailedMarker.class);
 		assertEquals(120, q.execute().size());
+
+		// The markers allow the retry in the database too: The next runs, also after a restart, do not clear them again.
+		reopenDatabase();
+		mMessageManager = mFreetalk.getMessageManager();
+		q = db.query();
+		q.constrain(MessageListFetchFailedMarker.class);
+		q.descend("mRetryAllowedNow").constrain(false);
+		assertEquals(0, q.execute().size());
+	}
+
+	/**
+	 * Clearing expired fetch failures commits once per batch, not once per marker: Each commit syncs the database to the disk while
+	 * the lock of the message manager is held, which the pages of the web interface need.
+	 */
+	public void testClearingExpiredFetchFailedMarkersCommitsInBatches() {
+		final int amount = 2 * MessageManager.CLEAR_MARKERS_BATCH_SIZE + 10;
+		expiredMessageListFetchFailures(mOwnIdentities[1], amount);
+		final int[] commits = { 0 };
+		EventRegistryFactory.forObjectContainer(db).committed().addListener(new EventListener4() {
+			@Override public void onEvent(Event4 e, EventArgs args) {
+				++commits[0];
+			}
+		});
+
+		mMessageManager.clearExpiredFetchFailedMarkers();
+
+		final Query q = db.query();
+		q.constrain(MessageList.class);
+		assertEquals(0, q.execute().size());
+		// At least 3 batches. A batch also ends after some time, so a slow computer makes more of them.
+		assertTrue("Commits: " + commits[0], commits[0] >= 3);
+		assertTrue("Commits: " + commits[0], commits[0] <= amount / 10);
 	}
 
 	public void testOnMessageFetchFailed() {

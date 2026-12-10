@@ -5,9 +5,11 @@ package plugins.Freetalk;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
@@ -1017,57 +1019,146 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		}
 	}
 	
+	/** The maximal number of markers which {@link #clearExpiredFetchFailedMarkers()} clears in one transaction. */
+	public static final int CLEAR_MARKERS_BATCH_SIZE = 100;
+
 	/**
-	 * Only for being used by the MessageManager itself and by unit tests.
+	 * How long {@link #clearExpiredFetchFailedMarkers()} clears markers before it commits, in ms: It holds the lock of this message
+	 * manager and of the database for about this time plus one commit.
 	 */
-	protected synchronized void clearExpiredFetchFailedMarkers() {
+	private static final long CLEAR_MARKERS_BATCH_TIME = 200;
+
+	/** The pause between two batches of {@link #clearExpiredFetchFailedMarkers()}, in ms, so the threads which wait get the locks. */
+	private static final long CLEAR_MARKERS_BATCH_PAUSE = 20;
+
+	/**
+	 * Allows the retry of the fetches which failed and whose retry date has come: The message is marked as not downloaded, the ghost
+	 * message list of a failed message list fetch is deleted.
+	 * 
+	 * Clears them in batches: one transaction per batch, and the lock of this message manager is released between the batches. It
+	 * committed once per marker while holding that lock for all of them: Each commit syncs the database to the disk, so with the
+	 * thousands of markers of a real database, the outbox, the boards and the pages which wait for the lock of the identity
+	 * manager, which the message fetcher holds while it waits for this one, took up to 40 s on a test node. If the transaction of a
+	 * batch fails, its markers are cleared one by one, as before, and the ones which fail are retried at the next run.
+	 * 
+	 * Stores each cleared marker: Before, the new state of the markers of failed message fetches, and of failed message list fetches
+	 * whose ghost list was deleted already, was not stored, so every run cleared them again, each with one commit.
+	 * 
+	 * Only for being used by the MessageManager itself and by unit tests. Must be called without holding the lock of this message
+	 * manager.
+	 */
+	protected void clearExpiredFetchFailedMarkers() {
 		Logger.normal(this, "Clearing expired FetchFailedMarkers...");
 	
-		Date now = CurrentTimeUTC.get();
-		
+		final Date now = CurrentTimeUTC.get();
+		final Set<FetchFailedMarker> failed = Collections.newSetFromMap(new IdentityHashMap<FetchFailedMarker, Boolean>());
 		int amount = 0;
+		int batches = 0;
 		
-		for(FetchFailedMarker marker : getExpiredFetchFailedMarkers(now)) {
-			synchronized(Persistent.transactionLock(db)) {
+		while(true) {
+			if(batches > 0) {
 				try {
-					if(marker instanceof MessageFetchFailedMarker) {
-						MessageFetchFailedMarker m = (MessageFetchFailedMarker)marker;
-						MessageReference ref = m.getMessageReference();
-						ref.clearMessageWasDownloadedFlag();
-						ref.storeWithoutCommit();
-					} else if(marker instanceof MessageListFetchFailedMarker) {
-						MessageListFetchFailedMarker m = (MessageListFetchFailedMarker)marker;
-						try {
-							MessageList list = getMessageList(m.getMessageListID());
-							list.deleteWithoutCommit();
-							
-							final IdentityStatistics stats = getOrCreateIdentityStatistics(list.getAuthor());
-							stats.onMessageListDeleted(list);
-							stats.storeWithoutCommit();
-							
-							m.storeWithoutCommit(); // MessageList.deleteWithoutCommit deletes it.
+					Thread.sleep(CLEAR_MARKERS_BATCH_PAUSE);
+				} catch(InterruptedException e) {
+					Thread.currentThread().interrupt();
+					break;
+				}
+			}
+			
+			final ArrayList<FetchFailedMarker> batch = new ArrayList<FetchFailedMarker>();
+			boolean committed = false;
+			boolean more = false;
+			synchronized(this) {
+			synchronized(Persistent.transactionLock(db)) {
+				final long deadline = CurrentTimeUTC.getInMillis() + CLEAR_MARKERS_BATCH_TIME;
+				try {
+					for(FetchFailedMarker marker : getExpiredFetchFailedMarkers(now)) {
+						if(failed.contains(marker))
+							continue;
+						if(batch.size() >= CLEAR_MARKERS_BATCH_SIZE || (!batch.isEmpty() && CurrentTimeUTC.getInMillis() >= deadline)) {
+							more = true;
+							break;
 						}
-						catch(NoSuchMessageListException e) {
-							// The marker was already processed.
-						}
-					} else
-						Logger.error(this, "Unknown FetchFailedMarker type: " + marker);
-					
-					++amount;
-					
-					if(logDEBUG) Logger.debug(this, "Cleared marker " + marker);
-					marker.setAllowRetryNow(true);
-					marker.checkedCommit(this);
+						batch.add(marker);
+						clearExpiredFetchFailedMarkerWithoutCommit(marker);
+					}
+					if(!batch.isEmpty())
+						Persistent.checkedCommit(db, this);
+					committed = true;
 				}
 				catch(RuntimeException e) {
 					Persistent.checkedRollback(db, this, e);
 				}
 			}
+			}
+			
+			if(batch.isEmpty())
+				break;
+			++batches;
+			
+			if(committed) {
+				amount += batch.size();
+			} else {
+				// Find the markers which fail: clear them one by one, each in its own transaction.
+				for(FetchFailedMarker marker : batch) {
+					synchronized(this) {
+					synchronized(Persistent.transactionLock(db)) {
+						try {
+							clearExpiredFetchFailedMarkerWithoutCommit(marker);
+							marker.checkedCommit(this);
+							++amount;
+						}
+						catch(RuntimeException e) {
+							failed.add(marker); // Retried at the next run
+							Persistent.checkedRollback(db, this, e);
+						}
+					}
+					}
+				}
+			}
+			
+			if(!more)
+				break;
 		}
 		
-		Logger.normal(this, "Finished clearing " + amount + " expired FetchFailedMarkers.");
+		Logger.normal(this, "Finished clearing " + amount + " expired FetchFailedMarkers in " + batches + " transactions.");
 
-		assert(validateMessageFetchFailedMarkers(now));
+		synchronized(this) {
+			assert(validateMessageFetchFailedMarkers(now));
+		}
+	}
+	
+	/**
+	 * Clears one marker for {@link #clearExpiredFetchFailedMarkers()}. The caller must hold the locks of this message manager and of the
+	 * database, and commit.
+	 */
+	private void clearExpiredFetchFailedMarkerWithoutCommit(final FetchFailedMarker marker) {
+		if(marker instanceof MessageFetchFailedMarker) {
+			MessageFetchFailedMarker m = (MessageFetchFailedMarker)marker;
+			MessageReference ref = m.getMessageReference();
+			ref.clearMessageWasDownloadedFlag();
+			ref.storeWithoutCommit();
+		} else if(marker instanceof MessageListFetchFailedMarker) {
+			MessageListFetchFailedMarker m = (MessageListFetchFailedMarker)marker;
+			try {
+				MessageList list = getMessageList(m.getMessageListID());
+				list.deleteWithoutCommit();
+				
+				final IdentityStatistics stats = getOrCreateIdentityStatistics(list.getAuthor());
+				stats.onMessageListDeleted(list);
+				stats.storeWithoutCommit();
+				
+				m.storeWithoutCommit(); // MessageList.deleteWithoutCommit deletes it.
+			}
+			catch(NoSuchMessageListException e) {
+				// The marker was already processed.
+			}
+		} else
+			Logger.error(this, "Unknown FetchFailedMarker type: " + marker);
+		
+		if(logDEBUG) Logger.debug(this, "Cleared marker " + marker);
+		marker.setAllowRetryNow(true);
+		marker.storeWithoutCommit();
 	}
 	
 	private boolean validateMessageFetchFailedMarkers(Date now) {

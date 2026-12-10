@@ -107,8 +107,7 @@ public final class WoTIdentityManager extends IdentityManager
 	/**
 	 * How long the web interface waits for the reply of WoT to a FCP message, in milliseconds, see
 	 * {@link #useWebInterfaceTimeoutInThisThread()}: A busy WoT must not block the pages of Freetalk. Only the identity creation wizard
-	 * waits for WoT, the other pages use the snapshot and the caches. WoT usually replies within seconds. If it does not reply in
-	 * time, it is busy, see {@link #WOT_BUSY_DELAY}.
+	 * waits for WoT, the other pages use the snapshot and the caches. WoT usually replies within seconds.
 	 */
 	private static final long WOT_WEB_INTERFACE_TIMEOUT = TimeUnit.SECONDS.toMillis(3);
 
@@ -116,12 +115,17 @@ public final class WoTIdentityManager extends IdentityManager
 	private static final ThreadLocal<Boolean> sWebInterfaceTimeout = new ThreadLocal<Boolean>();
 
 	/**
-	 * After how long without reply a request makes WoT busy, in milliseconds, see {@link PendingWoTRequests#isBusy(long)}: No other
-	 * request is sent then, except the probe of the main loop, until WoT replied. WoT has been seen computing scores under its global
-	 * lock for more than 50 minutes, each request sent meanwhile would wait for it in a thread of fred. As long as the web interface
-	 * waits for WoT, see {@link #WOT_WEB_INTERFACE_TIMEOUT}.
+	 * After how long without reply a request makes WoT busy, in milliseconds, if WoT did not reply to another request meanwhile, see
+	 * {@link PendingWoTRequests#isBusy(long)}: No other request is sent then, except the probe of the main loop, until WoT replied. WoT
+	 * has been seen computing scores under its global lock for more than 50 minutes, each request sent meanwhile would wait for it in a
+	 * thread of fred.
+	 * Longer than the replies of a WoT which is slow but alive: While WoT imports its whole graph again, it replies after 3 to 7 s.
+	 * With the 3 s used before, each such reply made WoT busy for seconds, and the requests sent meanwhile failed: the next step of a
+	 * poll, the trust counts and values fetched for the pages, the trust changes, which were then sent again only minutes later. Each
+	 * chain of requests has at most one request waiting in WoT, so waiting longer only blocks a few more threads of fred when WoT is
+	 * really busy.
 	 */
-	private static final long WOT_BUSY_DELAY = WOT_WEB_INTERFACE_TIMEOUT;
+	private static final long WOT_BUSY_DELAY = TimeUnit.SECONDS.toMillis(15);
 
 	/**
 	 * How long a request is waited for after WoT replied to one sent after it, in milliseconds, see {@link PendingWoTRequests}: Then

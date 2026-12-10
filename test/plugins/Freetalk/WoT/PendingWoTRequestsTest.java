@@ -141,12 +141,64 @@ public final class PendingWoTRequestsTest {
 		mRequests.add(m2, "OwnIdentities", 2000);
 		assertTrue(mRequests.isBusy(100000));
 		mRequests.onReply(reply(m2, "OwnIdentities"), 100000);
-		assertTrue(mRequests.isBusy(100000));
-		assertEquals(0, mAvailableCount);
+		// WoT got its lock again: m1 gets it soon, see testSlowWoTWhichKeepsReplyingIsNotBusy()
+		assertEquals(1, mAvailableCount);
+		assertFalse(mRequests.isBusy(100000));
+		assertFalse(mRequests.isBusy(100000 + BUSY_DELAY - 1));
+		assertTrue(mRequests.isBusy(100000 + BUSY_DELAY)); // m1 still waits, and WoT did not reply meanwhile
 
-		mRequests.onReply(reply(m1, "TrustSet"), 100001);
-		assertEquals(1, mAvailableCount); // WoT replied to the request which kept it busy
-		assertFalse(mRequests.isBusy(100001));
+		mRequests.onReply(reply(m1, "TrustSet"), 100000 + BUSY_DELAY + 1);
+		assertEquals(2, mAvailableCount); // WoT replied to the request which kept it busy
+		assertFalse(mRequests.isBusy(100000 + BUSY_DELAY + 1));
+		assertFalse(mRequests.isBusy(1000000)); // No request waits
+	}
+
+	/**
+	 * WoT slow but alive, as while it imports its whole graph again: It handles one request at a time and replies to each after more
+	 * than the busy delay, but it keeps replying. Freetalk sends several chains of requests meanwhile, e.g. a poll and the value
+	 * fetcher, each sends its next request when WoT replied to its previous one. A request which waits for its turn must not make WoT
+	 * busy: the next request of the other chain would be refused, and the chains would make each other fail, e.g. the poll would never
+	 * complete.
+	 */
+	@Test public void testSlowWoTWhichKeepsReplyingIsNotBusy() throws Exception {
+		final long replyTime = 2 * BUSY_DELAY; // Per request
+		final FCPPluginMessage poll1 = request("GetOwnIdentities");
+		mRequests.add(poll1, "OwnIdentities", 0);
+		final FCPPluginMessage value1 = request("GetIdentity");
+		mRequests.add(value1, "Identity", 0);
+
+		mRequests.onReply(reply(poll1, "OwnIdentities"), replyTime);
+		// value1 waited for more than the busy delay, but WoT just replied: the poll sends its next step
+		assertFalse(mRequests.isBusy(replyTime));
+		final FCPPluginMessage poll2 = request("GetIdentitiesByScore");
+		mRequests.add(poll2, "Identities", replyTime);
+
+		mRequests.onReply(reply(value1, "Identity"), 2 * replyTime);
+		assertFalse(mRequests.isBusy(2 * replyTime)); // The value fetcher sends its next request
+		final FCPPluginMessage value2 = request("GetIdentity");
+		mRequests.add(value2, "Identity", 2 * replyTime);
+
+		mRequests.onReply(reply(poll2, "Identities"), 3 * replyTime);
+		assertFalse(mRequests.isBusy(3 * replyTime));
+
+		// WoT stops replying, e.g. it computes scores: busy once it did not reply for the busy delay
+		assertFalse(mRequests.isBusy(3 * replyTime + BUSY_DELAY - 1));
+		assertTrue(mRequests.isBusy(3 * replyTime + BUSY_DELAY));
+		final int available = mAvailableCount;
+		mRequests.onReply(reply(value2, "Identity"), 10 * replyTime);
+		assertEquals(available + 1, mAvailableCount); // The main loop polls at once if it skipped a poll
+		assertFalse(mRequests.isBusy(10 * replyTime));
+	}
+
+	/** A reply to a message which WoT answers without its lock does not tell that WoT is not busy. */
+	@Test public void testReplyWithoutLockIsNoProgress() throws Exception {
+		final FCPPluginMessage m1 = request("SetTrust");
+		mRequests.add(m1, "TrustSet", 0);
+		final FCPPluginMessage ping = request("Ping");
+		mRequests.add(ping, "Pong", BUSY_DELAY);
+		mRequests.onReply(reply(ping, "Pong"), BUSY_DELAY);
+		assertTrue(mRequests.isBusy(BUSY_DELAY));
+		assertEquals(0, mAvailableCount);
 	}
 
 	@Test public void testQuickReplyDoesNotCallListener() throws Exception {
@@ -203,19 +255,19 @@ public final class PendingWoTRequestsTest {
 		// A later request is answered: the one sent before is waited for during the lost delay
 		final long replyTime = 10 * LOST_DELAY;
 		mRequests.onReply(reply(m2, "OwnIdentities"), replyTime);
-		assertTrue(mRequests.isBusy(replyTime + LOST_DELAY - 1));
+		assertEquals(1, mAvailableCount); // WoT replied again
+		assertTrue(mRequests.isBusy(replyTime + LOST_DELAY - 1)); // But not to r1 and r3 during the busy delay
 		assertFalse(r1.getResult().isDone());
-		assertEquals(0, mAvailableCount);
 
 		assertTrue(mRequests.isBusy(replyTime + LOST_DELAY)); // r3 was sent after: not lost
 		assertTrue(failure(r1) instanceof WoTDisconnectedException);
 		assertFalse(r3.getResult().isDone());
 		assertEquals(1, mRequests.size());
 		assertNull(mRequests.onReply(reply(m1, "TrustSet"), replyTime + LOST_DELAY)); // Too late
-		assertEquals(0, mAvailableCount);
+		assertEquals(1, mAvailableCount);
 
 		mRequests.onReply(reply(m3, "Identity"), replyTime + LOST_DELAY + 1);
-		assertEquals(1, mAvailableCount);
+		assertEquals(2, mAvailableCount);
 		assertFalse(mRequests.isBusy(replyTime + LOST_DELAY + 1));
 	}
 
@@ -225,11 +277,12 @@ public final class PendingWoTRequestsTest {
 		final FCPPluginMessage m2 = request("GetOwnIdentities");
 		mRequests.add(m2, "OwnIdentities", 1);
 		mRequests.onReply(reply(m2, "OwnIdentities"), BUSY_DELAY);
-		assertTrue(mRequests.isBusy(BUSY_DELAY));
-		assertEquals(0, mAvailableCount);
+		assertEquals(1, mAvailableCount); // WoT replied again
+		assertTrue(mRequests.isBusy(2 * BUSY_DELAY)); // But not to r1 during the busy delay
+		assertEquals(1, mAvailableCount);
 		assertFalse(mRequests.isBusy(BUSY_DELAY + LOST_DELAY));
 		assertTrue(failure(r1) instanceof WoTDisconnectedException);
-		assertEquals(1, mAvailableCount);
+		assertEquals(2, mAvailableCount);
 	}
 
 	@Test public void testFailAll() throws Exception {

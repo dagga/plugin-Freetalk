@@ -92,4 +92,33 @@ public final class WoTIdentityManagerOwnIdentityTest extends DatabaseBasedTest {
 			holder.join();
 		}
 	}
+
+	/** The statistics page counts the identities while another thread holds the lock of the identity manager for long. */
+	public void testCountKnownIdentitiesWhileTheLockIsHeld() throws Exception {
+		assertEquals(1, mIdentityManager.countKnownIdentities());
+		final CountDownLatch locked = new CountDownLatch(1);
+		final CountDownLatch release = new CountDownLatch(1);
+		final Thread holder = new Thread() {
+			@Override public void run() {
+				synchronized(mIdentityManager) {
+					locked.countDown();
+					try {
+						release.await(60, TimeUnit.SECONDS);
+					} catch(InterruptedException e) {
+						// Ends the test
+					}
+				}
+			}
+		};
+		holder.start();
+		try {
+			assertTrue(locked.await(10, TimeUnit.SECONDS));
+			assertEquals(1, mIdentityManager.countKnownIdentities());
+			assertEquals(1, mIdentityManager.ownIdentityIterator().size());
+			assertTrue(holder.isAlive()); // Still holding the lock
+		} finally {
+			release.countDown();
+			holder.join();
+		}
+	}
 }

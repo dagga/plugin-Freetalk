@@ -71,7 +71,12 @@ public abstract class IdentityManager {
 
 	public abstract Iterable<? extends Identity> getAllIdentities();
 	
-	public synchronized int countKnownIdentities() {
+	/**
+	 * Counts the identities which are not own identities. Not synchronized, for the statistics page: a background task which holds
+	 * the lock of the identity manager for long, for example the garbage collection of the identities, must not block it. The count
+	 * may be outdated as soon as it is returned anyway.
+	 */
+	public int countKnownIdentities() {
 		/* TODO: This should probably take an OwnIdentity as param and count the identities seen by it */
 		Query q = db.query();
 		q.constrain(Identity.class);

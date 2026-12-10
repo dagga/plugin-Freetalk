@@ -275,17 +275,8 @@ public final class WebInterface {
 		}
 
 		/** Log an user in from a POST and redirect to the BoardsPage */
-		@Override
-		public void handleMethodPOST(URI uri, HTTPRequest request, ToadletContext ctx) throws ToadletContextClosedException, IOException, RedirectException {
-		    if(!ctx.checkFullAccess(this))
-		        return;
-			
-			String pass = request.getPartAsString("formPassword", 32);
-			if ((pass.length() == 0) || !pass.equals(core.formPassword)) {
-				writeHTMLReply(ctx, 403, "Forbidden", "Invalid form password.");
-				return;
-			}
-
+		@Override void handlePOST(URI uri, HTTPRequest request, ToadletContext ctx)
+				throws ToadletContextClosedException, IOException, RedirectException {
 			if(request.isPartSet("EnableFreetalkOwnIdentityID")) {
 				enableFreetalk(request.getPartAsStringFailsafe("EnableFreetalkOwnIdentityID", 64));
 				throw new RedirectException(logIn); // Shows that it is being imported
@@ -322,17 +313,8 @@ public final class WebInterface {
 		}
 
 		/** Does not wait for WoT, see {@link WoTMessageManager#rateMessage(WoTOwnIdentity, WoTMessage, byte)}. */
-		@Override public void handleMethodPOST(URI uri, HTTPRequest request, ToadletContext context)
+		@Override void handlePOST(URI uri, HTTPRequest request, ToadletContext context)
 				throws ToadletContextClosedException, IOException, RedirectException {
-			
-		    if(!context.checkFullAccess(this))
-		        return;
-			
-			String pass = request.getPartAsStringFailsafe("formPassword", 32);
-			if ((pass.length() == 0) || !pass.equals(core.formPassword)) {
-				writeHTMLReply(context, 403, "Forbidden", "Invalid form password.");
-				return;
-			}
 	
 			WebPage errorPage = null;
 			

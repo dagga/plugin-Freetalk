@@ -398,7 +398,7 @@ public final class WoTIdentityManager extends IdentityManager
 		super(myFreetalk);
 		mIsUnitTest = true;
 		mTicker = null;
-		mRandom = null;
+		mRandom = new Random();
 		mPollExecutor = null;
 	}
 	
@@ -1362,8 +1362,9 @@ public final class WoTIdentityManager extends IdentityManager
 	 * identity once it has one, and an identity which loses the Freetalk context is not listed anymore, so it is garbage collected.
 	 * 
 	 * Takes and frees the lock of this identity manager for each identity to allow other threads to access it meanwhile.
+	 * Package-private for the unit tests.
 	 */
-	private void importIdentities(final WoTScoreSnapshot snapshot) {
+	void importIdentities(final WoTScoreSnapshot snapshot) {
 		final HashSet<String> receivedIDs = snapshot.getImportableIdentityIDs();
 		final HashSet<String> knownIDs;
 		synchronized(this) {

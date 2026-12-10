@@ -1360,41 +1360,6 @@ public final class WoTIdentityManager extends IdentityManager
 			}
 		}
 	}
-
-	/**
-	 * Adds the Freetalk context in WoT to the own identities of the reply to {@code GetOwnIdentities} which will be imported, see
-	 * {@link #parseOwnIdentities(SimpleFieldSet, Set)}: the ones which are not stored yet and do not have it. Sends one
-	 * {@code AddContext} after the other, when WoT replied to the previous one. Does not wait for WoT.
-	 *
-	 * @return The IDs of the own identities to which adding the context failed: They are not imported, the next poll tries again.
-	 */
-	private CompletableFuture<Set<String>> addFreetalkContexts(final SimpleFieldSet ownIdentities) {
-		final Set<String> failed = Collections.synchronizedSet(new HashSet<String>());
-		CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
-		for(int idx = 0; ; idx++) {
-			final String identityID = ownIdentities.get("Identity" + idx);
-			if(identityID == null || identityID.equals(""))
-				break;
-			final String nickname = ownIdentities.get("Nickname" + idx);
-			if(nickname == null || nickname.length() == 0 || WoTOwnIdentities.hasFreetalkContext(ownIdentities, idx)
-					|| isStoredAsOwnIdentity(identityID))
-				continue; // Not imported, see parseOwnIdentities(), or imported already
-
-			final SimpleFieldSet params = new SimpleFieldSet(true);
-			params.putOverwrite("Message", "AddContext");
-			params.putOverwrite("Identity", identityID);
-			params.putOverwrite("Context", Freetalk.WOT_CONTEXT);
-			chain = chain.thenCompose(v -> request(params, "ContextAdded")).handle((reply, failure) -> {
-				if(failure != null) {
-					Logger.error(this, "Adding the Freetalk context to the own identity " + identityID + " failed, not importing it",
-						unwrap(failure));
-					failed.add(identityID);
-				}
-				return null;
-			});
-		}
-		return chain.thenApply(v -> failed);
-	}
 	
 	/**
 	 * Imports the identities of the snapshot from which an own identity wants messages, see
@@ -1457,7 +1422,7 @@ public final class WoTIdentityManager extends IdentityManager
 	
 	/**
 	 * Fetches the own identities with positive score from WoT and stores them in the database, see
-	 * {@link #parseOwnIdentities(SimpleFieldSet, Set)}. Does not wait for WoT: The reply is parsed on {@link #mPollExecutor} when it
+	 * {@link #parseOwnIdentities(SimpleFieldSet)}. Does not wait for WoT: The reply is parsed on {@link #mPollExecutor} when it
 	 * arrives.
 	 *
 	 * @return Completes when the own identities are stored, at once if a fetch is in progress or the last one was less than
@@ -1481,15 +1446,14 @@ public final class WoTIdentityManager extends IdentityManager
 		SimpleFieldSet p2 = new SimpleFieldSet(true);
 		p2.putOverwrite("Message","GetOwnIdentities");
 		return request(p2, "OwnIdentities")
-			.thenComposeAsync(params -> addFreetalkContexts(params)
-				.thenAcceptAsync(contextFailedIDs -> {
-					try {
-						parseOwnIdentities(params, contextFailedIDs);
-					} finally {
-						// After the import, so the log-in page does not show the imported ones as not imported meanwhile
-						mWoTOwnIdentities = WoTOwnIdentities.parse(params);
-					}
-				}, mPollExecutor), mPollExecutor)
+			.thenAcceptAsync(params -> {
+				try {
+					parseOwnIdentities(params);
+				} finally {
+					// After the import, so the log-in page does not show the imported ones as not imported meanwhile
+					mWoTOwnIdentities = WoTOwnIdentities.parse(params);
+				}
+			}, mPollExecutor)
 			.whenComplete((v, failure) -> {
 				synchronized(this) {
 					// Disable garbage collection for the next iteration since importing failed
@@ -1517,9 +1481,9 @@ public final class WoTIdentityManager extends IdentityManager
 	 * 
 	 * You have to lock this WoTIdentityManager, the PersistentTaskManager and the database before calling this function.
 	 * 
-	 * Does not add the Freetalk context to the identity in WoT, since that would wait for WoT while holding these locks: The callers
-	 * did it before, see {@link #parseOwnIdentities(SimpleFieldSet)} and {@link #createOwnIdentity(String, boolean, boolean, boolean,
-	 * boolean)}.
+	 * Does not add the Freetalk context to the identity in WoT, since that would wait for WoT while holding these locks: It has it
+	 * already, see {@link #parseOwnIdentities(SimpleFieldSet)}, {@link #enableFreetalk(String)} and {@link #createOwnIdentity(String,
+	 * boolean, boolean, boolean, boolean)}.
 	 */
 	private void onNewOwnIdentityAdded(OwnIdentity identity) {
 		Logger.normal(this, "onNewOwnIdentityAdded " + identity);
@@ -1797,21 +1761,22 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
-	 * Imports the own identities received from WoT which are not in the database. The Freetalk context was added before to the ones
-	 * which will be imported, see {@link #addFreetalkContexts(SimpleFieldSet)}.
+	 * Imports the own identities received from WoT which have the Freetalk context and are not in the database.
 	 *
-	 * Must be called without holding any lock of Freetalk.
+	 * Does not add the Freetalk context to the other own identities: WoT publishes the contexts, so all identities of the user receiving
+	 * it at the same time would tell others that they belong to the same user. The user chooses the ones to use with Freetalk: the
+	 * log-in page offers the others, see {@link #enableFreetalk(String)}, and the ones created through Freetalk have the context.
 	 *
-	 * @param contextFailedIDs The own identities to which adding the Freetalk context failed: They are not imported.
+	 * Must be called without holding any lock of Freetalk. Not private for unit tests.
 	 */
-	private void parseOwnIdentities(SimpleFieldSet params, Set<String> contextFailedIDs) {
+	void parseOwnIdentities(SimpleFieldSet params) {
 		Logger.normal(this, "Parsing received own identities...");
 	
 		int idx;
 		int ignoredCount = 0;
 		int newCount = 0;
 		
-		long fetchID = mRandom.nextLong();
+		long fetchID = mRandom != null ? mRandom.nextLong() : 0; // Null in unit tests
 		final HashSet<String> receivedIDs = new HashSet<String>();
 		
 		for(idx = 0; ; idx++) {
@@ -1832,9 +1797,8 @@ public final class WoTIdentityManager extends IdentityManager
 			
 			receivedIDs.add(identityID);
 			
-			// Its context was added before, without holding a lock, since importing it holds the locks of this identity manager, the
-			// task manager and the database. If it failed, the identity is not imported, the next fetch retries.
-			if(contextFailedIDs.contains(identityID))
+			// Not used with Freetalk, unless it was imported before, e.g. when Freetalk still added the context to all own identities
+			if(!WoTOwnIdentities.hasFreetalkContext(params, idx) && !isStoredAsOwnIdentity(identityID))
 				continue;
 
 			switch(storeReceivedIdentity(true, identityID, requestURI, insertURI, nickname, fetchID)) {

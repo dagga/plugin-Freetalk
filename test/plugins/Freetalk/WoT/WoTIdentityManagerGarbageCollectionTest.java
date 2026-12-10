@@ -19,9 +19,13 @@ import plugins.Freetalk.MessageList;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.util.CurrentTimeUTC;
 
+import plugins.Freetalk.ui.FCP.FCPInterface;
+
 import freenet.keys.FreenetURI;
 import freenet.keys.InsertableClientSSK;
+import freenet.pluginmanager.PluginReplySender;
 import freenet.support.SimpleFieldSet;
+import freenet.support.api.Bucket;
 
 /**
  * Tests the import of the identities received from WoT and their garbage collection by {@link WoTIdentityManager}: Which identities
@@ -476,5 +480,30 @@ public final class WoTIdentityManagerGarbageCollectionTest extends DatabaseBased
 		mIdentityManager.garbageCollectIdentities(t1 + 1);
 		mIdentityManager.garbageCollectIdentities(t1 + IdentityGarbageCollectionPolicy.MIN_OBSERVATION_TIME);
 		assertFalse(isStored(mB));
+	}
+
+	/** FCP {@code ListOwnIdentities}: The field {@code MissingFromWoT} tells whether WoT lists the own identity. */
+	public void testFCPListOwnIdentitiesTellsWhetherMissingFromWoT() throws Exception {
+		poll(mOwn);
+		assertEquals("false", listOwnIdentities().get(0).get("MissingFromWoT"));
+		pollEmptyWoT();
+		final List<SimpleFieldSet> replies = listOwnIdentities();
+		assertEquals(2, replies.size());
+		assertEquals("OwnIdentity", replies.get(0).get("Message"));
+		assertEquals(mOwn.id, replies.get(0).get("ID"));
+		assertEquals("true", replies.get(0).get("MissingFromWoT"));
+		assertEquals("EndListOwnIdentities", replies.get(1).get("Message"));
+	}
+
+	private List<SimpleFieldSet> listOwnIdentities() {
+		final List<SimpleFieldSet> replies = new ArrayList<SimpleFieldSet>();
+		final SimpleFieldSet params = new SimpleFieldSet(true);
+		params.putOverwrite("Message", "ListOwnIdentities");
+		new FCPInterface(mFreetalk).handle(new PluginReplySender("plugins.Freetalk.Freetalk", "test", "test") {
+			@Override public void send(SimpleFieldSet reply, Bucket bucket) {
+				replies.add(reply);
+			}
+		}, params, null, 2);
+		return replies;
 	}
 }

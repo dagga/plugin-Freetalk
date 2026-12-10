@@ -725,6 +725,8 @@ public final class FCPInterface implements ServerSideFCPMessageHandler, FredPlug
      *   ID=id
      *   Nickname=name
      *   FreetalkAddress=freetalkAddr
+     *   MissingFromWoT=true|false (true if the Web of Trust does not list the identity anymore: Freetalk keeps it, see
+     *       WoTIdentityManager.isMissingFromWoT())
      */
     // TODO: Require some kind of authentication.
     private void handleListOwnIdentities(final ReplySender replysender, final SimpleFieldSet params)
@@ -739,6 +741,7 @@ public final class FCPInterface implements ServerSideFCPMessageHandler, FredPlug
             sfs.putOverwrite("ID", id.getID());
             sfs.putOverwrite("Nickname", id.getNickname());
             sfs.putOverwrite("FreetalkAddress", id.getFreetalkAddress());
+            sfs.put("MissingFromWoT", mFreetalk.getIdentityManager().isMissingFromWoT(id));
             replysender.send(sfs);
         }
     	}

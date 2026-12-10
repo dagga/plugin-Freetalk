@@ -3,8 +3,10 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.ui.web;
 
+import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.Identity;
 import plugins.Freetalk.OwnIdentity;
+import plugins.Freetalk.WoT.WoTIdentityManager;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
 
 import plugins.Freetalk.db4o.ObjectSet;
@@ -27,8 +29,50 @@ public final class IdentityEditor extends WebPageImpl {
 	@Override public final void make() throws RedirectException {
 		if(mOwnIdentity == null)
 			throw new RedirectException(logIn);
+		maybeDeleteOwnIdentity();
 		makeOwnIdentitiesBox();
 		makeKnownIdentitiesBox();
+	}
+	
+	/**
+	 * Deletes the own identity which the user asked to delete, see {@link #makeDeleteOwnIdentityForm(HTMLNode, OwnIdentity)}: Freetalk
+	 * never deletes own identities automatically, see {@link WoTIdentityManager#deleteOwnIdentity(String)}.
+	 */
+	private void maybeDeleteOwnIdentity() throws RedirectException {
+		if(!"POST".equals(mRequest.getMethod()) || !mRequest.isPartSet("DeleteOwnIdentity"))
+			return;
+		
+		if(!mRequest.isPartSet("ConfirmDelete")) {
+			addAlertBox(l10n().getString("IdentityEditor.OwnIdentities.Delete.Failed"))
+				.addChild("#", l10n().getString("IdentityEditor.OwnIdentities.Delete.NotConfirmed"));
+			return;
+		}
+		
+		final WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
+		try {
+			final OwnIdentity identity = identityManager.getOwnIdentity(mRequest.getPartAsStringFailsafe("OwnIdentityID", 128));
+			identityManager.deleteOwnIdentity(identity.getID());
+			addContentBox(l10n().getString("IdentityEditor.OwnIdentities.Deleted.Header"))
+				.addChild("#", l10n().getString("IdentityEditor.OwnIdentities.Deleted.Text", "address", identity.getFreetalkAddress()));
+		} catch(Exception e) {
+			new ErrorPage(mWebInterface, mOwnIdentity, mRequest, l10n().getString("IdentityEditor.OwnIdentities.Delete.Failed"), e,
+				l10n()).addToPage(mContentNode);
+		}
+	}
+	
+	/** For an own identity which WoT does not list anymore, see {@link WoTIdentityManager#isMissingFromWoT(OwnIdentity)}. */
+	private void makeDeleteOwnIdentityForm(final HTMLNode cell, final OwnIdentity identity) {
+		cell.addChild("b", l10n().getString("IdentityEditor.OwnIdentities.MissingFromWoT"));
+		cell.addChild("br");
+		cell.addChild("#", l10n().getString("IdentityEditor.OwnIdentities.MissingFromWoT.Explanation"));
+		final HTMLNode form = addFormChild(cell, Freetalk.PLUGIN_URI + "/identities", "DeleteOwnIdentity");
+		form.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "OwnIdentityID", identity.getID() });
+		form.addChild("input", new String[] { "type", "name", "value", "id" },
+			new String[] { "checkbox", "ConfirmDelete", "true", "ConfirmDelete" + identity.getID() });
+		form.addChild("label", "for", "ConfirmDelete" + identity.getID(),
+			l10n().getString("IdentityEditor.OwnIdentities.Delete.Confirm"));
+		form.addChild("input", new String[] { "type", "name", "value" },
+			new String[] { "submit", "DeleteOwnIdentity", l10n().getString("IdentityEditor.OwnIdentities.Delete.Button") });
 	}
 	
 	private final void makeOwnIdentitiesBox() {
@@ -43,6 +87,7 @@ public final class IdentityEditor extends WebPageImpl {
 			HTMLNode row = identitiesTable.addChild("tr");
 			row.addChild("th", "Name");
 			row.addChild("th", "Freetalk address");
+			row.addChild("th", l10n().getString("IdentityEditor.OwnIdentities.WoT"));
 
 			while (ownIdentities.hasNext()) {
 				OwnIdentity id = ownIdentities.next();
@@ -50,6 +95,9 @@ public final class IdentityEditor extends WebPageImpl {
 				row.addChild("td", id.getNickname());
 
 				row.addChild("td", id.getFreetalkAddress());
+				final HTMLNode wotCell = row.addChild("td");
+				if(mFreetalk.getIdentityManager().isMissingFromWoT(id))
+					makeDeleteOwnIdentityForm(wotCell, id);
 				/*
 				HTMLNode lastUpdateCell = row.addChild("td");
 				

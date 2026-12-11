@@ -5,7 +5,10 @@ package plugins.Freetalk.ui.web;
 
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.WoT.WoTIdentity;
+import plugins.Freetalk.WoT.WoTIdentityManager;
+import plugins.Freetalk.WoT.WoTOwnIdentities;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
+import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.WoTBusyException;
 import freenet.keys.FreenetURI;
 import freenet.l10n.BaseL10n;
@@ -20,6 +23,30 @@ public class CreateIdentityWizard extends WebPageImpl {
 	/* Step 1: Choose URI */
 	private Boolean mGenerateRandomSSK = null; 
 	private FreenetURI[] mIdentityURI = null; /* insert URI at index 0 and request URI at index 1 */
+
+	/**
+	 * Whether the user confirmed in step 1 that the existing key pair which he entered was never used as an identity, see
+	 * {@link #getKeyUse(WoTIdentityManager, WoTOwnIdentities, String)}.
+	 */
+	private boolean mNeverUsedAsIdentity = false;
+
+	/**
+	 * Who uses the key pair which the user entered in step 1 already, see {@link CreateIdentityWizard#getKeyUse(WoTIdentityManager, WoTOwnIdentities, String)}. WoT's
+	 * {@code CreateIdentity} must not be sent for the key of an existing identity: If WoT knows it, WoT refuses it. If WoT does not know
+	 * it, e.g. after its database was reset, WoT creates it as a new identity at edition 0 without looking for its latest edition on the
+	 * network: the identity stays empty, without its trust values and contexts, until WoT finds its latest edition, and the nickname
+	 * entered here may replace the published one. WoT's restore looks for the latest edition first.
+	 */
+	enum KeyUse {
+		/** An own identity of Freetalk: the user can log in with it. */
+		OWN_IDENTITY,
+		/** An own identity of WoT which Freetalk did not import: the log-in page offers it. */
+		WOT_OWN_IDENTITY,
+		/** An identity which WoT knows, not as an own identity: WoT can restore it as an own identity. */
+		KNOWN_IDENTITY,
+		/** Not known: the key may still be the one of an identity on the network, the user must confirm that it is not. */
+		NONE
+	}
 
 	/* Step 2: Choose Nickname */
 	private String mIdentityNickname = null;
@@ -43,7 +70,75 @@ public class CreateIdentityWizard extends WebPageImpl {
 	}
 
 	@Override public void make() {
+		// Only offer to create an identity once WoT told which ones the user has, see LogInPage
+		if(LogInPage.addWoTStatusBoxIfNotAnswered(this))
+			return;
 		makeCreateIdentityBox();
+	}
+
+	/**
+	 * @return The ID of the identity of the key pair: WoT derives it from the insert URI. From the request URI if the insert URI is not
+	 *     the one of a SSK or USK.
+	 */
+	static String getIdentityID(final FreenetURI insertURI, final FreenetURI requestURI) {
+		try {
+			return WoTIdentity.getIDFromURI(insertURI.deriveRequestURIFromInsertURI());
+		} catch(Exception e) {
+			return WoTIdentity.getIDFromURI(requestURI);
+		}
+	}
+
+	/**
+	 * @param wotOwnIdentities See {@link WoTIdentityManager#getWoTOwnIdentities()}.
+	 * @return Who uses the identity with the given ID already, see {@link KeyUse}.
+	 */
+	static KeyUse getKeyUse(final WoTIdentityManager identityManager, final WoTOwnIdentities wotOwnIdentities,
+			final String identityID) {
+		try {
+			identityManager.getOwnIdentity(identityID);
+			return KeyUse.OWN_IDENTITY;
+		} catch(NoSuchIdentityException e) { }
+		if(wotOwnIdentities != null && wotOwnIdentities.get(identityID) != null)
+			return KeyUse.WOT_OWN_IDENTITY;
+		try {
+			identityManager.getIdentity(identityID);
+			return KeyUse.KNOWN_IDENTITY;
+		} catch(NoSuchIdentityException e) { }
+		return KeyUse.NONE;
+	}
+
+	/** Shows why the key pair entered in step 1 cannot be used to create an identity, see {@link KeyUse}. */
+	private void addKeyUseProblem(final HTMLNode parent, final KeyUse keyUse, final String identityID) {
+		final WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
+		final HTMLNode p = parent.addChild("div", "style", "color: red;");
+		final String[] link = new String[] { "link", "/link", "identity" };
+		try {
+			switch(keyUse) {
+				case OWN_IDENTITY: {
+					final WoTOwnIdentity identity = identityManager.getOwnIdentity(identityID);
+					l10n().addL10nSubstitution(p, "CreateIdentityWizard.Step1.KeyOfOwnIdentity", new String[] { "identity" },
+						new String[] { HTMLNode.text(identity.getShortestUniqueName()).generate() });
+					LogInPage.addLoginButton(this, parent, identity, l10n());
+					break;
+				}
+				case WOT_OWN_IDENTITY: {
+					final WoTOwnIdentities.Entry entry = identityManager.getWoTOwnIdentities().get(identityID);
+					l10n().addL10nSubstitution(p, "CreateIdentityWizard.Step1.KeyOfWoTOwnIdentity", link,
+						new String[] { "<a href=\"" + Freetalk.PLUGIN_URI + "/LogIn\">", "</a>",
+							HTMLNode.text(entry != null ? entry.toString() : identityID).generate() });
+					break;
+				}
+				case KNOWN_IDENTITY:
+					l10n().addL10nSubstitution(p, "CreateIdentityWizard.Step1.KeyOfKnownIdentity", link,
+						new String[] { "<a href=\"" + Freetalk.WOT_PLUGIN_URI + "/CreateOwnIdentity\">", "</a>",
+							HTMLNode.text(identityManager.getIdentity(identityID).getShortestUniqueName()).generate() });
+					break;
+				case NONE:
+					break;
+			}
+		} catch(NoSuchIdentityException e) {
+			// Deleted meanwhile: the next submission shows the right state
+		}
 	}
 
 	/*
@@ -86,6 +181,16 @@ public class CreateIdentityWizard extends WebPageImpl {
 
 		if(mGenerateRandomSSK != null && mGenerateRandomSSK && mIdentityURI == null)
 			mIdentityURI = mFreetalk.getPluginRespirator().getHLSimpleClient().generateKeyPair("");
+
+		mNeverUsedAsIdentity = mRequest.isPartSet("NeverUsedAsIdentity")
+			&& mRequest.getPartAsStringFailsafe("NeverUsedAsIdentity", 5).equals("true");
+
+		/* Check who uses an existing key pair already: WoT must not "create" an existing identity, see KeyUse */
+		final boolean existingKey = mGenerateRandomSSK != null && !mGenerateRandomSSK && mIdentityURI != null;
+		final String existingKeyID = existingKey ? getIdentityID(mIdentityURI[0], mIdentityURI[1]) : null;
+		final KeyUse keyUse = existingKey
+			? getKeyUse(mFreetalk.getIdentityManager(), mFreetalk.getIdentityManager().getWoTOwnIdentities(), existingKeyID)
+			: KeyUse.NONE;
 		
 		/* Parse the nickname specified in step 2 */
 		if(mRequest.isPartSet("Nickname")) {
@@ -119,7 +224,10 @@ public class CreateIdentityWizard extends WebPageImpl {
 		
 		/* ======== Stage 2: Check for missing data and correct requestedStep  =============================================================== */
 		
+		final boolean neverUsedConfirmationMissing = requestedStep > 1 && existingKey && keyUse == KeyUse.NONE && !mNeverUsedAsIdentity;
 		if(requestedStep > 1 && mIdentityURI == null) {
+			requestedStep = 1;
+		} else if(requestedStep > 1 && existingKey && (keyUse != KeyUse.NONE || !mNeverUsedAsIdentity)) {
 			requestedStep = 1;
 		} else if(requestedStep > 2 && mIdentityNickname == null) {
 			requestedStep = 2;
@@ -183,6 +291,28 @@ public class CreateIdentityWizard extends WebPageImpl {
 				enterParagraph.addChild("#", l10n().getString("CreateIdentityWizard.Step1.InsertUri") + ": ");
 				enterParagraph.addChild("input",	new String[] { "type", "name", "size", "value" },
 													new String[] { "text", "InsertURI", "70", mRequest.getPartAsString("InsertURI", 256) });
+
+				if(existingKey && keyUse != KeyUse.NONE) {
+					addKeyUseProblem(enterParagraph, keyUse, existingKeyID);
+				} else {
+					// The key may still be the one of an identity which WoT does not know, e.g. after its database was reset
+					final HTMLNode warning = enterParagraph.addChild("p");
+					l10n().addL10nSubstitution(warning, "CreateIdentityWizard.Step1.ExistingKeyWarning", new String[] { "link", "/link" },
+						new String[] { "<a href=\"" + Freetalk.WOT_PLUGIN_URI + "/CreateOwnIdentity\">", "</a>" });
+					if(neverUsedConfirmationMissing) {
+						warning.addChild("div", "style", "color: red;",
+							l10n().getString("CreateIdentityWizard.Step1.NeverUsedRequired"));
+					}
+					final HTMLNode confirm = enterParagraph.addChild("p");
+					if(mNeverUsedAsIdentity) {
+						confirm.addChild("input", new String[] { "type", "name", "value", "checked" },
+							new String[] { "checkbox", "NeverUsedAsIdentity", "true", "checked" });
+					} else {
+						confirm.addChild("input", new String[] { "type", "name", "value" },
+							new String[] { "checkbox", "NeverUsedAsIdentity", "true" });
+					}
+					confirm.addChild("#", l10n().getString("CreateIdentityWizard.Step1.NeverUsedCheckbox"));
+				}
 			}
 		}
 		
@@ -363,6 +493,11 @@ public class CreateIdentityWizard extends WebPageImpl {
 											new String[] { "hidden", "InsertURI", mIdentityURI[0].toString() });
 				myForm.addChild("input",	new String[] { "type", "name", "value" },
 											new String[] { "hidden", "RequestURI", mIdentityURI[1].toString() });
+			}
+
+			if(mNeverUsedAsIdentity) {
+				myForm.addChild("input",	new String[] { "type", "name", "value" },
+											new String[] { "hidden", "NeverUsedAsIdentity", "true" });
 			}
 		}
 

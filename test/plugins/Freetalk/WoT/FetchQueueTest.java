@@ -9,7 +9,7 @@ import org.junit.Test;
 
 import freenet.support.SimpleFieldSet;
 
-/** Tests {@link FetchQueue}, and {@link WoTIdentityManager#hasFreetalkContext(SimpleFieldSet, int)}. */
+/** Tests {@link FetchQueue}, and {@link WoTOwnIdentities#hasFreetalkContext(SimpleFieldSet, int)}. */
 public final class FetchQueueTest {
 
 	@Test public void testOneJobAtATime() {
@@ -81,8 +81,8 @@ public final class FetchQueueTest {
 		reply.putOverwrite("Contexts1.Context0", "Sone");
 		reply.putOverwrite("Identity2", "id2");
 
-		assertTrue(WoTIdentityManager.hasFreetalkContext(reply, 0));
-		assertFalse(WoTIdentityManager.hasFreetalkContext(reply, 1));
-		assertFalse(WoTIdentityManager.hasFreetalkContext(reply, 2)); // No context at all
+		assertTrue(WoTOwnIdentities.hasFreetalkContext(reply, 0));
+		assertFalse(WoTOwnIdentities.hasFreetalkContext(reply, 1));
+		assertFalse(WoTOwnIdentities.hasFreetalkContext(reply, 2)); // No context at all
 	}
 }

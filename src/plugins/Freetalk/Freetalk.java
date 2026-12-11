@@ -833,6 +833,15 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	}
 
 	/**
+	 * @return True if the WoT plugin is loaded, or if the node is starting it: The log-in page then waits for it. False if it is not
+	 *     loaded at all, e.g. because it is not installed: The page then tells the user to load it. Takes no lock of Freetalk.
+	 */
+	public boolean isWoTLoadedOrStarting() {
+		final PluginManager pluginManager = mPluginRespirator.getNode().getPluginManager();
+		return pluginManager.isPluginLoaded(WOT_PLUGIN_NAME) || isWoTStarting(pluginManager);
+	}
+
+	/**
 	 * Terminates the parts of Freetalk and closes the database. Also called by {@link #runPlugin(PluginRespirator)} if the startup
 	 * failed, for example because the database format is newer than this Freetalk: Then the parts which were not created yet are null,
 	 * and are skipped.

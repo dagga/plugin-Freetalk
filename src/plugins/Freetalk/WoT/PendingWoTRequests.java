@@ -24,8 +24,12 @@ import freenet.support.SimpleFieldSet;
  *
  * WoT handles each request in a thread of fred, which waits for the global lock of WoT for most messages: while WoT computes scores,
  * for up to an hour, each request sent meanwhile keeps a thread waiting. So WoT is {@link #isBusy(long) busy} while a request has
- * waited for more than the busy delay: {@link WoTIdentityManager} then sends no other request except the ones which keep the
- * connection and this object working, and the {@link Listener} is told when WoT replied to all of them.
+ * waited for more than the busy delay and WoT did not reply to any request which needs its lock during the busy delay:
+ * {@link WoTIdentityManager} then sends no other request except the ones which keep the connection and this object working, and the
+ * {@link Listener} is told when WoT replies again. A WoT which is slow but keeps replying, for example while it imports its whole
+ * graph again and answers each request after several seconds, is not busy: Freetalk sends several chains of requests, each one when
+ * WoT replied to the previous one, and a request which only waits for its turn must not make the next request of the other chains
+ * fail.
  *
  * WoT replies to every request, also with an error: a reply is only lost if WoT or fred has a bug. A lost reply must not stop the
  * requests to WoT: a request is considered lost, and failed with a {@link WoTDisconnectedException}, when WoT replied to a request sent
@@ -37,7 +41,7 @@ final class PendingWoTRequests {
 
 	/** Called without holding the lock of the {@link PendingWoTRequests}. */
 	interface Listener {
-		/** WoT replied to the requests which kept it {@link PendingWoTRequests#isBusy(long) busy}, or they were found lost. */
+		/** WoT was {@link PendingWoTRequests#isBusy(long) busy} and is not anymore: it replied again, or the requests were found lost. */
 		void onWoTAvailable();
 	}
 
@@ -109,6 +113,9 @@ final class PendingWoTRequests {
 
 	private long mNextSequenceNumber = 0;
 
+	/** When WoT last replied to a request which needs its lock, -1 if it did not yet. See {@link #isBusy(long)}. */
+	private long mLastLockReplyTime = -1;
+
 	PendingWoTRequests(final long busyDelayMillis, final long lostDelayMillis, final Listener listener) {
 		if(busyDelayMillis <= 0 || lostDelayMillis <= 0)
 			throw new IllegalArgumentException();
@@ -161,6 +168,7 @@ final class PendingWoTRequests {
 			final boolean wasBusy = computeBusy(now);
 			request = mRequests.remove(reply.identifier);
 			if(request.mNeedsWoTLock) {
+				mLastLockReplyTime = now; // WoT got its lock: it is not busy, see isBusy()
 				for(final Request older : mRequests.values()) {
 					if(older.mSequenceNumber < request.mSequenceNumber && older.mLaterReplyTime == -1)
 						older.mLaterReplyTime = now;
@@ -215,8 +223,8 @@ final class PendingWoTRequests {
 	 * Fails the requests which are lost, see {@link PendingWoTRequests}, then tells whether WoT is busy. Calls the {@link Listener} if
 	 * WoT is not busy anymore because requests were lost.
 	 *
-	 * @return True if a request which needs the lock of WoT has waited for more than the busy delay: WoT is busy, usually computing
-	 *     scores, and a new request would only wait too.
+	 * @return True if a request which needs the lock of WoT has waited for more than the busy delay, and WoT did not reply to a request
+	 *     which needs its lock during the busy delay: WoT is busy, usually computing scores, and a new request would only wait too.
 	 */
 	boolean isBusy(final long now) {
 		final ArrayList<Request> lost = new ArrayList<Request>();
@@ -247,6 +255,8 @@ final class PendingWoTRequests {
 
 	/** @see #isBusy(long) Must be called while holding the lock of this object. Does not fail the lost requests. */
 	private boolean computeBusy(final long now) {
+		if(mLastLockReplyTime != -1 && now - mLastLockReplyTime < mBusyDelay)
+			return false; // Slow maybe, but alive: the waiting requests get the lock soon
 		for(final Request request : mRequests.values()) {
 			if(request.mNeedsWoTLock && now - request.mSendTime >= mBusyDelay)
 				return true;

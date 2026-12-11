@@ -11,6 +11,8 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLConnection;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import plugins.Freetalk.Board;
 import plugins.Freetalk.Freetalk;
@@ -56,6 +58,12 @@ public final class WebInterface {
 	private final PageMaker mPageMaker;
 	
 	private final SessionManager mSessionManager;
+
+	/**
+	 * The IDs of the own identities of WoT which the user asked to use with Freetalk on the log-in page, until Freetalk imported them,
+	 * see {@link #isEnablingFreetalk(String)}.
+	 */
+	private final Set<String> mEnablingFreetalk = ConcurrentHashMap.newKeySet();
 	
 	// Visible
 	private final WebInterfaceToadlet homeToadlet;
@@ -267,15 +275,11 @@ public final class WebInterface {
 		}
 
 		/** Log an user in from a POST and redirect to the BoardsPage */
-		@Override
-		public void handleMethodPOST(URI uri, HTTPRequest request, ToadletContext ctx) throws ToadletContextClosedException, IOException, RedirectException {
-		    if(!ctx.checkFullAccess(this))
-		        return;
-			
-			String pass = request.getPartAsString("formPassword", 32);
-			if ((pass.length() == 0) || !pass.equals(core.formPassword)) {
-				writeHTMLReply(ctx, 403, "Forbidden", "Invalid form password.");
-				return;
+		@Override void handlePOST(URI uri, HTTPRequest request, ToadletContext ctx)
+				throws ToadletContextClosedException, IOException, RedirectException {
+			if(request.isPartSet("EnableFreetalkOwnIdentityID")) {
+				enableFreetalk(request.getPartAsStringFailsafe("EnableFreetalkOwnIdentityID", 64));
+				throw new RedirectException(logIn); // Shows that it is being imported
 			}
 
 			try {
@@ -290,9 +294,8 @@ public final class WebInterface {
 
 		@Override
 		WebPage makeWebPage(HTTPRequest req, ToadletContext context) throws RedirectException {
-			if(!mFreetalk.wotConnected())
-				return new WoTIsMissingPage(webInterface, req, mFreetalk.wotOutdated(), l10n());
-
+			// Also if WoT is not connected: The page tells whether Freetalk waits for it or whether it is not loaded, see
+			// LogInPage.addWoTStatusBoxIfNotAnswered()
 			return new LogInPage(webInterface , req, l10n());
 		}
 		
@@ -310,17 +313,8 @@ public final class WebInterface {
 		}
 
 		/** Does not wait for WoT, see {@link WoTMessageManager#rateMessage(WoTOwnIdentity, WoTMessage, byte)}. */
-		@Override public void handleMethodPOST(URI uri, HTTPRequest request, ToadletContext context)
+		@Override void handlePOST(URI uri, HTTPRequest request, ToadletContext context)
 				throws ToadletContextClosedException, IOException, RedirectException {
-			
-		    if(!context.checkFullAccess(this))
-		        return;
-			
-			String pass = request.getPartAsStringFailsafe("formPassword", 32);
-			if ((pass.length() == 0) || !pass.equals(core.formPassword)) {
-				writeHTMLReply(context, 403, "Forbidden", "Invalid form password.");
-				return;
-			}
 	
 			WebPage errorPage = null;
 			
@@ -384,8 +378,7 @@ public final class WebInterface {
 
 		@Override
 		WebPage makeWebPage(HTTPRequest req, ToadletContext context) {
-			if(!mFreetalk.wotConnected())
-				return new WoTIsMissingPage(webInterface, req, mFreetalk.wotOutdated(), l10n());
+			// Also if WoT is not connected: The wizard tells that it waits for WoT, see LogInPage.addWoTStatusBoxIfNotAnswered()
 			return new CreateIdentityWizard(webInterface, req, l10n());
 		}
 		
@@ -743,6 +736,41 @@ public final class WebInterface {
 			return null;
 		}
 
+	}
+
+	/**
+	 * Adds the Freetalk context to the own identity of WoT, for the user who chose to use it with Freetalk on the log-in page, see
+	 * {@link WoTIdentityManager#enableFreetalk(String)}. Does not wait for WoT: {@link #isEnablingFreetalk(String)} tells the log-in page
+	 * that it is being imported meanwhile.
+	 */
+	private void enableFreetalk(final String ownIdentityID) {
+		if(!mEnablingFreetalk.add(ownIdentityID))
+			return; // Clicked twice
+		try {
+			mFreetalk.getIdentityManager().enableFreetalk(ownIdentityID).whenComplete((v, failure) -> {
+				if(failure != null)
+					mEnablingFreetalk.remove(ownIdentityID); // Logged by the identity manager: offer it again
+			});
+		} catch(Exception e) {
+			Logger.warning(this, "Cannot use the own identity " + ownIdentityID + " with Freetalk now", e);
+			mEnablingFreetalk.remove(ownIdentityID);
+		}
+	}
+
+	/**
+	 * @return True if the user asked to use the own identity of WoT with Freetalk, see {@link #enableFreetalk(String)}, and Freetalk did
+	 *     not import it yet.
+	 */
+	boolean isEnablingFreetalk(final String ownIdentityID) {
+		if(!mEnablingFreetalk.contains(ownIdentityID))
+			return false;
+		try {
+			mFreetalk.getIdentityManager().getOwnIdentity(ownIdentityID);
+			mEnablingFreetalk.remove(ownIdentityID); // Imported
+			return false;
+		} catch(NoSuchIdentityException e) {
+			return true;
+		}
 	}
 
 	/**

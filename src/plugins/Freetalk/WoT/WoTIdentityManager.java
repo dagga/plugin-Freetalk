@@ -165,18 +165,23 @@ public final class WoTIdentityManager extends IdentityManager
 
 	/**
 	 * How many identities {@link #garbageCollectIdentities()} deletes at most in one transaction, while holding the lock of this
-	 * identity manager: Freetalk 0.1 committed each identity, so 4,140 identities took 18 minutes, see issue #112.
+	 * identity manager: Freetalk 0.1 committed each identity, so 4,140 identities took 18 minutes, see issue #112. The size of a batch
+	 * adapts to {@link #GARBAGE_COLLECTION_BATCH_TIME}, starting at {@link #GARBAGE_COLLECTION_INITIAL_BATCH_SIZE}: Deleting an identity
+	 * with its message lists took about 50 ms on a test node.
 	 */
 	static final int GARBAGE_COLLECTION_BATCH_SIZE = 100;
+
+	/** The size of the first batch of {@link #garbageCollectIdentities()}, see {@link #GARBAGE_COLLECTION_BATCH_SIZE}. */
+	static final int GARBAGE_COLLECTION_INITIAL_BATCH_SIZE = 10;
 
 	/** How many identities {@link #garbageCollectIdentities()} marks as missing from WoT, or as listed again, in one transaction. */
 	static final int GARBAGE_COLLECTION_MARK_BATCH_SIZE = 1000;
 
 	/**
-	 * After how many milliseconds {@link #garbageCollectIdentities()} stops adding identities to a batch: The pages of the web
-	 * interface wait for the lock of this identity manager meanwhile.
+	 * How long a batch of {@link #garbageCollectIdentities()} should hold the lock of this identity manager, in milliseconds, commit
+	 * included: The pages of the web interface wait for it meanwhile. The batches are made smaller or larger to stay near it.
 	 */
-	static final long GARBAGE_COLLECTION_BATCH_TIME = 200;
+	static final long GARBAGE_COLLECTION_BATCH_TIME = 500;
 
 	/** How many milliseconds {@link #garbageCollectIdentities()} waits between two batches, without holding a lock. */
 	static final long GARBAGE_COLLECTION_PAUSE = 50;
@@ -1876,7 +1881,8 @@ public final class WoTIdentityManager extends IdentityManager
 	 * Stores in each identity since when it is missing from WoT, see {@link WoTIdentity#getMissingFromWoTSince()}.
 	 *
 	 * Called at the end of a poll, so it does not run while identities are imported. Works in batches of at most
-	 * {@link #GARBAGE_COLLECTION_BATCH_SIZE} identities, each in one transaction, and frees the lock of this identity manager between
+	 * {@link #GARBAGE_COLLECTION_BATCH_SIZE} identities and about {@link #GARBAGE_COLLECTION_BATCH_TIME} ms, each in one transaction,
+	 * and frees the lock of this identity manager between
 	 * the batches, so the web interface and the other threads can use the identity manager meanwhile. Stops when Freetalk is
 	 * terminated: The next garbage collection does the rest.
 	 */
@@ -2023,6 +2029,7 @@ public final class WoTIdentityManager extends IdentityManager
 			|| (mIdentityDeletedCallbacks.size() == 1 && mIdentityDeletedCallbacks.get(0) == messageManager));
 
 		int deleted = 0;
+		int batchSize = GARBAGE_COLLECTION_INITIAL_BATCH_SIZE;
 		for(int start = 0; start < ids.size(); ) {
 			if(mTerminated) {
 				Logger.normal(this, "Freetalk is terminated, stopping the garbage collection of identities");
@@ -2037,7 +2044,7 @@ public final class WoTIdentityManager extends IdentityManager
 					final long batchStart = System.currentTimeMillis();
 					final ArrayList<WoTIdentity> batch = new ArrayList<WoTIdentity>();
 					int end = start;
-					for(; end < ids.size() && batch.size() < GARBAGE_COLLECTION_BATCH_SIZE
+					for(; end < ids.size() && batch.size() < batchSize
 							&& System.currentTimeMillis() - batchStart < GARBAGE_COLLECTION_BATCH_TIME; ++end) {
 						final WoTIdentity identity;
 						try {
@@ -2076,10 +2083,14 @@ public final class WoTIdentityManager extends IdentityManager
 					if(!batch.isEmpty())
 						mShortestUniqueNicknameCacheNeedsUpdate = true;
 					deleted += batch.size();
-					if(logMINOR) {
-						Logger.minor(this, "Garbage collected " + batch.size() + " identities in "
-							+ (System.currentTimeMillis() - batchStart) + " ms");
-					}
+					final long batchTime = System.currentTimeMillis() - batchStart;
+					if(logMINOR)
+						Logger.minor(this, "Garbage collected " + batch.size() + " identities in " + batchTime + " ms");
+					// Most of the time is spent deleting the message lists of each identity, not in the commit
+					if(batchTime > GARBAGE_COLLECTION_BATCH_TIME)
+						batchSize = Math.max(1, batchSize / 2);
+					else if(batchTime < GARBAGE_COLLECTION_BATCH_TIME / 2 && batch.size() == batchSize)
+						batchSize = Math.min(GARBAGE_COLLECTION_BATCH_SIZE, batchSize * 2);
 				}
 			}
 			if(!pauseGarbageCollection())

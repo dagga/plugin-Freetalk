@@ -430,11 +430,11 @@ public final class WoTIdentityManagerGarbageCollectionTest extends DatabaseBased
 	}
 
 	/**
-	 * Deletes more identities than {@link WoTIdentityManager#GARBAGE_COLLECTION_BATCH_SIZE}, with their messages, message lists and
+	 * Deletes more identities than {@link WoTIdentityManager#GARBAGE_COLLECTION_INITIAL_BATCH_SIZE}, in several batches, with their messages, message lists and
 	 * statistics, and keeps the other ones and their messages.
 	 */
 	public void testGarbageCollectionDeletesInBatches() throws Exception {
-		final int count = WoTIdentityManager.GARBAGE_COLLECTION_BATCH_SIZE + 30;
+		final int count = 3 * WoTIdentityManager.GARBAGE_COLLECTION_INITIAL_BATCH_SIZE + 5;
 		final TestIdentity[] identities = new TestIdentity[count];
 		for(int i = 0; i < count; ++i)
 			identities[i] = newIdentity("i" + i);
@@ -443,7 +443,7 @@ public final class WoTIdentityManagerGarbageCollectionTest extends DatabaseBased
 		final Board board = mMessageManager.getOrCreateBoard("eng.test");
 		mMessageManager.subscribeToBoard(mIdentityManager.getOwnIdentity(mOwn.id), board.getName());
 		for(int i = 0; i < 10; ++i)
-			storeMessage(identities[i * 13], board, 0);
+			storeMessage(identities[i * 3], board, 0);
 		storeMessage(mA, board, 0);
 		assertEquals(11, mMessageManager.countMessages());
 		assertEquals(11, mMessageManager.getAllIdentityStatistics().size());

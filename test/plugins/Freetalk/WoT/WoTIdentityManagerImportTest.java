@@ -159,8 +159,11 @@ public final class WoTIdentityManagerImportTest extends DatabaseBasedTest {
 		assertFalse(lastIDs.contains(invalid.id));
 	}
 
-	/** An identity which is in the database as own identity and listed as a non-own one is replaced by a non-own identity. */
-	public void testOwnIdentityListedAsNonOwnIsReplaced() throws Exception {
+	/**
+	 * An identity which is in the database as own identity and listed as a non-own one is kept as own identity: Own identities are
+	 * never deleted automatically, see {@link IdentityGarbageCollectionPolicy}. The batch import does not stop at it.
+	 */
+	public void testOwnIdentityListedAsNonOwnIsKept() throws Exception {
 		final InsertableClientSSK key = InsertableClientSSK.createRandom(mRandom, "WebOfTrust");
 		final FreenetURI requestURI = key.getURI();
 		final String id = WoTIdentity.getIDFromURI(requestURI);
@@ -172,12 +175,14 @@ public final class WoTIdentityManagerImportTest extends DatabaseBasedTest {
 		}
 
 		final List<Listed> identities = randomIdentities(5);
-		identities.add(new Listed(id, requestURI, "owner"));
-		mIdentityManager.importIdentities(snapshot(identities));
+		final List<Listed> listed = new ArrayList<Listed>(identities);
+		listed.add(2, new Listed(id, requestURI, "owner"));
+		mIdentityManager.importIdentities(snapshot(listed));
 
 		assertImported(identities);
-		assertEquals(6, mIdentityManager.countKnownIdentities());
-		assertEquals(0, mIdentityManager.ownIdentityIterator().size());
+		assertEquals(5, mIdentityManager.countKnownIdentities()); // Not own identities
+		assertEquals(1, mIdentityManager.ownIdentityIterator().size());
+		assertTrue(mIdentityManager.getIdentity(id) instanceof WoTOwnIdentity);
 	}
 
 	/**

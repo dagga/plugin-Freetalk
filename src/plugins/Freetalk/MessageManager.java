@@ -501,9 +501,31 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	/**
 	 * Called by the {@link IdentityManager} before an identity is deleted from the database.
 	 * 
-	 * Deletes any messages and message lists referencing to it and commits the transaction.
+	 * Deletes any messages and message lists referencing to it and commits the transaction: see
+	 * {@link #deleteMessagesOfIdentity(Identity)} and {@link #deleteObjectsOfIdentityWithoutCommit(Identity)}.
 	 */
 	@Override public synchronized void beforeIdentityDeletion(Identity identity) {
+		deleteMessagesOfIdentity(identity);
+
+		synchronized(Persistent.transactionLock(db)) {
+			try {
+				deleteObjectsOfIdentityWithoutCommit(identity);
+				Persistent.checkedCommit(db, this);
+			}
+			catch(RuntimeException e) {
+				Persistent.checkedRollbackAndThrow(db, this, e);
+			}
+		}
+	}
+	
+	/**
+	 * First part of the deletion of the objects of an identity, see {@link #beforeIdentityDeletion(Identity)}: Deletes its messages,
+	 * and for an own identity its message ratings and its subscriptions to boards. Each in its own transaction, which is committed:
+	 * The locks of the boards must be taken before the transaction lock.
+	 * 
+	 * The caller must hold the lock of the identity manager, and must not hold the transaction lock.
+	 */
+	public synchronized void deleteMessagesOfIdentity(Identity identity) {
 		if(logDEBUG) Logger.debug(this, "Deleting all objects of identity " + identity);
 		// We use multiple transactions here: We cannot acquire the Persistent.transactionLock(db) before deleteMessageRatting, board.deleteWithoutCommit and
 		// deleteMessage. Each of them synchronize on message ratings / boards, therefore we must acquire the db.lock after synchronizing on each object.
@@ -525,43 +547,44 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		for(Message message : getMessagesBy(identity)) {
 			deleteMessage(message); // This does a full transaction and commits it.
 		}
+	}
+	
+	/**
+	 * Second part of the deletion of the objects of an identity, see {@link #beforeIdentityDeletion(Identity)}: Deletes its message
+	 * lists, its own messages and own message lists, and its statistics, without committing. So the identity manager can delete many
+	 * identities in one transaction.
+	 * 
+	 * The caller must hold the lock of this message manager and the transaction lock, and must roll back if this throws.
+	 */
+	public void deleteObjectsOfIdentityWithoutCommit(Identity identity) {
+		for(MessageList messageList : getMessageListsBy(identity)) {
+			messageList.deleteWithoutCommit();
+			// We do not call onMessageListDeleted for the IdentityStatistics since the statistics object will be deleted within
+			// this transaction anyway.
+		}
 
-		synchronized(Persistent.transactionLock(db)) {
-			try {
-				for(MessageList messageList : getMessageListsBy(identity)) {
-					messageList.deleteWithoutCommit();
-					// We do not call onMessageListDeleted for the IdentityStatistics since the statistics object will be deleted within
-					// this transaction anyway.
-				}
-
-				if(identity instanceof OwnIdentity) {
-					final OwnIdentity ownId = (OwnIdentity)identity;
-					
-					// TODO: Make sure that deleteMessage also works well for OwnMessages and use it.
-					
-					for(final OwnMessage message : getOwnMessagesBy(ownId)) {
-						message.deleteWithoutCommit();
-						
-						// We don't need to delete it from the boards because own messages are not being added to boards
-						// We don't need to set parent/thread pointers to this message to null because parent/thread pointers are never set to an OwnMessage 
-					}
-
-					for(final OwnMessageList messageList : getOwnMessageListsBy(ownId)) {
-						messageList.deleteWithoutCommit();
-					}
-				}
+		if(identity instanceof OwnIdentity) {
+			final OwnIdentity ownId = (OwnIdentity)identity;
+			
+			// TODO: Make sure that deleteMessage also works well for OwnMessages and use it.
+			
+			for(final OwnMessage message : getOwnMessagesBy(ownId)) {
+				message.deleteWithoutCommit();
 				
-				try {
-					getIdentityStatistics(identity).deleteWithoutCommit();
-				} catch(NoSuchObjectException e) {}
-
-				if(logDEBUG) Logger.debug(this, "beforeIdentityDeletion finished for " + identity);
-				Persistent.checkedCommit(db, this);
+				// We don't need to delete it from the boards because own messages are not being added to boards
+				// We don't need to set parent/thread pointers to this message to null because parent/thread pointers are never set to an OwnMessage 
 			}
-			catch(RuntimeException e) {
-				Persistent.checkedRollbackAndThrow(db, this, e);
+
+			for(final OwnMessageList messageList : getOwnMessageListsBy(ownId)) {
+				messageList.deleteWithoutCommit();
 			}
 		}
+		
+		try {
+			getIdentityStatistics(identity).deleteWithoutCommit();
+		} catch(NoSuchObjectException e) {}
+
+		if(logDEBUG) Logger.debug(this, "Deleted the objects of " + identity);
 	}
 	
 	/**

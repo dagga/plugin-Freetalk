@@ -146,7 +146,8 @@ public final class WoTIdentityManager extends IdentityManager
 	/**
 	 * The IDs of the identities received by the last complete poll of WoT, see {@link #importIdentities(WoTScoreSnapshot)}, and of the
 	 * own identities received by the last complete fetch, see {@link #parseOwnIdentities(SimpleFieldSet)}.
-	 * {@link #garbageCollectIdentities(boolean)} deletes the other ones.
+	 * {@link #garbageCollectIdentities()} deletes the other identities once they were missing for long enough, see
+	 * {@link IdentityGarbageCollectionPolicy}, and keeps the other own identities, see {@link #isMissingFromWoT(OwnIdentity)}.
 	 * Null if the last import or fetch failed or there was none since Freetalk started: no garbage collection then. A poll which
 	 * fails keeps the identities of the previous one.
 	 * 
@@ -161,6 +162,39 @@ public final class WoTIdentityManager extends IdentityManager
 	 * until WoT answered since Freetalk started or since it opened a new connection to WoT, see {@link #getConnection()}.
 	 */
 	private volatile WoTOwnIdentities mWoTOwnIdentities = null;
+
+	/** Decides which identities {@link #garbageCollectIdentities()} deletes. Only used by it, at the end of a poll. */
+	private final IdentityGarbageCollectionPolicy mGarbageCollectionPolicy = new IdentityGarbageCollectionPolicy();
+
+	/**
+	 * {@link #mConnection} at the last {@link #garbageCollectIdentities()}: If it changed, WoT may have been reloaded, and the
+	 * observations of {@link #mGarbageCollectionPolicy} are reset. Only used by the garbage collection. Weak: fred closes a
+	 * connection once it is garbage collected.
+	 */
+	private WeakReference<FCPPluginConnection> mGarbageCollectionConnection = new WeakReference<FCPPluginConnection>(null);
+
+	/**
+	 * How many identities {@link #garbageCollectIdentities()} deletes at most in one transaction, while holding the lock of this
+	 * identity manager: Freetalk 0.1 committed each identity, so 4,140 identities took 18 minutes, see issue #112. The size of a batch
+	 * adapts to {@link #GARBAGE_COLLECTION_BATCH_TIME}, starting at {@link #GARBAGE_COLLECTION_INITIAL_BATCH_SIZE}: Deleting an identity
+	 * with its message lists took about 50 ms on a test node.
+	 */
+	static final int GARBAGE_COLLECTION_BATCH_SIZE = 100;
+
+	/** The size of the first batch of {@link #garbageCollectIdentities()}, see {@link #GARBAGE_COLLECTION_BATCH_SIZE}. */
+	static final int GARBAGE_COLLECTION_INITIAL_BATCH_SIZE = 10;
+
+	/** How many identities {@link #garbageCollectIdentities()} marks as missing from WoT, or as listed again, in one transaction. */
+	static final int GARBAGE_COLLECTION_MARK_BATCH_SIZE = 1000;
+
+	/**
+	 * How long a batch of {@link #garbageCollectIdentities()} should hold the lock of this identity manager, in milliseconds, commit
+	 * included: The pages of the web interface wait for it meanwhile. The batches are made smaller or larger to stay near it.
+	 */
+	static final long GARBAGE_COLLECTION_BATCH_TIME = 500;
+
+	/** How many milliseconds {@link #garbageCollectIdentities()} waits between two batches, without holding a lock. */
+	static final long GARBAGE_COLLECTION_PAUSE = 50;
 	
 	/**
 	 * The IDs of the identities, not own identities, whose message lists are fetched: the "should fetch" state of
@@ -408,7 +442,7 @@ public final class WoTIdentityManager extends IdentityManager
 		super(myFreetalk);
 		mIsUnitTest = true;
 		mTicker = null;
-		mRandom = new Random();
+		mRandom = new Random(); // For the fetch IDs and the period of the garbage collection
 		mPollExecutor = null;
 	}
 	
@@ -1705,8 +1739,9 @@ public final class WoTIdentityManager extends IdentityManager
 			.exceptionally(failure -> {
 				if(!(unwrap(failure) instanceof NoSuchIdentityException))
 					throw failure instanceof CompletionException ? (CompletionException)failure : new CompletionException(failure);
-				// Deleted in WoT, the garbage collection of own identities deletes it soon. Not polling it is right: WoT does not
-				// list the identities which only it wants anymore. The snapshot cannot answer for it meanwhile.
+				// Deleted in WoT, or WoT is empty or being restored: Freetalk keeps it, see isMissingFromWoT(), and does not garbage
+				// collect identities meanwhile. Not polling it is right: WoT does not list the identities which only it wants
+				// anymore. The snapshot cannot answer for it meanwhile.
 				Logger.normal(this, "Own identity not in WoT anymore, not polling it: " + ownIdentityID);
 				return null;
 			});
@@ -1878,7 +1913,12 @@ public final class WoTIdentityManager extends IdentityManager
 				id = result.next();
 				id.initializeTransient(mFreetalk);
 				
-				if(ownIdentity != (id instanceof WoTOwnIdentity)) {
+				if(!ownIdentity && id instanceof WoTOwnIdentity) {
+					// WoT lists an own identity of Freetalk as a normal identity: It was deleted in WoT, or WoT is being restored, and
+					// another own identity trusts it. Own identities are never deleted automatically, their data cannot be fetched
+					// again, see IdentityGarbageCollectionPolicy: Keep it.
+					if(logMINOR) Logger.minor(this, "WoT lists the own identity " + id + " as a normal identity, keeping it");
+				} else if(ownIdentity != (id instanceof WoTOwnIdentity)) {
 					// The type of the identity changed so we need to delete and re-import it.
 					
 					try {
@@ -1989,56 +2029,274 @@ public final class WoTIdentityManager extends IdentityManager
 		Logger.normal(this, "parseOwnIdentities() received " + idx + " identities. Ignored " + ignoredCount + "; New: " + newCount );
 	}
 
-	private void garbageCollectIdentities() {
-		garbageCollectIdentities(true);
-		garbageCollectIdentities(false);
-	}
-	
 	/**
-	 * Deletes all identities which were not received by the last complete fetch from WoT, see mLast(Own)IdentityFetchIDs.
+	 * The garbage collection of identities: Deletes the identities, not own identities, which WoT does not list anymore, once
+	 * {@link IdentityGarbageCollectionPolicy} allows it, with their messages and message lists. Own identities are never garbage
+	 * collected, the user can delete them, see {@link #deleteOwnIdentity(String)}. Does nothing if the last poll cannot be used, see
+	 * {@link IdentityGarbageCollectionPolicy#whyNotUsable(Collection, Set, int, Set)}.
+	 *
+	 * Stores in each identity since when it is missing from WoT, see {@link WoTIdentity#getMissingFromWoTSince()}.
+	 *
+	 * Called at the end of a poll, so it does not run while identities are imported. Works in batches of at most
+	 * {@link #GARBAGE_COLLECTION_BATCH_SIZE} identities and about {@link #GARBAGE_COLLECTION_BATCH_TIME} ms, each in one transaction,
+	 * and frees the lock of this identity manager between
+	 * the batches, so the web interface and the other threads can use the identity manager meanwhile. Stops when Freetalk is
+	 * terminated: The next garbage collection does the rest.
 	 */
-	@SuppressWarnings("unchecked")
-	private void garbageCollectIdentities(boolean ownIdentities) {
-		final MessageManager messageManager = mFreetalk.getMessageManager();
-		final PersistentTaskManager taskManager = mFreetalk.getTaskManager();
-		
+	void garbageCollectIdentities() { // Package-private for the unit tests
+		garbageCollectIdentities(CurrentTimeUTC.getInMillis());
+	}
+
+	/** @param now The current time: The unit tests pass other times. */
+	void garbageCollectIdentities(final long now) {
+		final FCPPluginConnection connection;
+		synchronized(mConnectionLock) {
+			connection = mConnection;
+		}
+		if(connection != mGarbageCollectionConnection.get()) {
+			// WoT may have been reloaded, or replaced by another one: Only observations made since count.
+			mGarbageCollectionPolicy.reset();
+			mGarbageCollectionConnection = new WeakReference<FCPPluginConnection>(connection);
+		}
+
+		final long startTime = System.currentTimeMillis();
+		final HashMap<String, Long> missing = new HashMap<String, Long>(); // Value: since when, as stored in the identity
+		final ArrayList<String> newlyMissing = new ArrayList<String>();
+		final ArrayList<String> listedAgain = new ArrayList<String>();
+		final ArrayList<String> obsolete = new ArrayList<String>();
 		synchronized(this) {
 			// We must abort garbage collection if an identity fetch is in progress since a new identity is imported before the
 			// fetch completes and mLast(Own)IdentityFetchIDs, which would not contain it yet, is replaced.
 			if(mIdentityFetchInProgress || mOwnIdentityFetchInProgress)
 				return;
-			
-			final HashSet<String> acceptIDs = ownIdentities ? mLastOwnIdentityFetchIDs : mLastIdentityFetchIDs;
-			if(acceptIDs == null)
+
+			final ArrayList<String> ownIdentityIDs = new ArrayList<String>();
+			for(WoTOwnIdentity ownIdentity : ownIdentityIterator())
+				ownIdentityIDs.add(ownIdentity.getID());
+
+			final Query q = db.query();
+			q.constrain(WoTIdentity.class);
+			q.constrain(WoTOwnIdentity.class).not();
+			final ObjectSet<WoTIdentity> identities = q.execute();
+
+			final HashSet<String> received = mLastIdentityFetchIDs;
+			final String whyNotUsable = IdentityGarbageCollectionPolicy.whyNotUsable(ownIdentityIDs, mLastOwnIdentityFetchIDs,
+				identities.size(), received);
+			if(whyNotUsable != null) {
+				Logger.normal(this, "Not garbage collecting identities: " + whyNotUsable);
 				return;
-
-			Query q = db.query();
-			if(ownIdentities)
-				q.constrain(WoTOwnIdentity.class);
-			else {
-				q.constrain(WoTIdentity.class);
-				q.constrain(WoTOwnIdentity.class).not();
 			}
-			
-			ObjectSet<WoTIdentity> result = q.execute();
-			
-			// Collect them before deleting: deleting while iterating the result of the query is not safe
-			final ArrayList<WoTIdentity> obsolete = new ArrayList<WoTIdentity>();
-			for(WoTIdentity identity : result) {
+
+			for(WoTIdentity identity : identities) {
 				identity.initializeTransient(mFreetalk);
-				if(!acceptIDs.contains(identity.getID()))
-					obsolete.add(identity);
+				final String id = identity.getID();
+				final long missingSince = identity.getMissingFromWoTSince();
+				if(received.contains(id)) {
+					if(missingSince != 0)
+						listedAgain.add(id);
+				} else {
+					missing.put(id, missingSince != 0 ? missingSince : now);
+					if(missingSince == 0)
+						newlyMissing.add(id);
+				}
 			}
 
-			for(WoTIdentity identity : obsolete) {
-				identity.initializeTransient(mFreetalk);
-				if(logDEBUG) Logger.debug(this, "Garbage collecting identity " + identity);
-				deleteIdentity(identity, messageManager, taskManager);
+			mGarbageCollectionPolicy.onCheck(missing.keySet(), now);
+			for(Map.Entry<String, Long> entry : missing.entrySet()) {
+				if(mGarbageCollectionPolicy.mayDelete(entry.getKey(), entry.getValue(), now))
+					obsolete.add(entry.getKey());
 			}
+		}
 
+		final int marked = setMissingFromWoTSince(newlyMissing, now);
+		final int unmarked = setMissingFromWoTSince(listedAgain, 0);
+		final int deleted = deleteIdentities(obsolete);
+
+		synchronized(this) {
 			if(mShortestUniqueNicknameCacheNeedsUpdate)
 				updateShortestUniqueNicknameCache();
 		}
+
+		if(marked > 0 || unmarked > 0 || deleted > 0 || logMINOR) {
+			Logger.normal(this, "Garbage collection of identities in " + (System.currentTimeMillis() - startTime) + " ms: "
+				+ missing.size() + " not listed by WoT, of which " + marked + " newly; " + unmarked + " listed again; " + deleted
+				+ " of " + obsolete.size() + " deleted");
+		}
+	}
+
+	/**
+	 * Stores since when the given identities are missing from WoT, 0 if they are listed again, see
+	 * {@link WoTIdentity#getMissingFromWoTSince()}. In batches, see {@link #garbageCollectIdentities()}.
+	 *
+	 * @return How many identities were stored.
+	 */
+	private int setMissingFromWoTSince(final List<String> ids, final long missingSince) {
+		int stored = 0;
+		for(int start = 0; start < ids.size(); ) {
+			if(mTerminated)
+				break;
+			synchronized(this) {
+			synchronized(Persistent.transactionLock(db)) {
+				final long batchStart = System.currentTimeMillis();
+				int end = start;
+				int batchStored = 0;
+				try {
+					for(; end < ids.size() && end - start < GARBAGE_COLLECTION_MARK_BATCH_SIZE
+							&& System.currentTimeMillis() - batchStart < GARBAGE_COLLECTION_BATCH_TIME; ++end) {
+						final WoTIdentity identity;
+						try {
+							identity = getIdentity(ids.get(end));
+						} catch(NoSuchIdentityException e) {
+							continue; // Deleted meanwhile
+						}
+						if(identity instanceof WoTOwnIdentity)
+							continue; // Replaced by an own identity meanwhile
+						identity.setMissingFromWoTSinceWithoutCommit(missingSince);
+						++batchStored;
+					}
+					Persistent.checkedCommit(db, this);
+				} catch(RuntimeException e) {
+					Persistent.checkedRollback(db, this, e);
+					return stored;
+				}
+				stored += batchStored;
+				start = end;
+			}
+			}
+			if(!pauseGarbageCollection())
+				break;
+		}
+		return stored;
+	}
+
+	/**
+	 * Deletes the given identities, with their messages and message lists, in batches, see {@link #garbageCollectIdentities()}. Checks
+	 * again before deleting each one that it is still not listed by WoT, and is not an own identity.
+	 *
+	 * Calls {@link MessageManager#deleteMessagesOfIdentity(Identity)} and
+	 * {@link MessageManager#deleteObjectsOfIdentityWithoutCommit(Identity)} itself, instead of {@link #doIdentityDeletedCallbacks(Identity)}
+	 * through {@link #beforeIdentityDeletion(Identity)}: {@link MessageManager#beforeIdentityDeletion(Identity)} commits each identity.
+	 * The message manager is the only {@link IdentityManager.IdentityDeletedCallback}.
+	 *
+	 * @return How many identities were deleted.
+	 */
+	private int deleteIdentities(final List<String> ids) {
+		final MessageManager messageManager = mFreetalk.getMessageManager();
+		assert(mIdentityDeletedCallbacks.isEmpty()
+			|| (mIdentityDeletedCallbacks.size() == 1 && mIdentityDeletedCallbacks.get(0) == messageManager));
+
+		int deleted = 0;
+		int batchSize = GARBAGE_COLLECTION_INITIAL_BATCH_SIZE;
+		for(int start = 0; start < ids.size(); ) {
+			if(mTerminated) {
+				Logger.normal(this, "Freetalk is terminated, stopping the garbage collection of identities");
+				break;
+			}
+			synchronized(this) {
+				final HashSet<String> received = mLastIdentityFetchIDs;
+				if(mIdentityFetchInProgress || mOwnIdentityFetchInProgress || received == null)
+					break; // The next garbage collection does the rest
+				
+				synchronized(messageManager) {
+					final long batchStart = System.currentTimeMillis();
+					final ArrayList<WoTIdentity> batch = new ArrayList<WoTIdentity>();
+					int end = start;
+					for(; end < ids.size() && batch.size() < batchSize
+							&& System.currentTimeMillis() - batchStart < GARBAGE_COLLECTION_BATCH_TIME; ++end) {
+						final WoTIdentity identity;
+						try {
+							identity = getIdentity(ids.get(end));
+						} catch(NoSuchIdentityException e) {
+							continue; // Deleted meanwhile
+						}
+						if(identity instanceof WoTOwnIdentity || received.contains(identity.getID())
+								|| identity.getMissingFromWoTSince() == 0)
+							continue; // Changed meanwhile
+						// Usually nothing to delete: few identities post. Commits each message, see its JavaDoc.
+						messageManager.deleteMessagesOfIdentity(identity);
+						batch.add(identity);
+					}
+					start = end;
+
+					final ArrayList<String> stopped = new ArrayList<String>();
+					synchronized(Persistent.transactionLock(db)) {
+						try {
+							for(WoTIdentity identity : batch) {
+								if(mFetchedIdentityIDs.contains(identity.getID())) {
+									onShouldFetchStateChanged(identity, true, false);
+									stopped.add(identity.getID());
+								}
+								messageManager.deleteObjectsOfIdentityWithoutCommit(identity);
+								identity.deleteWithoutCommit();
+								if(logMINOR) Logger.minor(this, "Garbage collecting identity " + identity);
+							}
+							Persistent.checkedCommit(db, this);
+						} catch(RuntimeException e) {
+							Persistent.checkedRollback(db, this, e);
+							break;
+						}
+					}
+					mFetchedIdentityIDs.removeAll(stopped);
+					if(!batch.isEmpty())
+						mShortestUniqueNicknameCacheNeedsUpdate = true;
+					deleted += batch.size();
+					final long batchTime = System.currentTimeMillis() - batchStart;
+					if(logMINOR)
+						Logger.minor(this, "Garbage collected " + batch.size() + " identities in " + batchTime + " ms");
+					// Most of the time is spent deleting the message lists of each identity, not in the commit
+					if(batchTime > GARBAGE_COLLECTION_BATCH_TIME)
+						batchSize = Math.max(1, batchSize / 2);
+					else if(batchTime < GARBAGE_COLLECTION_BATCH_TIME / 2 && batch.size() == batchSize)
+						batchSize = Math.min(GARBAGE_COLLECTION_BATCH_SIZE, batchSize * 2);
+				}
+			}
+			if(!pauseGarbageCollection())
+				break;
+		}
+		return deleted;
+	}
+
+	/**
+	 * Pauses between two batches of the garbage collection without holding a lock, so the threads which wait for the lock of this
+	 * identity manager get it: The lock is not fair. @return False if the thread was interrupted.
+	 */
+	private boolean pauseGarbageCollection() {
+		try {
+			Thread.sleep(GARBAGE_COLLECTION_PAUSE);
+			return true;
+		} catch(InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return false;
+		}
+	}
+
+	/**
+	 * Whether WoT did not list the own identity at the last complete fetch of the own identities: WoT is empty, being restored, or the
+	 * own identity was deleted in WoT. Freetalk keeps the own identity, see {@link IdentityGarbageCollectionPolicy}: The user should
+	 * restore it in WoT, or delete it in Freetalk, see {@link #deleteOwnIdentity(String)}.
+	 *
+	 * @return False if WoT lists it, or if it is not known yet, e.g. before the first poll of WoT.
+	 */
+	public synchronized boolean isMissingFromWoT(final OwnIdentity ownIdentity) {
+		return mLastOwnIdentityFetchIDs != null && !mLastOwnIdentityFetchIDs.contains(ownIdentity.getID());
+	}
+
+	/**
+	 * Deletes an own identity which WoT does not list anymore, see {@link #isMissingFromWoT(OwnIdentity)}, with all its data in Freetalk:
+	 * its subscriptions, messages, ratings and tasks. For the user: Own identities are never deleted automatically.
+	 *
+	 * @throws IllegalStateException If WoT lists the own identity, or if it is not known whether it does: The next poll would import
+	 *     it again.
+	 */
+	public synchronized void deleteOwnIdentity(final String ownIdentityID) throws NoSuchIdentityException {
+		final WoTOwnIdentity ownIdentity = getOwnIdentity(ownIdentityID);
+		if(mOwnIdentityFetchInProgress || !isMissingFromWoT(ownIdentity))
+			throw new IllegalStateException("The Web of Trust lists the own identity " + ownIdentity + ", it cannot be deleted");
+
+		Logger.normal(this, "Deleting the own identity on request of the user: " + ownIdentity);
+		deleteIdentity(ownIdentity, mFreetalk.getMessageManager(), mFreetalk.getTaskManager());
+		if(mShortestUniqueNicknameCacheNeedsUpdate)
+			updateShortestUniqueNicknameCache();
 	}
 	
 	private synchronized void deleteIdentity(WoTIdentity identity, MessageManager messageManager, PersistentTaskManager taskManager) {

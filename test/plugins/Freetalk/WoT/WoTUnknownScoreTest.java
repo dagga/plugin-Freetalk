@@ -1,0 +1,204 @@
+/* This code is part of Freenet. It is distributed under the GNU General
+ * Public License, version 2 (or at your option any later version). See
+ * http://www.gnu.org/ for further details of the GPL. */
+package plugins.Freetalk.WoT;
+
+import static plugins.Freetalk.WoT.WoTIdentityManagerGarbageCollectionTest.identitiesReply;
+import static plugins.Freetalk.WoT.WoTIdentityManagerGarbageCollectionTest.ownIdentitiesReply;
+
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import plugins.Freetalk.Board;
+import plugins.Freetalk.DatabaseBasedTest;
+import plugins.Freetalk.Message.MessageID;
+import plugins.Freetalk.MessageList;
+import plugins.Freetalk.SubscribedBoard;
+import plugins.Freetalk.SubscribedBoard.BoardThreadLink;
+import plugins.Freetalk.SubscribedBoardChecks;
+import plugins.Freetalk.WoT.WoTIdentityManagerGarbageCollectionTest.TestIdentity;
+import plugins.Freetalk.exceptions.MessageNotFetchedException;
+import plugins.Freetalk.util.CurrentTimeUTC;
+
+import freenet.keys.FreenetURI;
+import freenet.keys.InsertableClientSSK;
+
+/**
+ * Tests which messages a subscription shows while WoT has no score for their author, in the view of the subscriber.
+ *
+ * WoT has no score for an identity which is not in the trust tree of the own identity, for example because the identity which
+ * introduced it was distrusted: Its messages are not shown, as in Freetalk 0.1. The messages of distrusted identities are not shown
+ * either. If WoT does not list the own identity, Freetalk cannot tell the scores in its view: Nothing is hidden then.
+ *
+ * A poll of WoT is simulated by passing a reply to {@code GetOwnIdentities} to
+ * {@link WoTIdentityManager#parseOwnIdentities(freenet.support.SimpleFieldSet)} and a {@link WoTScoreSnapshot} to
+ * {@link WoTIdentityManager#updateFetchedIdentities(WoTScoreSnapshot, int, long, boolean)}, as the end of a poll does.
+ */
+public final class WoTUnknownScoreTest extends DatabaseBasedTest {
+
+	private static final String BOARD = "eng.test";
+
+	private static final long DAY = 24 * 60 * 60 * 1000;
+
+	private WoTIdentityManager mIdentityManager;
+	private WoTMessageManager mMessageManager;
+
+	private TestIdentity mOwn;
+	private TestIdentity mA;
+	private TestIdentity mB;
+
+	private int mMessageListIndex = 0;
+
+	/** The time of the next check of the wanted-state of the messages, see {@link #checkWantedMessages()}. */
+	private long mNextCheck;
+
+	@Override protected void setUp() throws Exception {
+		super.setUp();
+		mIdentityManager = mFreetalk.getIdentityManager();
+		mMessageManager = mFreetalk.getMessageManager();
+		mOwn = newIdentity("own");
+		mA = newIdentity("a");
+		mB = newIdentity("b");
+		mNextCheck = CurrentTimeUTC.getInMillis();
+	}
+
+	private TestIdentity newIdentity(final String nickname) {
+		return new TestIdentity(InsertableClientSSK.createRandom(mRandom, "WoT"), nickname);
+	}
+
+	/** A snapshot in which the own identity gives the score 100 to the first identities, and -100 to the second ones. */
+	private WoTScoreSnapshot snapshot(final TestIdentity[] wanted, final TestIdentity... distrusted) throws Exception {
+		final WoTScoreSnapshot snapshot = new WoTScoreSnapshot();
+		snapshot.addReply(mOwn.id, identitiesReply(100, wanted));
+		snapshot.addReply(mOwn.id, identitiesReply(-100, distrusted));
+		return snapshot;
+	}
+
+	/** Simulates a poll of WoT which lists the own identity, in whose view the given identities have the score 100. */
+	private void poll(final TestIdentity... wanted) throws Exception {
+		poll(snapshot(wanted));
+	}
+
+	private void poll(final WoTScoreSnapshot snapshot) {
+		mIdentityManager.parseOwnIdentities(ownIdentitiesReply(mOwn));
+		assertFalse(mIdentityManager.updateFetchedIdentities(snapshot, 0, CurrentTimeUTC.getInMillis(), true));
+	}
+
+	private static TestIdentity[] identities(final TestIdentity... identities) {
+		return identities;
+	}
+
+	/** Stores a message list of the identity with one thread, and the thread, as if they were fetched. */
+	private WoTMessage storeThread(final TestIdentity author) throws Exception {
+		final Board board = mMessageManager.getOrCreateBoard(BOARD);
+		final WoTIdentity identity = mIdentityManager.getIdentity(author.id);
+		final int listIndex = mMessageListIndex++;
+		final FreenetURI listURI = WoTMessageList.assembleURI(identity.getRequestURI(), listIndex);
+		final WoTMessageURI messageURI = new WoTMessageURI(listURI + "#" + UUID.randomUUID());
+		messageURI.initializeTransient(mFreetalk);
+		final Date date = new Date(CurrentTimeUTC.getInMillis() - 60 * 60 * 1000 + listIndex);
+		final MessageID messageID = MessageID.construct(messageURI.getMessageID());
+		final FreenetURI messageFreenetURI = new FreenetURI("CHK@");
+
+		final List<MessageList.MessageReference> references = new ArrayList<MessageList.MessageReference>(1);
+		references.add(new MessageList.MessageReference(messageID, messageFreenetURI, board, date));
+		final WoTMessageList list = new WoTMessageList(mFreetalk, identity, listURI, references);
+		mMessageManager.onMessageListReceived(list);
+
+		final Set<Board> boards = new HashSet<Board>();
+		boards.add(board);
+		final WoTMessage message = WoTMessage.construct(mFreetalk, list, messageFreenetURI, messageID, null, null, boards, board,
+			identity, "title " + listIndex, date, "text " + listIndex, null);
+		message.initializeTransient(mFreetalk);
+		mMessageManager.onMessageReceived(message); // Also adds it to the subscription, in the unit tests at once
+		return message;
+	}
+
+	private SubscribedBoard subscription() throws Exception {
+		return mMessageManager.getSubscription(mIdentityManager.getOwnIdentity(mOwn.id), BOARD);
+	}
+
+	/** The IDs of the threads which the subscription shows. */
+	private Set<String> shownThreads() throws Exception {
+		final SubscribedBoard subscription = subscription();
+		final HashSet<String> result = new HashSet<String>();
+		synchronized(subscription) {
+			for(BoardThreadLink thread : subscription.getThreads()) {
+				try {
+					thread.getMessage();
+					result.add(thread.getThreadID());
+				} catch(MessageNotFetchedException e) {
+					// A ghost: The thread is not shown, only its replies
+				}
+			}
+		}
+		return result;
+	}
+
+	private static Set<String> ids(final WoTMessage... messages) {
+		final HashSet<String> result = new HashSet<String>();
+		for(WoTMessage message : messages)
+			result.add(message.getID());
+		return result;
+	}
+
+	/**
+	 * Checks the wanted-state of the shown messages, as the main loop of the message manager does once they are due: Each call
+	 * happens a day after the previous one, so all checks are due.
+	 */
+	private void checkWantedMessages() throws Exception {
+		mNextCheck += DAY + 1;
+		SubscribedBoardChecks.validateAllWantedMessages(mMessageManager, subscription(), new Date(mNextCheck));
+	}
+
+	/** WoT lists A and B, the subscription of the own identity shows a thread of each. */
+	private WoTMessage[] subscribeAndShowThreadsOfAAndB() throws Exception {
+		poll(mA, mB);
+		mMessageManager.getOrCreateBoard(BOARD);
+		mMessageManager.subscribeToBoard(mIdentityManager.getOwnIdentity(mOwn.id), BOARD);
+		final WoTMessage a = storeThread(mA);
+		final WoTMessage b = storeThread(mB);
+		assertEquals(ids(a, b), shownThreads());
+		checkWantedMessages();
+		assertEquals(ids(a, b), shownThreads());
+		return new WoTMessage[] { a, b };
+	}
+
+	/**
+	 * B left the trust tree of the own identity, for example because the identity which introduced B was distrusted: WoT knows B but
+	 * has no score for B. Its messages are hidden, as in Freetalk 0.1.
+	 */
+	public void testMessagesOfAnAuthorWhichLeftTheTrustTreeAreHidden() throws Exception {
+		final WoTMessage[] ab = subscribeAndShowThreadsOfAAndB();
+
+		poll(mA);
+		checkWantedMessages();
+		assertEquals(ids(ab[0]), shownThreads());
+	}
+
+	/** The messages of a distrusted author are hidden, also if WoT tells that it does not know the author. */
+	public void testMessagesOfADistrustedAuthorAreHidden() throws Exception {
+		final WoTMessage[] ab = subscribeAndShowThreadsOfAAndB();
+
+		poll(snapshot(identities(mA), mB));
+		checkWantedMessages();
+		assertEquals(ids(ab[0]), shownThreads());
+	}
+
+	/**
+	 * WoT does not list the own identity, for example because its database was emptied: Freetalk cannot tell the scores in its view,
+	 * nothing is hidden.
+	 */
+	public void testMessagesStayShownWhileWoTDoesNotListTheOwnIdentity() throws Exception {
+		final WoTMessage[] ab = subscribeAndShowThreadsOfAAndB();
+
+		mIdentityManager.parseOwnIdentities(ownIdentitiesReply());
+		assertFalse(mIdentityManager.updateFetchedIdentities(new WoTScoreSnapshot(), 0, CurrentTimeUTC.getInMillis(), true));
+		checkWantedMessages();
+		assertEquals(ids(ab), shownThreads());
+	}
+}

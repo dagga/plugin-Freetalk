@@ -221,7 +221,8 @@ public final class WoTIdentityManager extends IdentityManager
 
 	/**
 	 * For unit tests, which have no WoT: The IDs of the identities whose score {@link #getScore(WoTOwnIdentity, WoTIdentity)} does
-	 * not know yet, see {@link #setScoreNotFetchedForUnitTest(String, boolean)}. The others have the score 0.
+	 * not know yet, see {@link #setScoreNotFetchedForUnitTest(String, boolean)}. The others have the score 0, unless a test published a
+	 * snapshot with {@link #updateFetchedIdentities(WoTScoreSnapshot, int, long, boolean)}: their score is the one of the snapshot then.
 	 */
 	private final Set<String> mScoresNotFetchedInUnitTest = Collections.synchronizedSet(new HashSet<String>());
 
@@ -831,7 +832,9 @@ public final class WoTIdentityManager extends IdentityManager
 		if(mIsUnitTest) {
 			if(mScoresNotFetchedInUnitTest.contains(trustee.getID()))
 				throw new NotFetchedFromWoTYetException("score of " + trustee + " in the view of " + truster);
-			return 0;
+			if(mSnapshot == null)
+				return 0;
+			// A test published a snapshot, see updateFetchedIdentities(): use it like with WoT.
 		}
 		
 		if(truster.getID().equals(trustee.getID()))
@@ -1771,7 +1774,7 @@ public final class WoTIdentityManager extends IdentityManager
 	 *     imported before the wanted ones are fetched, also if a trust was changed during the poll.
 	 * @return True if a trust was changed during the poll: The snapshot was not kept, and the caller must poll again at once.
 	 */
-	private boolean updateFetchedIdentities(final WoTScoreSnapshot snapshot, final int trustChangeCount, final long pollStart,
+	boolean updateFetchedIdentities(final WoTScoreSnapshot snapshot, final int trustChangeCount, final long pollStart, // Package-private for the unit tests
 			final boolean importIdentities) {
 		final boolean trustChanged;
 		synchronized(mSnapshotLock) {

@@ -332,6 +332,21 @@ public final class WoTIdentityManager extends IdentityManager
 	private final Object mSnapshotLock = new Object();
 	
 	/**
+	 * The minimal time between two batches of {@link #retryNewlyWantedIdentitiesIfDue(long)}: Each batch costs one pass over the
+	 * unwanted messages of each subscription, so the hidden messages of the identities which become wanted are shown at most this
+	 * period, plus the time to the next poll, after WoT listed them. Their retries continue meanwhile, see
+	 * {@link plugins.Freetalk.SubscribedBoard#retryAllUnwantedMessages(java.util.Date)}.
+	 */
+	static final long RETRY_NEWLY_WANTED_PERIOD = Freetalk.FAST_DEBUG_MODE ? (3 * 60 * 1000) : (30 * 60 * 1000);
+	
+	/**
+	 * The identities which own identities want messages from and did not at a previous poll, until the next batch of
+	 * {@link #retryNewlyWantedIdentitiesIfDue(long)}. The first batch is due a period after Freetalk started.
+	 */
+	private final NewlyWantedIdentities mNewlyWantedIdentities
+		= new NewlyWantedIdentities(RETRY_NEWLY_WANTED_PERIOD, CurrentTimeUTC.getInMillis());
+	
+	/**
 	 * Incremented by {@link #setTrust(OwnIdentity, Identity, byte, String)}, under {@link #mSnapshotLock}. A snapshot polled while
 	 * it changed may hold the score from before the new trust: {@link #updateFetchedIdentities(boolean)} then does not publish it, and the
 	 * main loop polls again at once. Likewise, {@link #fetchValuesFromWoT(String, String)} does not cache a reply received while it
@@ -1903,9 +1918,9 @@ public final class WoTIdentityManager extends IdentityManager
 	/**
 	 * Uses the polled {@link WoTScoreSnapshot}: publishes it, then starts fetching the message lists of the identities from which an
 	 * own identity wants messages, and stops fetching the other ones, see {@link #mFetchedIdentityIDs}. Called at the end of each poll,
-	 * see {@link #finishPoll(Poll, WoTScoreSnapshot, Throwable)}. Then tells the message manager which identities each own identity
-	 * wants messages from and did not at the previous poll, or since Freetalk started, see
-	 * {@link MessageManager#onIdentitiesWanted(Map)}: Their messages which were hidden are shown at once, not at their next retry.
+	 * see {@link #finishPoll(Poll, WoTScoreSnapshot, Throwable)}. Then collects which identities each own identity wants messages from
+	 * and did not at the previous poll, or since Freetalk started, for the next batch of {@link #retryNewlyWantedIdentitiesIfDue(long)},
+	 * which shows their hidden messages.
 	 * 
 	 * Before, Freetalk subscribed to the message list USK of every known identity, also the ones which never post and the ones
 	 * which no own identity wants messages from.
@@ -1986,11 +2001,29 @@ public final class WoTIdentityManager extends IdentityManager
 		}
 		}
 		
-		// Without holding a lock: The message manager takes its own ones.
-		final HashMap<String, HashSet<String>> newlyWanted = snapshot.getNewlyWantedIdentityIDs(previous);
-		if(!newlyWanted.isEmpty())
-			mFreetalk.getMessageManager().onIdentitiesWanted(newlyWanted);
+		mNewlyWantedIdentities.add(snapshot.getNewlyWantedIdentityIDs(previous));
+		retryNewlyWantedIdentitiesIfDue(CurrentTimeUTC.getInMillis());
 		return false;
+	}
+	
+	/**
+	 * If {@link #RETRY_NEWLY_WANTED_PERIOD} elapsed since the previous batch, and there are some, tells the message manager in one batch
+	 * which identities each own identity wants messages from and did not at a previous poll since the previous batch, or since Freetalk
+	 * started, see {@link MessageManager#onIdentitiesWanted(Map)}: Their hidden messages are shown then, not at their next retry, which
+	 * is up to a day later. Called at the end of each poll, see {@link #updateFetchedIdentities(WoTScoreSnapshot, int, long, boolean)}.
+	 * Must be called without holding a lock: The message manager takes its own ones.
+	 * 
+	 * @param now The current time: The unit tests pass other times.
+	 */
+	void retryNewlyWantedIdentitiesIfDue(final long now) { // Package-private for the unit tests
+		final HashMap<String, HashSet<String>> newlyWanted = mNewlyWantedIdentities.takeIfDue(now);
+		if(newlyWanted == null)
+			return;
+		int count = 0;
+		for(HashSet<String> identityIDs : newlyWanted.values())
+			count += identityIDs.size();
+		Logger.normal(this, "Retrying the hidden messages of " + count + " identities which own identities want now");
+		mFreetalk.getMessageManager().onIdentitiesWanted(newlyWanted);
 	}
 	
 	private void onShouldFetchStateChanged(Identity author, boolean oldShouldFetch, boolean newShouldFetch) {

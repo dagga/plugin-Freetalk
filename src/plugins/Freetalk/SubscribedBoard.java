@@ -999,10 +999,11 @@ public final class SubscribedBoard extends Board {
     }
     
     /**
-     * Adds the unwanted messages of the given authors which the subscriber wants now, see {@link #retryAllUnwantedMessages(Date)}, at
-     * once instead of at their next retry, which is up to {@link UnwantedMessageLink#MAXIMAL_RETRY_DELAY} later: Called when the
-     * subscriber wants the messages of these authors and did not before, for example because WoT fetched them again after its
-     * database was restored. The unwanted messages which the subscriber still does not want are not modified: their next retry stays
+     * Adds the unwanted messages of the given authors which the subscriber wants now, see {@link #retryAllUnwantedMessages(Date)},
+     * without waiting for their next retry, which is up to {@link UnwantedMessageLink#MAXIMAL_RETRY_DELAY} later: Called in batches
+     * when the subscriber wants the messages of these authors and did not before, for example because WoT fetched them again after its
+     * database was restored, see {@link MessageManager#onIdentitiesWanted(java.util.Map)}. One pass over the unwanted messages of this
+     * board, whose authors are not indexed. The unwanted messages which the subscriber still does not want are not modified: their next retry stays
      * the same.
      * 
      * @param authorIDs The IDs of the authors.

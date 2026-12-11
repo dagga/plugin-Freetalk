@@ -34,8 +34,10 @@ import freenet.keys.InsertableClientSSK;
  * WoT has no score for an identity which is not in the trust tree of the own identity, for example because the identity which
  * introduced it was distrusted: Its messages are not shown, as in Freetalk 0.1. But WoT also has no score yet for the identities
  * which it does not know yet: After its database was restored or emptied, WoT fetches the identities of the trust tree again, over
- * hours. The messages which were shown must not be hidden meanwhile, and the ones which were hidden must be shown again as soon as
- * WoT lists their author again, not after the delay of their next retry, which grows up to a day.
+ * hours. The messages which were shown must not be hidden meanwhile, and the ones which were hidden must be shown again soon once
+ * WoT lists their author again, not after the delay of their next retry, which grows up to a day: The identity manager collects
+ * the identities which became wanted at each poll, and has their hidden messages retried in one batch at most every
+ * {@link WoTIdentityManager#RETRY_NEWLY_WANTED_PERIOD}, see {@link WoTIdentityManager#retryNewlyWantedIdentitiesIfDue(long)}.
  *
  * A poll of WoT is simulated by passing a reply to {@code GetOwnIdentities} to
  * {@link WoTIdentityManager#parseOwnIdentities(freenet.support.SimpleFieldSet)} and a {@link WoTScoreSnapshot} to
@@ -60,6 +62,9 @@ public final class WoTUnknownScoreTest extends DatabaseBasedTest {
 	/** The time of the next check of the wanted-state of the messages, see {@link #checkWantedMessages()}. */
 	private long mNextCheck;
 
+	/** The time of the last batch of {@link #retryNewlyWantedIdentities()}, or before the identity manager was created. */
+	private long mLastRetryOfNewlyWanted;
+
 	@Override protected void setUp() throws Exception {
 		super.setUp();
 		mIdentityManager = mFreetalk.getIdentityManager();
@@ -68,6 +73,24 @@ public final class WoTUnknownScoreTest extends DatabaseBasedTest {
 		mA = newIdentity("a");
 		mB = newIdentity("b");
 		mNextCheck = CurrentTimeUTC.getInMillis();
+		mLastRetryOfNewlyWanted = mNextCheck;
+	}
+
+	/**
+	 * Runs the batch which retries the hidden messages of the identities which became wanted, see
+	 * {@link WoTIdentityManager#retryNewlyWantedIdentitiesIfDue(long)}, once its period elapsed since the previous one.
+	 */
+	private void retryNewlyWantedIdentities() {
+		mLastRetryOfNewlyWanted += WoTIdentityManager.RETRY_NEWLY_WANTED_PERIOD;
+		mIdentityManager.retryNewlyWantedIdentitiesIfDue(mLastRetryOfNewlyWanted);
+	}
+
+	/** Hides the thread of B: WoT knows B but does not list it. */
+	private void hideB(final WoTMessage[] ab) throws Exception {
+		poll(mA);
+		mIdentityManager.setKnownToWoTForUnitTest(mB.id, true);
+		checkWantedMessages();
+		assertEquals(ids(ab[0]), shownThreads());
 	}
 
 	private TestIdentity newIdentity(final String nickname) {
@@ -230,19 +253,66 @@ public final class WoTUnknownScoreTest extends DatabaseBasedTest {
 	}
 
 	/**
-	 * The hidden messages of an author are shown again at the poll which lists the author again, not at their next retry, which is
-	 * 10 to 40 minutes later, and up to a day later after some retries.
+	 * The hidden messages of an author are shown again at the batch which follows the poll which lists the author again, at most
+	 * {@link WoTIdentityManager#RETRY_NEWLY_WANTED_PERIOD} later, not at their next retry, which is 10 to 40 minutes later, and up to
+	 * a day later after some retries.
 	 */
 	public void testHiddenMessagesAreShownAgainWhenWoTListsTheAuthorAgain() throws Exception {
 		final WoTMessage[] ab = subscribeAndShowThreadsOfAAndB();
-
-		poll(mA);
-		mIdentityManager.setKnownToWoTForUnitTest(mB.id, true);
-		checkWantedMessages();
-		assertEquals(ids(ab[0]), shownThreads());
+		hideB(ab);
 
 		poll(mA, mB);
+		assertEquals("Not before the period elapsed", ids(ab[0]), shownThreads());
+		retryNewlyWantedIdentities();
 		assertEquals(ids(ab), shownThreads());
+	}
+
+	/** The identities which became wanted at several polls are retried in one batch. */
+	public void testIdentitiesWantedAtSeveralPollsAreRetriedInOneBatch() throws Exception {
+		final TestIdentity c = newIdentity("c");
+		poll(mA, mB, c);
+		mMessageManager.getOrCreateBoard(BOARD);
+		mMessageManager.subscribeToBoard(mIdentityManager.getOwnIdentity(mOwn.id), BOARD);
+		final WoTMessage a = storeThread(mA);
+		final WoTMessage b = storeThread(mB);
+		final WoTMessage cThread = storeThread(c);
+		poll(mA);
+		mIdentityManager.setKnownToWoTForUnitTest(mB.id, true);
+		mIdentityManager.setKnownToWoTForUnitTest(c.id, true);
+		checkWantedMessages();
+		assertEquals(ids(a), shownThreads());
+
+		poll(mA, mB);
+		poll(mA, mB, c);
+		assertEquals(ids(a), shownThreads());
+		retryNewlyWantedIdentities();
+		assertEquals(ids(a, b, cThread), shownThreads());
+	}
+
+	/** At most one batch runs per {@link WoTIdentityManager#RETRY_NEWLY_WANTED_PERIOD}. */
+	public void testAtMostOneBatchPerPeriod() throws Exception {
+		final TestIdentity c = newIdentity("c");
+		poll(mA, mB, c);
+		mMessageManager.getOrCreateBoard(BOARD);
+		mMessageManager.subscribeToBoard(mIdentityManager.getOwnIdentity(mOwn.id), BOARD);
+		final WoTMessage a = storeThread(mA);
+		final WoTMessage b = storeThread(mB);
+		final WoTMessage cThread = storeThread(c);
+		poll(mA);
+		mIdentityManager.setKnownToWoTForUnitTest(mB.id, true);
+		mIdentityManager.setKnownToWoTForUnitTest(c.id, true);
+		checkWantedMessages();
+		assertEquals(ids(a), shownThreads());
+
+		poll(mA, mB);
+		retryNewlyWantedIdentities();
+		assertEquals(ids(a, b), shownThreads());
+
+		poll(mA, mB, c);
+		mIdentityManager.retryNewlyWantedIdentitiesIfDue(mLastRetryOfNewlyWanted + WoTIdentityManager.RETRY_NEWLY_WANTED_PERIOD - 1);
+		assertEquals(ids(a, b), shownThreads());
+		retryNewlyWantedIdentities();
+		assertEquals(ids(a, b, cThread), shownThreads());
 	}
 
 	/** A new message of an author whom WoT does not know is not shown, as in Freetalk 0.1, until WoT lists the author. */
@@ -255,37 +325,39 @@ public final class WoTUnknownScoreTest extends DatabaseBasedTest {
 		assertEquals(ids(ab), shownThreads());
 
 		poll(mA, mB);
+		assertEquals(ids(ab), shownThreads());
+		retryNewlyWantedIdentities();
 		assertEquals(ids(ab[0], ab[1], b2), shownThreads());
 	}
 
 	/**
 	 * Messages hidden before a restart, for example by a previous version of Freetalk while WoT was restored, are shown again at the
-	 * first poll which lists their author.
+	 * first batch after the restart: All the identities which the first poll lists as wanted count as newly wanted. The first batch
+	 * runs once the period elapsed since the start, not at once.
 	 */
-	public void testHiddenMessagesAreShownAgainAtTheFirstPollAfterARestart() throws Exception {
+	public void testHiddenMessagesAreShownAgainAtTheFirstBatchAfterARestart() throws Exception {
 		final WoTMessage[] ab = subscribeAndShowThreadsOfAAndB();
-		poll(mA);
-		mIdentityManager.setKnownToWoTForUnitTest(mB.id, true);
-		checkWantedMessages();
-		assertEquals(ids(ab[0]), shownThreads());
+		hideB(ab);
 		final Set<String> expected = ids(ab);
+		final Set<String> onlyA = ids(ab[0]);
 
 		reopenDatabase();
 		mIdentityManager = mFreetalk.getIdentityManager();
 		mMessageManager = mFreetalk.getMessageManager();
+		mLastRetryOfNewlyWanted = CurrentTimeUTC.getInMillis();
 		poll(mA, mB);
+		assertEquals(onlyA, shownThreads());
+		retryNewlyWantedIdentities();
 		assertEquals(expected, shownThreads());
 	}
 
 	/** A poll which lists a new identity does not show the messages of an author who is still not wanted. */
 	public void testHiddenMessagesStayHiddenWhenWoTListsAnotherIdentity() throws Exception {
 		final WoTMessage[] ab = subscribeAndShowThreadsOfAAndB();
-		poll(mA);
-		mIdentityManager.setKnownToWoTForUnitTest(mB.id, true);
-		checkWantedMessages();
-		assertEquals(ids(ab[0]), shownThreads());
+		hideB(ab);
 
 		poll(mA, newIdentity("c"));
+		retryNewlyWantedIdentities();
 		assertEquals(ids(ab[0]), shownThreads());
 	}
 

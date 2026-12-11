@@ -1273,9 +1273,11 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	
 	/**
 	 * Called by the identity manager when own identities want the messages of identities from which they did not want messages, for
-	 * example because WoT fetched these identities again after its database was restored, or when Freetalk started: Adds their
-	 * messages which were not shown to the subscriptions of these own identities at once, instead of at their next retry, see
-	 * {@link #recheckUnwantedMessages()}, which is up to a day later. See {@link SubscribedBoard#retryUnwantedMessagesOf(Set)}.
+	 * example because WoT fetched these identities again after its database was restored, or since Freetalk started: Adds their
+	 * messages which were not shown to the subscriptions of these own identities now, instead of at their next retry, see
+	 * {@link #recheckUnwantedMessages()}, which is up to a day later. See {@link SubscribedBoard#retryUnwantedMessagesOf(Set)}: One pass
+	 * over the unwanted messages of each subscription of these own identities, so the identity manager calls it with batches, at most
+	 * every 30 minutes.
 	 * 
 	 * Does not wait: Runs in the background, so the caller may hold locks. In the unit tests, which have no ticker, runs at once.
 	 * 

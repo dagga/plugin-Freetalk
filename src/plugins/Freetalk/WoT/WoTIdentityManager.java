@@ -398,7 +398,7 @@ public final class WoTIdentityManager extends IdentityManager
 		super(myFreetalk);
 		mIsUnitTest = true;
 		mTicker = null;
-		mRandom = null;
+		mRandom = new Random();
 		mPollExecutor = null;
 	}
 	
@@ -697,10 +697,25 @@ public final class WoTIdentityManager extends IdentityManager
 		return getIdentity(WoTIdentity.getIDFromURI(uri));
 	}
 
-	@SuppressWarnings("unchecked")
 	@Override public synchronized WoTOwnIdentity getOwnIdentity(String id)
 			throws NoSuchIdentityException {
-		
+		return queryOwnIdentity(id);
+	}
+
+	/**
+	 * Like {@link #getOwnIdentity(String)}, but without taking the lock of this identity manager: For the web interface, which needs
+	 * the own identity of the session on every page, also while a background task holds that lock for long, for example the
+	 * garbage collection of the identities. Still waits for the lock of db4o, which a commit holds for the time of one sync to disk.
+	 * 
+	 * As with {@link #getOwnIdentity(String)} once its lock is released, the identity may be deleted meanwhile: Callers which modify
+	 * it or store objects which reference it must get it again while holding the lock.
+	 */
+	public WoTOwnIdentity getOwnIdentityWithoutLock(String id) throws NoSuchIdentityException {
+		return queryOwnIdentity(id);
+	}
+
+	@SuppressWarnings("unchecked")
+	private WoTOwnIdentity queryOwnIdentity(String id) throws NoSuchIdentityException {
 		Query q = db.query();
 		q.constrain(WoTOwnIdentity.class);
 		q.descend("mID").constrain(id);
@@ -1361,9 +1376,14 @@ public final class WoTIdentityManager extends IdentityManager
 	 * them, deletes identities which are not own identities. Nothing else must be updated: WoT does not change the nickname of an
 	 * identity once it has one, and an identity which loses the Freetalk context is not listed anymore, so it is garbage collected.
 	 * 
-	 * Takes and frees the lock of this identity manager for each identity to allow other threads to access it meanwhile.
+	 * Imports in batches, see {@link #importBatch(WoTScoreSnapshot, ArrayList, int, long, HashSet, int[])}: one transaction per batch instead
+	 * of one per identity. Each commit syncs the database file to the disk, which takes from 10 ms to more than 0.5 s, and holds the lock
+	 * of db4o meanwhile, which every page of the web interface needs many times. So importing 4,000 identities one by one took 6.5
+	 * minutes on a test node, and its pages took 4 to 12 s meanwhile. Takes and frees the locks of this identity manager, of the task manager and of
+	 * the database for each batch, so other threads get them between the batches.
+	 * Package-private for the unit tests.
 	 */
-	private void importIdentities(final WoTScoreSnapshot snapshot) {
+	void importIdentities(final WoTScoreSnapshot snapshot) {
 		final HashSet<String> receivedIDs = snapshot.getImportableIdentityIDs();
 		final HashSet<String> knownIDs;
 		synchronized(this) {
@@ -1377,22 +1397,17 @@ public final class WoTIdentityManager extends IdentityManager
 		final long startTime = CurrentTimeUTC.getInMillis();
 		final long fetchID = mRandom.nextLong();
 		final ArrayList<String> lookedUpIDs = WoTScoreSnapshot.getUnknownIDs(receivedIDs, knownIDs);
-		int newCount = 0;
+		final int[] newCount = { 0 };
+		int batchCount = 0;
 		boolean complete = false;
 		try {
-			for(String identityID : lookedUpIDs) {
-				final WoTScoreSnapshot.IdentityData identity = snapshot.getIdentityData(identityID);
-				switch(storeReceivedIdentity(false, identityID, identity.requestURI, null, identity.nickname, fetchID)) {
-					case NEW:
-						++newCount;
-						break;
-					case FAILED:
-						receivedIDs.remove(identityID); // So the next poll tries again
-						break;
-					case EXISTING:
-						break;
-				}
-				Thread.yield();
+			for(int next = 0; next < lookedUpIDs.size(); ) {
+				if(mTerminated)
+					return; // Not complete: no garbage collection with the IDs imported so far
+				if(batchCount > 0)
+					pauseBetweenImportBatches();
+				next = importBatch(snapshot, lookedUpIDs, next, fetchID, receivedIDs, newCount);
+				++batchCount;
 			}
 			complete = true;
 		} finally {
@@ -1403,10 +1418,146 @@ public final class WoTIdentityManager extends IdentityManager
 			}
 		}
 		
-		if(newCount > 0 || logMINOR) {
+		if(newCount[0] > 0 || logMINOR) {
 			Logger.normal(this, "Imported identities from the snapshot in " + (CurrentTimeUTC.getInMillis() - startTime) + " ms: "
-				+ receivedIDs.size() + " received, " + lookedUpIDs.size() + " looked up, " + newCount + " new");
+				+ receivedIDs.size() + " received, " + lookedUpIDs.size() + " looked up, " + newCount[0] + " new, " + batchCount
+				+ " transactions");
 		}
+	}
+
+	/** The maximal number of identities which {@link #importBatch(WoTScoreSnapshot, ArrayList, int, long, HashSet, int[])} imports in one transaction. */
+	static final int IMPORT_BATCH_SIZE = 200;
+
+	/**
+	 * How long {@link #importBatch(WoTScoreSnapshot, ArrayList, int, long, HashSet, int[])} looks up and stores identities before it commits:
+	 * It holds the locks of this identity manager, of the task manager and of the database for about this time plus one commit.
+	 */
+	private static final long IMPORT_BATCH_TIME = 200;
+
+	/**
+	 * The pause between two batches of {@link #importIdentities(WoTScoreSnapshot)}, in ms: Java's locks are not fair, without a pause
+	 * the import would often take them again before the threads which wait for them, for example the ones of the web interface.
+	 */
+	private static final long IMPORT_BATCH_PAUSE = 20;
+
+	private static void pauseBetweenImportBatches() {
+		try {
+			Thread.sleep(IMPORT_BATCH_PAUSE);
+		} catch(InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+	}
+
+	/**
+	 * Imports the identities of {@code ids}, from {@code start}, which are not in the database, in one transaction: at most
+	 * {@link #IMPORT_BATCH_SIZE} of them, and stops after {@link #IMPORT_BATCH_TIME}. If the transaction fails, imports the identities
+	 * of the batch one by one, so only the ones which fail are not imported.
+	 * 
+	 * Called only by {@link #importIdentities(WoTScoreSnapshot)}, which {@link #mIdentityFetchInProgress} keeps from running twice at
+	 * a time. Takes the locks of this identity manager, of the task manager and of the database, like
+	 * {@link #storeReceivedIdentity(boolean, String, String, String, String, long)}: the caller must not hold them.
+	 * 
+	 * @param receivedIDs The IDs which the import received from WoT: The ones whose import failed are removed, so the next poll tries
+	 *     again.
+	 * @param newCount Its first element is incremented by the number of identities which were imported.
+	 * @return The index of the first identity which was not handled, {@code ids.size()} if all were.
+	 */
+	private int importBatch(final WoTScoreSnapshot snapshot, final ArrayList<String> ids, final int start, final long fetchID,
+			final HashSet<String> receivedIDs, final int[] newCount) {
+		final ArrayList<String> typeChangedIDs = new ArrayList<String>();
+		final ArrayList<String> invalidIDs = new ArrayList<String>();
+		int batchNewCount = 0;
+		int end = start;
+		boolean committed = false;
+		
+		synchronized(this) {
+		synchronized(mFreetalk.getTaskManager()) {
+		synchronized(Persistent.transactionLock(db)) {
+			final long deadline = CurrentTimeUTC.getInMillis() + IMPORT_BATCH_TIME;
+			try {
+				while(end < ids.size() && end - start < IMPORT_BATCH_SIZE && (end == start || CurrentTimeUTC.getInMillis() < deadline)) {
+					final String identityID = ids.get(end++);
+					final WoTScoreSnapshot.IdentityData data = snapshot.getIdentityData(identityID);
+					final WoTIdentity stored = findIdentity(identityID);
+					if(stored != null) {
+						// Normal case: Nothing to store, the set of received IDs keeps the identity from being garbage collected.
+						if(stored instanceof WoTOwnIdentity)
+							typeChangedIDs.add(identityID); // Replaced below, as before, by storeReceivedIdentity()
+						continue;
+					}
+					final WoTIdentity identity;
+					try {
+						identity = new WoTIdentity(identityID, new FreenetURI(data.requestURI), data.nickname);
+					} catch(Exception e) { // Invalid URI or nickname: Nothing was stored, the transaction goes on
+						Logger.error(this, "Importing a new identity failed: " + data.requestURI, e);
+						invalidIDs.add(identityID);
+						continue;
+					}
+					// Not normal: onNewIdentityAdded() logs it, and fred's logger drops lines when thousands are logged at once.
+					if(logMINOR) Logger.minor(this, "Importing identity from WoT: " + data.requestURI);
+					identity.initializeTransient(mFreetalk);
+					identity.setLastReceivedFromWoT(fetchID);
+					identity.storeWithoutCommit();
+					onNewIdentityAdded(identity);
+					++batchNewCount;
+				}
+				Persistent.checkedCommit(db, this);
+				committed = true;
+			} catch(RuntimeException e) {
+				Persistent.checkedRollback(db, this, e);
+			}
+		}
+		}
+		}
+		
+		receivedIDs.removeAll(invalidIDs);
+		if(!committed) {
+			// Find the identities which fail: import them one by one, each in its own transaction.
+			Logger.warning(this, "Importing a batch of " + (end - start) + " identities failed, importing them one by one");
+			batchNewCount = 0;
+			for(int i = start; i < end; ++i) {
+				final String identityID = ids.get(i);
+				if(invalidIDs.contains(identityID))
+					continue;
+				final WoTScoreSnapshot.IdentityData data = snapshot.getIdentityData(identityID);
+				switch(storeReceivedIdentity(false, identityID, data.requestURI, null, data.nickname, fetchID)) {
+					case NEW:
+						++batchNewCount;
+						break;
+					case FAILED:
+						receivedIDs.remove(identityID); // So the next poll tries again
+						break;
+					case EXISTING:
+						break;
+				}
+			}
+		} else {
+			for(String identityID : typeChangedIDs) {
+				final WoTScoreSnapshot.IdentityData data = snapshot.getIdentityData(identityID);
+				if(storeReceivedIdentity(false, identityID, data.requestURI, null, data.nickname, fetchID)
+						== ReceivedIdentityResult.FAILED)
+					receivedIDs.remove(identityID);
+			}
+		}
+		newCount[0] += batchNewCount;
+		return end;
+	}
+
+	/**
+	 * Gets the identity with the given ID from the database, null if there is none. The caller must hold the lock of this identity
+	 * manager.
+	 */
+	@SuppressWarnings("unchecked")
+	private WoTIdentity findIdentity(final String identityID) {
+		final Query q = db.query();
+		q.constrain(WoTIdentity.class);
+		q.descend("mID").constrain(identityID);
+		final ObjectSet<WoTIdentity> result = q.execute();
+		if(result.size() == 0)
+			return null;
+		final WoTIdentity identity = result.next();
+		identity.initializeTransient(mFreetalk);
+		return identity;
 	}
 	
 	/**

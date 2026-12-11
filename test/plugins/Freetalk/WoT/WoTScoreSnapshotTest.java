@@ -6,6 +6,7 @@ package plugins.Freetalk.WoT;
 import static org.junit.Assert.*;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 
 import org.junit.Test;
@@ -180,6 +181,46 @@ public final class WoTScoreSnapshotTest {
 		// A copy made by setTrust() keeps the identity fields
 		final WoTScoreSnapshot changed = snapshot.withTrust("own1", "d", (byte)100);
 		assertEquals("Dave", changed.getIdentityData("d").nickname);
+	}
+
+	@Test public void testNewlyWantedIdentities() throws FSParseException {
+		final WoTScoreSnapshot previous = new WoTScoreSnapshot();
+		previous.addReply("own1", reply("a", "100", "null", "b", "0", "null"));
+		previous.addReply("own1", reply("c", "-5", "null"));
+		previous.addReply("own2", reply("a", "10", "null"));
+
+		final WoTScoreSnapshot snapshot = new WoTScoreSnapshot();
+		// a: still wanted. b: not wanted anymore. c: was distrusted. d: was not listed.
+		snapshot.addReply("own1", reply("a", "50", "null", "c", "0", "null", "d", "1", "null"));
+		snapshot.addReply("own1", reply("b", "-1", "null"));
+		// own2: nothing new. own3: was not polled.
+		snapshot.addReply("own2", reply("a", "10", "null"));
+		snapshot.addReply("own3", reply("a", "10", "null", "e", "-10", "null"));
+
+		final HashMap<String, HashSet<String>> newlyWanted = snapshot.getNewlyWantedIdentityIDs(previous);
+		assertEquals(new HashSet<String>(Arrays.asList("own1", "own3")), newlyWanted.keySet());
+		assertEquals(new HashSet<String>(Arrays.asList("c", "d")), newlyWanted.get("own1"));
+		assertEquals(new HashSet<String>(Arrays.asList("a")), newlyWanted.get("own3"));
+
+		// Without a previous snapshot, for example after a restart: all wanted ones
+		final HashMap<String, HashSet<String>> all = snapshot.getNewlyWantedIdentityIDs(null);
+		assertEquals(new HashSet<String>(Arrays.asList("a", "c", "d")), all.get("own1"));
+		assertEquals(new HashSet<String>(Arrays.asList("a")), all.get("own2"));
+		assertEquals(new HashSet<String>(Arrays.asList("a")), all.get("own3"));
+
+		assertTrue(snapshot.getNewlyWantedIdentityIDs(snapshot).isEmpty());
+	}
+
+	/** A pending score counts with the score of the poll, like for {@link WoTScoreSnapshot#getWantedIdentityIDs()}. */
+	@Test public void testNewlyWantedIdentitiesWithPendingScore() throws FSParseException {
+		final WoTScoreSnapshot previous = new WoTScoreSnapshot();
+		previous.addReply("own1", reply("a", "-100", "null"));
+		final WoTScoreSnapshot pending = previous.withTrust("own1", "a", (byte)100).withTrust("own1", "b", (byte)100);
+
+		final WoTScoreSnapshot snapshot = new WoTScoreSnapshot();
+		snapshot.addReply("own1", reply("a", "100", "100", "b", "100", "100"));
+		assertEquals(new HashSet<String>(Arrays.asList("a", "b")), snapshot.getNewlyWantedIdentityIDs(pending).get("own1"));
+		assertTrue(pending.getNewlyWantedIdentityIDs(previous).isEmpty());
 	}
 
 	@Test public void testGetUnknownIDs() {

@@ -22,6 +22,7 @@ import plugins.Freetalk.SubscribedBoard.BoardThreadLink;
 import plugins.Freetalk.SubscribedBoardChecks;
 import plugins.Freetalk.WoT.WoTIdentityManagerGarbageCollectionTest.TestIdentity;
 import plugins.Freetalk.exceptions.MessageNotFetchedException;
+import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 import plugins.Freetalk.util.CurrentTimeUTC;
 
 import freenet.keys.FreenetURI;
@@ -31,12 +32,15 @@ import freenet.keys.InsertableClientSSK;
  * Tests which messages a subscription shows while WoT has no score for their author, in the view of the subscriber.
  *
  * WoT has no score for an identity which is not in the trust tree of the own identity, for example because the identity which
- * introduced it was distrusted: Its messages are not shown, as in Freetalk 0.1. The messages of distrusted identities are not shown
- * either. If WoT does not list the own identity, Freetalk cannot tell the scores in its view: Nothing is hidden then.
+ * introduced it was distrusted: Its messages are not shown, as in Freetalk 0.1. But WoT also has no score yet for the identities
+ * which it does not know yet: After its database was restored or emptied, WoT fetches the identities of the trust tree again, over
+ * hours. The messages which were shown must not be hidden meanwhile, and the ones which were hidden must be shown again as soon as
+ * WoT lists their author again, not after the delay of their next retry, which grows up to a day.
  *
  * A poll of WoT is simulated by passing a reply to {@code GetOwnIdentities} to
  * {@link WoTIdentityManager#parseOwnIdentities(freenet.support.SimpleFieldSet)} and a {@link WoTScoreSnapshot} to
- * {@link WoTIdentityManager#updateFetchedIdentities(WoTScoreSnapshot, int, long, boolean)}, as the end of a poll does.
+ * {@link WoTIdentityManager#updateFetchedIdentities(WoTScoreSnapshot, int, long, boolean)}, as the end of a poll does. Whether WoT
+ * knows an identity is told with {@link WoTIdentityManager#setKnownToWoTForUnitTest(String, boolean)}.
  */
 public final class WoTUnknownScoreTest extends DatabaseBasedTest {
 
@@ -169,6 +173,40 @@ public final class WoTUnknownScoreTest extends DatabaseBasedTest {
 	}
 
 	/**
+	 * WoT was restored or emptied: It fetches the identities again, and does not know B yet. Its messages are not hidden. Freetalk 0.1
+	 * and the previous versions hid them, as if B was not in the trust tree.
+	 */
+	public void testMessagesStayShownWhileWoTDoesNotKnowTheAuthor() throws Exception {
+		final WoTMessage[] ab = subscribeAndShowThreadsOfAAndB();
+
+		poll(mA);
+		mIdentityManager.setKnownToWoTForUnitTest(mB.id, false);
+		checkWantedMessages();
+		assertEquals(ids(ab), shownThreads());
+		checkWantedMessages();
+		assertEquals(ids(ab), shownThreads());
+
+		// WoT fetched B again
+		poll(mA, mB);
+		checkWantedMessages();
+		assertEquals(ids(ab), shownThreads());
+	}
+
+	/** Until WoT was asked whether it knows the author, the check of the wanted-state is done again later: nothing is hidden. */
+	public void testMessagesStayShownUntilWoTWasAskedWhetherItKnowsTheAuthor() throws Exception {
+		final WoTMessage[] ab = subscribeAndShowThreadsOfAAndB();
+
+		poll(mA);
+		checkWantedMessages();
+		assertEquals(ids(ab), shownThreads());
+
+		// WoT knows B: B is not in the trust tree of the own identity anymore
+		mIdentityManager.setKnownToWoTForUnitTest(mB.id, true);
+		checkWantedMessages();
+		assertEquals(ids(ab[0]), shownThreads());
+	}
+
+	/**
 	 * B left the trust tree of the own identity, for example because the identity which introduced B was distrusted: WoT knows B but
 	 * has no score for B. Its messages are hidden, as in Freetalk 0.1.
 	 */
@@ -176,6 +214,7 @@ public final class WoTUnknownScoreTest extends DatabaseBasedTest {
 		final WoTMessage[] ab = subscribeAndShowThreadsOfAAndB();
 
 		poll(mA);
+		mIdentityManager.setKnownToWoTForUnitTest(mB.id, true);
 		checkWantedMessages();
 		assertEquals(ids(ab[0]), shownThreads());
 	}
@@ -185,8 +224,107 @@ public final class WoTUnknownScoreTest extends DatabaseBasedTest {
 		final WoTMessage[] ab = subscribeAndShowThreadsOfAAndB();
 
 		poll(snapshot(identities(mA), mB));
+		mIdentityManager.setKnownToWoTForUnitTest(mB.id, false);
 		checkWantedMessages();
 		assertEquals(ids(ab[0]), shownThreads());
+	}
+
+	/**
+	 * The hidden messages of an author are shown again at the poll which lists the author again, not at their next retry, which is
+	 * 10 to 40 minutes later, and up to a day later after some retries.
+	 */
+	public void testHiddenMessagesAreShownAgainWhenWoTListsTheAuthorAgain() throws Exception {
+		final WoTMessage[] ab = subscribeAndShowThreadsOfAAndB();
+
+		poll(mA);
+		mIdentityManager.setKnownToWoTForUnitTest(mB.id, true);
+		checkWantedMessages();
+		assertEquals(ids(ab[0]), shownThreads());
+
+		poll(mA, mB);
+		assertEquals(ids(ab), shownThreads());
+	}
+
+	/** A new message of an author whom WoT does not know is not shown, as in Freetalk 0.1, until WoT lists the author. */
+	public void testNewMessageOfAnAuthorWhichWoTDoesNotKnowIsShownWhenWoTListsTheAuthor() throws Exception {
+		final WoTMessage[] ab = subscribeAndShowThreadsOfAAndB();
+
+		poll(mA);
+		mIdentityManager.setKnownToWoTForUnitTest(mB.id, false);
+		final WoTMessage b2 = storeThread(mB);
+		assertEquals(ids(ab), shownThreads());
+
+		poll(mA, mB);
+		assertEquals(ids(ab[0], ab[1], b2), shownThreads());
+	}
+
+	/**
+	 * Messages hidden before a restart, for example by a previous version of Freetalk while WoT was restored, are shown again at the
+	 * first poll which lists their author.
+	 */
+	public void testHiddenMessagesAreShownAgainAtTheFirstPollAfterARestart() throws Exception {
+		final WoTMessage[] ab = subscribeAndShowThreadsOfAAndB();
+		poll(mA);
+		mIdentityManager.setKnownToWoTForUnitTest(mB.id, true);
+		checkWantedMessages();
+		assertEquals(ids(ab[0]), shownThreads());
+		final Set<String> expected = ids(ab);
+
+		reopenDatabase();
+		mIdentityManager = mFreetalk.getIdentityManager();
+		mMessageManager = mFreetalk.getMessageManager();
+		poll(mA, mB);
+		assertEquals(expected, shownThreads());
+	}
+
+	/** A poll which lists a new identity does not show the messages of an author who is still not wanted. */
+	public void testHiddenMessagesStayHiddenWhenWoTListsAnotherIdentity() throws Exception {
+		final WoTMessage[] ab = subscribeAndShowThreadsOfAAndB();
+		poll(mA);
+		mIdentityManager.setKnownToWoTForUnitTest(mB.id, true);
+		checkWantedMessages();
+		assertEquals(ids(ab[0]), shownThreads());
+
+		poll(mA, newIdentity("c"));
+		assertEquals(ids(ab[0]), shownThreads());
+	}
+
+	/** {@link WoTIdentityManager#isScoreUnknown(WoTOwnIdentity, WoTIdentity)} for each kind of identity. */
+	public void testIsScoreUnknown() throws Exception {
+		final TestIdentity c = newIdentity("c");
+		poll(snapshot(identities(mA, mB, c)));
+		final WoTOwnIdentity own = mIdentityManager.getOwnIdentity(mOwn.id);
+		final WoTIdentity a = mIdentityManager.getIdentity(mA.id);
+		final WoTIdentity b = mIdentityManager.getIdentity(mB.id);
+		final WoTIdentity cIdentity = mIdentityManager.getIdentity(c.id);
+		poll(snapshot(identities(), mA));
+
+		assertFalse(mIdentityManager.isScoreUnknown(own, own));
+		assertFalse("Distrusted", mIdentityManager.isScoreUnknown(own, a));
+		mIdentityManager.setKnownToWoTForUnitTest(mA.id, false);
+		assertFalse("Distrusted, the score is known", mIdentityManager.isScoreUnknown(own, a));
+
+		try {
+			mIdentityManager.isScoreUnknown(own, b);
+			fail("WoT was not asked whether it knows B");
+		} catch(NotFetchedFromWoTYetException e) {}
+
+		mIdentityManager.setKnownToWoTForUnitTest(mB.id, false);
+		assertTrue(mIdentityManager.isScoreUnknown(own, b));
+		assertTrue(own.isWantedStateUnknown(b));
+		mIdentityManager.setKnownToWoTForUnitTest(mB.id, true);
+		assertFalse(mIdentityManager.isScoreUnknown(own, b));
+		assertFalse(own.isWantedStateUnknown(b));
+
+		mIdentityManager.setKnownToWoTForUnitTest(c.id, true);
+		assertFalse(mIdentityManager.isScoreUnknown(own, cIdentity));
+		mIdentityManager.setKnownToWoTForUnitTest(c.id, false);
+		assertTrue(mIdentityManager.isScoreUnknown(own, cIdentity));
+
+		// Listed again
+		poll(mB, c);
+		assertFalse(mIdentityManager.isScoreUnknown(own, b));
+		assertFalse(mIdentityManager.isScoreUnknown(own, cIdentity));
 	}
 
 	/**

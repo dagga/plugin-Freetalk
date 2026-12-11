@@ -57,4 +57,19 @@ public interface OwnIdentity extends Identity {
 	 *     yet: it gets it in the background.
 	 */
 	public boolean wantsMessagesFrom(Identity identity) throws Exception;
+
+	/**
+	 * Whether {@link #wantsMessagesFrom(Identity)} returns false only because the identity manager does not have the data to decide
+	 * yet, which it may get soon: for example because WoT does not know the identity yet while it fetches the identities again after
+	 * its database was restored. The messages of the identity which are shown are not hidden then. The new ones are not shown, as if
+	 * this returned false, until {@link #wantsMessagesFrom(Identity)} returns true.
+	 *
+	 * Never waits for WoT, like {@link #wantsMessagesFrom(Identity)}. Only call it if {@link #wantsMessagesFrom(Identity)} returned
+	 * false.
+	 *
+	 * @throws Exception If it cannot be told right now, for example
+	 *     {@link plugins.Freetalk.exceptions.NotFetchedFromWoTYetException} if the identity manager did not ask WoT yet: it asks it
+	 *     in the background.
+	 */
+	public boolean isWantedStateUnknown(Identity identity) throws Exception;
 }

@@ -292,6 +292,28 @@ public final class WoTIdentityManager extends IdentityManager
 	private WebOfTrustCache mWoTCache = new WebOfTrustCache();
 	
 	/**
+	 * How long {@link #mIdentitiesKnownToWoT} keeps an identity: WoT never forgets an identity while it runs, only a new database, which
+	 * Freetalk notices as a new connection, see {@link #getConnection()}, makes it unknown again.
+	 */
+	static final long KNOWN_TO_WOT_EXPIRATION_DELAY = 60 * 60 * 1000;
+	
+	/**
+	 * How long {@link #mIdentitiesUnknownToWoT} keeps an identity: WoT may fetch it at any time, then it knows it.
+	 */
+	static final long UNKNOWN_TO_WOT_EXPIRATION_DELAY = WebOfTrustCache.EXPIRATION_DELAY;
+	
+	/**
+	 * The IDs of the identities which WoT knew when it was asked, see {@link #isScoreUnknown(WoTOwnIdentity, WoTIdentity)}. Cleared
+	 * when Freetalk connects to WoT again: WoT may have been reloaded with another database.
+	 */
+	private final ExpiringLRUCache<String, Boolean> mIdentitiesKnownToWoT
+		= new ExpiringLRUCache<String, Boolean>(WebOfTrustCache.MAX_SIZE, KNOWN_TO_WOT_EXPIRATION_DELAY);
+	
+	/** The IDs of the identities which WoT did not know when it was asked, see {@link #isScoreUnknown(WoTOwnIdentity, WoTIdentity)}. */
+	private final ExpiringLRUCache<String, Boolean> mIdentitiesUnknownToWoT
+		= new ExpiringLRUCache<String, Boolean>(WebOfTrustCache.MAX_SIZE, UNKNOWN_TO_WOT_EXPIRATION_DELAY);
+	
+	/**
 	 * The scores and trusts of the identities with the Freetalk context in the view of each own identity, as of the last
 	 * {@link #updateFetchedIdentities(boolean)}, with the trusts which {@link #setTrust(OwnIdentity, Identity, byte, String)} set since.
 	 * Null before the first poll succeeded. Read without lock by {@link #getScore(WoTOwnIdentity, WoTIdentity)} and
@@ -871,6 +893,75 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
+	 * Whether the trustee has no score in the view of the truster only because WoT does not know the trustee yet, so the score may come
+	 * soon: After its database was restored or emptied, WoT fetches the identities of the trust tree again, over hours, and only knows
+	 * the ones which it fetched, and the ones which they trust. An identity which WoT knows but which is not in the trust tree, for
+	 * example because the identity which introduced it was distrusted, has no score as well: Its messages are hidden as before.
+	 *
+	 * WoT never forgets an identity while it runs, so an identity which it does not know is missing from its database. WoT tells it with
+	 * the error UnknownIdentityException to {@code GetIdentity}, which WoT build0021 has as well.
+	 *
+	 * Never waits for WoT, like {@link #getScore(WoTOwnIdentity, WoTIdentity)}: If it was not asked yet whether it knows the trustee,
+	 * asks it in the background and throws.
+	 *
+	 * @return True if {@link #getScore(WoTOwnIdentity, WoTIdentity)} throws {@link NotInTrustTreeException} because WoT did not list
+	 *     the trustee for the truster at the last poll, and WoT does not know the trustee. False if it does not throw
+	 *     {@link NotInTrustTreeException}, if WoT knows the trustee, or if the snapshot cannot tell: the score is then from a reply of
+	 *     WoT to {@code GetIdentity} about the trustee, so WoT knows it.
+	 * @throws NotFetchedFromWoTYetException If WoT was not asked yet whether it knows the trustee.
+	 */
+	public boolean isScoreUnknown(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotFetchedFromWoTYetException {
+		if(!isNotListedBySnapshot(truster, trustee))
+			return false;
+		final Boolean known = isKnownToWoT(trustee.getID());
+		if(known == null) {
+			fetchKnownToWoTLater(trustee.getID());
+			throw new NotFetchedFromWoTYetException("whether WoT knows " + trustee);
+		}
+		return !known;
+	}
+
+	/** Whether WoT did not list the trustee for the truster at the last poll, see {@link #getSnapshotValues(WoTOwnIdentity, WoTIdentity)}. */
+	private boolean isNotListedBySnapshot(final WoTOwnIdentity truster, final WoTIdentity trustee) {
+		if(truster.getID().equals(trustee.getID()))
+			return false;
+		final WoTScoreSnapshot.Values values = getSnapshotValues(truster, trustee);
+		return values != null && !values.isScorePending() && !values.hasScore();
+	}
+
+	/** @return Whether WoT knew the identity when it was asked, null if it was not asked recently. */
+	private Boolean isKnownToWoT(final String identityID) {
+		if(!ExpiringLRUCache.isMiss(mIdentitiesKnownToWoT.get(identityID)))
+			return Boolean.TRUE;
+		if(!ExpiringLRUCache.isMiss(mIdentitiesUnknownToWoT.get(identityID)))
+			return Boolean.FALSE;
+		return null;
+	}
+
+	/**
+	 * Caches whether WoT knows the identity, see {@link #isScoreUnknown(WoTOwnIdentity, WoTIdentity)}.
+	 */
+	private void cacheKnownToWoT(final String identityID, final boolean known) {
+		if(known) {
+			mIdentitiesUnknownToWoT.remove(identityID);
+			mIdentitiesKnownToWoT.put(identityID, Boolean.TRUE);
+		} else {
+			mIdentitiesKnownToWoT.remove(identityID);
+			mIdentitiesUnknownToWoT.put(identityID, Boolean.FALSE);
+		}
+	}
+
+	/**
+	 * For unit tests, which have no WoT: Tells whether WoT knows the identity, as if WoT was asked, see
+	 * {@link #isScoreUnknown(WoTOwnIdentity, WoTIdentity)}.
+	 */
+	void setKnownToWoTForUnitTest(final String identityID, final boolean known) {
+		if(!mIsUnitTest)
+			throw new IllegalStateException("Only for unit tests");
+		cacheKnownToWoT(identityID, known);
+	}
+
+	/**
 	 * Gets the trust from the {@link #mSnapshot}, without FCP call: a trustee which WoT did not list for the truster, or listed without
 	 * trust value, is not trusted by it. If the snapshot cannot answer, see {@link #getSnapshotValues(WoTOwnIdentity, WoTIdentity)},
 	 * gets it from the cache, see {@link #getTrustWithoutFCP(WoTOwnIdentity, WoTIdentity)}. A value from the snapshot is as old as the
@@ -961,6 +1052,8 @@ public final class WoTIdentityManager extends IdentityManager
 	/**
 	 * Fetches the score and trust in the background if {@link #getScore(WoTOwnIdentity, WoTIdentity)} cannot answer them without WoT,
 	 * see {@link #fetchValuesLater(WoTOwnIdentity, WoTIdentity)}: {@link WoTOwnIdentity#wantsMessagesFrom(Identity)} uses the score.
+	 * If WoT did not list the identity, asks WoT in the background whether it knows the identity, for
+	 * {@link WoTOwnIdentity#isWantedStateUnknown(Identity)}, see {@link #isScoreUnknown(WoTOwnIdentity, WoTIdentity)}.
 	 * Does not wait for WoT.
 	 */
 	@Override public void prefetchWantedState(final OwnIdentity ownIdentity, final Identity identity) {
@@ -970,6 +1063,8 @@ public final class WoTIdentityManager extends IdentityManager
 		final WoTIdentity trustee = (WoTIdentity)identity;
 		if(!areValuesKnown(truster.getID(), trustee.getID(), trustee instanceof WoTOwnIdentity))
 			fetchValuesLater(truster, trustee);
+		else if(isNotListedBySnapshot(truster, trustee) && isKnownToWoT(trustee.getID()) == null)
+			fetchKnownToWoTLater(trustee.getID()); // For isScoreUnknown()
 	}
 
 	/**
@@ -1017,6 +1112,40 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
+	 * Asks WoT whether it knows the identity, with one FCP message ({@code GetIdentity} without {@code Truster}), and caches the
+	 * answer, see {@link #isScoreUnknown(WoTOwnIdentity, WoTIdentity)}. Does not wait for WoT and takes no lock of Freetalk.
+	 *
+	 * @return Completes when the answer is cached. Fails if WoT failed otherwise, or with {@link WoTBusyException} if WoT is busy.
+	 */
+	private CompletableFuture<Void> fetchKnownToWoT(final String identityID) {
+		final SimpleFieldSet sfs = new SimpleFieldSet(true);
+		sfs.putOverwrite("Message", "GetIdentity");
+		sfs.putOverwrite("Identity", identityID);
+		return request(sfs, "Identity").handle((reply, failure) -> {
+			if(failure == null) {
+				cacheKnownToWoT(identityID, true);
+				return null;
+			}
+			if(unwrap(failure) instanceof NoSuchIdentityException) {
+				cacheKnownToWoT(identityID, false);
+				return null;
+			}
+			throw failure instanceof CompletionException ? (CompletionException)failure : new CompletionException(failure);
+		});
+	}
+
+	/**
+	 * Queues the identity for {@link #mValueFetcher}, which asks WoT in the background whether it knows it, see
+	 * {@link #fetchKnownToWoT(String)}. Takes no lock of Freetalk, so it can be called while holding any lock.
+	 */
+	private void fetchKnownToWoTLater(final String identityID) {
+		if(mTicker == null)
+			return;
+		if(mValuesToFetch.add(new ValueRequest(null, identityID, false)))
+			mTicker.queueTimedJob(mValueFetcher, "Freetalk " + getClass().getSimpleName() + " value fetcher", 0, false, false);
+	}
+
+	/**
 	 * Queues the pair for {@link #mValueFetcher}, which fetches its score and trust from WoT in the background. Takes no lock of
 	 * Freetalk, so it can be called while holding any lock.
 	 */
@@ -1043,9 +1172,12 @@ public final class WoTIdentityManager extends IdentityManager
 				if(fetched > 0 && logMINOR) Logger.minor(this, "Fetched " + fetched + " scores and trusts from WoT in the background");
 				return;
 			}
-		} while(areValuesKnown(request.mTrusterID, request.mTrusteeID, request.mTrusteeIsOwnIdentity));
+		} while(request.isKnownCheck() ? isKnownToWoT(request.mTrusteeID) != null
+			: areValuesKnown(request.mTrusterID, request.mTrusteeID, request.mTrusteeIsOwnIdentity));
 
-		fetchValuesFromWoT(request.mTrusterID, request.mTrusteeID).whenComplete((trust, failure) -> {
+		final CompletableFuture<?> fetch = request.isKnownCheck() ? fetchKnownToWoT(request.mTrusteeID)
+			: fetchValuesFromWoT(request.mTrusterID, request.mTrusteeID);
+		fetch.whenComplete((result, failure) -> {
 			final Throwable cause = failure != null ? unwrap(failure) : null;
 			if(cause == null || cause instanceof NoSuchIdentityException) {
 				// NoSuchIdentityException: One of them was deleted in WoT, the garbage collection deletes it soon
@@ -1058,8 +1190,12 @@ public final class WoTIdentityManager extends IdentityManager
 		});
 	}
 
-	/** A pair queued in {@link WoTIdentityManager#mValuesToFetch}. Equal if the IDs are. */
+	/**
+	 * A pair queued in {@link WoTIdentityManager#mValuesToFetch}, or an identity of which WoT is asked whether it knows it, see
+	 * {@link #isKnownCheck()}. Equal if the IDs are.
+	 */
 	private static final class ValueRequest {
+		/** Null if WoT is asked whether it knows the trustee, see {@link WoTIdentityManager#fetchKnownToWoT(String)}. */
 		final String mTrusterID;
 		final String mTrusteeID;
 		final boolean mTrusteeIsOwnIdentity;
@@ -1070,15 +1206,19 @@ public final class WoTIdentityManager extends IdentityManager
 			mTrusteeIsOwnIdentity = trusteeIsOwnIdentity;
 		}
 
+		boolean isKnownCheck() {
+			return mTrusterID == null;
+		}
+
 		@Override public boolean equals(final Object o) {
 			if(!(o instanceof ValueRequest))
 				return false;
 			final ValueRequest other = (ValueRequest)o;
-			return mTrusterID.equals(other.mTrusterID) && mTrusteeID.equals(other.mTrusteeID);
+			return (isKnownCheck() ? other.isKnownCheck() : mTrusterID.equals(other.mTrusterID)) && mTrusteeID.equals(other.mTrusteeID);
 		}
 
 		@Override public int hashCode() {
-			return mTrusterID.hashCode() * 31 + mTrusteeID.hashCode();
+			return (isKnownCheck() ? 0 : mTrusterID.hashCode() * 31) + mTrusteeID.hashCode();
 		}
 	}
 	
@@ -1763,7 +1903,9 @@ public final class WoTIdentityManager extends IdentityManager
 	/**
 	 * Uses the polled {@link WoTScoreSnapshot}: publishes it, then starts fetching the message lists of the identities from which an
 	 * own identity wants messages, and stops fetching the other ones, see {@link #mFetchedIdentityIDs}. Called at the end of each poll,
-	 * see {@link #finishPoll(Poll, WoTScoreSnapshot, Throwable)}.
+	 * see {@link #finishPoll(Poll, WoTScoreSnapshot, Throwable)}. Then tells the message manager which identities each own identity
+	 * wants messages from and did not at the previous poll, or since Freetalk started, see
+	 * {@link MessageManager#onIdentitiesWanted(Map)}: Their messages which were hidden are shown at once, not at their next retry.
 	 * 
 	 * Before, Freetalk subscribed to the message list USK of every known identity, also the ones which never post and the ones
 	 * which no own identity wants messages from.
@@ -1777,8 +1919,10 @@ public final class WoTIdentityManager extends IdentityManager
 	boolean updateFetchedIdentities(final WoTScoreSnapshot snapshot, final int trustChangeCount, final long pollStart, // Package-private for the unit tests
 			final boolean importIdentities) {
 		final boolean trustChanged;
+		final WoTScoreSnapshot previous;
 		synchronized(mSnapshotLock) {
 			trustChanged = mTrustChangeCount.get() != trustChangeCount;
+			previous = mSnapshot;
 			// Else it may hold a score from before the new trust: keep the current snapshot, in which the score of the pair is pending.
 			if(!trustChanged)
 				mSnapshot = snapshot;
@@ -1841,6 +1985,11 @@ public final class WoTIdentityManager extends IdentityManager
 			}
 		}
 		}
+		
+		// Without holding a lock: The message manager takes its own ones.
+		final HashMap<String, HashSet<String>> newlyWanted = snapshot.getNewlyWantedIdentityIDs(previous);
+		if(!newlyWanted.isEmpty())
+			mFreetalk.getMessageManager().onIdentitiesWanted(newlyWanted);
 		return false;
 	}
 	
@@ -2368,8 +2517,12 @@ public final class WoTIdentityManager extends IdentityManager
 			mFreetalk.handleWotDisconnected();
 			throw new WoTDisconnectedException();
 		}
-		if(reconnected)
+		if(reconnected) {
+			// WoT may have been reloaded with another database, which may not know the same identities
+			mIdentitiesKnownToWoT.clear();
+			mIdentitiesUnknownToWoT.clear();
 			mFreetalk.handleWotConnected();
+		}
 		return connection;
 	}
 

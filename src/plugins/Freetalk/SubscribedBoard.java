@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Random;
+import java.util.Set;
 
 import plugins.Freetalk.Message.MessageID;
 import plugins.Freetalk.Persistent.IndexedClass;
@@ -338,6 +339,14 @@ public final class SubscribedBoard extends Board {
      */
     private final boolean isMessageWanted(Message newMessage) throws Exception {
     	return getSubscriber().wantsMessagesFrom(newMessage.getAuthor());
+    }
+    
+    /**
+     * Checks whether {@link #isMessageWanted(Message)} returned false only because the identity manager cannot tell yet whether the
+     * subscriber wants the messages of its author, see {@link OwnIdentity#isWantedStateUnknown(Identity)}.
+     */
+    private final boolean isWantedStateUnknown(Message message) throws Exception {
+    	return getSubscriber().isWantedStateUnknown(message.getAuthor());
     }
     
     /**
@@ -989,6 +998,49 @@ public final class SubscribedBoard extends Board {
     	}
     }
     
+    /**
+     * Adds the unwanted messages of the given authors which the subscriber wants now, see {@link #retryAllUnwantedMessages(Date)},
+     * without waiting for their next retry, which is up to {@link UnwantedMessageLink#MAXIMAL_RETRY_DELAY} later: Called in batches
+     * when the subscriber wants the messages of these authors and did not before, for example because WoT fetched them again after its
+     * database was restored, see {@link MessageManager#onIdentitiesWanted(java.util.Map)}. One pass over the unwanted messages of this
+     * board, whose authors are not indexed. The unwanted messages which the subscriber still does not want are not modified: their next retry stays
+     * the same.
+     * 
+     * @param authorIDs The IDs of the authors.
+     */
+    protected synchronized void retryUnwantedMessagesOf(final Set<String> authorIDs) {
+    	final ArrayList<UnwantedMessageLink> links = new ArrayList<UnwantedMessageLink>();
+    	for(final UnwantedMessageLink link : getAllUnwantedMessages()) {
+    		if(authorIDs.contains(link.getAuthor().getID()))
+    			links.add(link);
+    	}
+    	if(links.isEmpty())
+    		return;
+    	
+    	int added = 0;
+    	for(final UnwantedMessageLink link : links) {
+    		synchronized(Persistent.transactionLock(mDB)) {
+    			try {
+    				final Message message = link.getMessage();
+    				if(!isMessageWanted(message))
+    					continue;
+    				Logger.normal(this, "The subscriber wants the messages of the author now, adding: " + message);
+    				addMessage(message); // Deletes the link
+    				Persistent.checkedCommit(mDB, this);
+    				++added;
+    			} catch(NotFetchedFromWoTYetException e) {
+    				// The next retry adds it
+    				Persistent.rollbackToRetryLater(mDB, this, e);
+    			} catch(Exception e) {
+    				Persistent.checkedRollback(mDB, this, e);
+    			}
+    		}
+    	}
+    	
+    	Logger.normal(this, "Added " + added + " of " + links.size() + " unwanted messages of " + authorIDs.size()
+    		+ " authors which the subscriber wants now.");
+    }
+    
     protected synchronized void validateAllWantedMessages(Date now) {
     	Logger.normal(this, "Checking the wanted-state of wanted messages ...");
     	
@@ -1406,6 +1458,13 @@ public final class SubscribedBoard extends Board {
 		public boolean validateIfStillWanted(Date now) {
 			try {
 				boolean result = getBoard().isMessageWanted(getMessage());
+				if(!result && getBoard().isWantedStateUnknown(getMessage())) {
+					// For example WoT does not know the author yet, because it fetches the identities again after its database was
+					// restored: Its score may come back soon. Freetalk 0.1 hid the message until then, after a retry up to a day later.
+					Logger.normal(this, "validateIfStillWanted(): Not hiding the message, the subscriber cannot tell yet whether he"
+						+ " wants it: " + getMessage());
+					result = true;
+				}
 				countWantedCheck(now);
 				// If the result is false we should not schedule a next wanted check - however we rely on the caller to unschedule it while
 				// deleting the message - this is less error prune.

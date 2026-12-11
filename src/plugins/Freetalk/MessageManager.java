@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
@@ -1268,6 +1269,53 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		}
 		
 		Logger.normal(this, "Finished rechecking wanted message");
+	}
+	
+	/**
+	 * Called by the identity manager when own identities want the messages of identities from which they did not want messages, for
+	 * example because WoT fetched these identities again after its database was restored, or since Freetalk started: Adds their
+	 * messages which were not shown to the subscriptions of these own identities now, instead of at their next retry, see
+	 * {@link #recheckUnwantedMessages()}, which is up to a day later. See {@link SubscribedBoard#retryUnwantedMessagesOf(Set)}: One pass
+	 * over the unwanted messages of each subscription of these own identities, so the identity manager calls it with batches, at most
+	 * every 30 minutes.
+	 * 
+	 * Does not wait: Runs in the background, so the caller may hold locks. In the unit tests, which have no ticker, runs at once.
+	 * 
+	 * @param identityIDsByOwnIdentityID Key = ID of an own identity, value = the IDs of the identities whose messages it wants now. Not
+	 *     modified.
+	 */
+	public void onIdentitiesWanted(final Map<String, ? extends Set<String>> identityIDsByOwnIdentityID) {
+		if(identityIDsByOwnIdentityID.isEmpty())
+			return;
+		
+		if(mTicker == null) { // For unit tests
+			retryUnwantedMessagesOf(identityIDsByOwnIdentityID);
+			return;
+		}
+		
+		mTicker.queueTimedJob(new PrioRunnable() {
+			@Override public void run() {
+				retryUnwantedMessagesOf(identityIDsByOwnIdentityID);
+			}
+			
+			@Override public int getPriority() {
+				return NativeThread.MIN_PRIORITY;
+			}
+		}, "Freetalk " + this.getClass().getSimpleName(), 0, false, false);
+	}
+	
+	/** @see #onIdentitiesWanted(Map) */
+	private synchronized void retryUnwantedMessagesOf(final Map<String, ? extends Set<String>> identityIDsByOwnIdentityID) {
+		for(SubscribedBoard board : subscribedBoardIterator()) {
+			try {
+				final Set<String> authorIDs = identityIDsByOwnIdentityID.get(board.getSubscriber().getID());
+				if(authorIDs != null)
+					board.retryUnwantedMessagesOf(authorIDs);
+			} catch(RuntimeException e) {
+				Logger.error(this, "Adding the unwanted messages of the wanted identities failed for " + board, e);
+			}
+			Thread.yield();
+		}
 	}
 	
 	/**

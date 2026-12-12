@@ -5,6 +5,23 @@ your node ("Load a plugin from Freenet") with its key. The changes are listed in
 archives are for reading and comparing. To build a release, use a git clone of its tag: the Gradle build
 needs git.
 
+## 0.1.1 (2026-12-12)
+
+Fixes for a node whose WoT database was emptied or restored: the garbage collection no longer deletes
+the own identities and keeps the others for 3 days (#112), the log-in page waits for WoT and offers its
+existing identities (#113), and the messages of authors which WoT does not know yet are no longer
+hidden. The web interface keeps answering while Freetalk imports or deletes thousands of identities.
+Change of behaviour: an own identity which was never used with Freetalk must be enabled once with "Use
+with Freetalk". The database format stays 4, see CHANGELOG.md.
+
+| File | SHA-256 | Hyphanet |
+|---|---|---|
+| Freetalk-0.1.1.jar (plugin) | `b1ed19e543d454e1d49c7e5ffe39a80a818cbc7886740ca67674e69b0479fe6d` | `CHK@LSjtCHVPPSp1Bg~MhJeTVyxHEWjAZEQpw1cfCS0MpVw,Xx0b31aYdFAsJn603MRWlM0Iu7n6Khp1hgTiPPnacRg,AAMC--8/Freetalk-0.1.1.jar` |
+| Freetalk-0.1.1-src.zip (sources) | `fdc89471b2e31bda5ac5ec6e1d75899493766b4e033bf94354d77a4e4deb0e3a` | `CHK@uRBCaEfX-XpY0XjyEvNhkUn8z15SxaJ~yZpokJqevXk,eMCH6atoy5OE6JUvs7K1u7gDs2NNkkTkWxuZuii3vZQ,AAMC--8/Freetalk-0.1.1-src.zip` |
+| Freetalk-0.1-to-0.1.1.diff.zip (diff from 0.1) | `4e7084cfea04417e9213ca3b69fb6e2d1f02a9e9b130fbf7fdb7b41ddc1692b6` | `CHK@F7k7ayNMj2NMgEevEmAjQBEKlHD5~aoJ8-5oAKDVCcg,iWsE~QEy29OVOr4lucZIlzNBt4pTN-AcxITya5zUslI,AAMC--8/Freetalk-0.1-to-0.1.1.diff.zip` |
+
+Tag `v0.1.1` (`04ff18a5`). Diff from 0.1: 44 files changed, 4354 insertions(+), 290 deletions(-).
+
 ## 0.1 (2026-12-08)
 
 First release which is not a release candidate. Fixes found while testing 0.1-RC8 on fred 1507 and

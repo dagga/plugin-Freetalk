@@ -2,6 +2,81 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## 0.1.1 (version 23)
+
+Fixes for a node whose WoT database was emptied or restored (#112, #113), and a web interface which
+keeps answering while Freetalk imports or deletes thousands of identities.
+
+### Change of behaviour
+
+- Freetalk no longer adds its context in WoT to **every** own identity of WoT. WoT publishes the
+  contexts, so all identities of a user receiving the context at the same time told others that they
+  belong to the same user. A poll now imports only the own identities which have the Freetalk context,
+  and keeps the ones imported before. **An own identity which was never used with Freetalk must be
+  enabled once** with the button "Use with Freetalk" of the log-in page. The identities created
+  through Freetalk get the context at creation, as before.
+
+### Changes
+
+- Garbage collection of identities (#112): after WoT's database was emptied and the own identity
+  restored, the first poll listed no identity, and Freetalk deleted all its identities, the own
+  identity first with its subscriptions, in 18 minutes during which no page answered. Now:
+  - own identities are never deleted automatically: the identities page shows the ones which WoT does
+    not list anymore and lets the user delete them, and FCP `ListOwnIdentities` replies
+    `MissingFromWoT=true` for them;
+  - a poll which lists no identity, or not all own identities of Freetalk, is not used;
+  - an identity is deleted only once it was missing from WoT during 3 days, also across restarts;
+  - the deletion runs in batches of about 500 ms and releases the lock of the identity manager between
+    them.
+- Log-in page (#113): it waits for WoT instead of offering to create an identity while WoT is starting,
+  busy or not loaded. Once WoT answered, it offers the own identities of Freetalk, then the other own
+  identities of WoT ("Use with Freetalk"). The creation of an identity is a secondary choice.
+- The identity creation wizard never creates the identity of a key which is used already: it offers to
+  log in, links to the log-in page or to the restore of WoT, or asks to confirm that the key was never
+  used as an identity (#113).
+- Messages hidden after a restore of WoT: the messages already shown are no longer hidden while WoT
+  does not know their author yet, e.g. while it imports its identities again. When identities become
+  wanted again, their hidden messages are retried in one batch at most every 30 minutes, instead of
+  waiting for the retry of each message, which could take up to 24 hours.
+- A form sent after the session expired (after one hour), e.g. a rating or a reply, made a thread of
+  fred loop forever at full CPU and the browser never got a reply. The redirection now answers
+  "303 See Other".
+- A slow WoT which keeps replying, e.g. while it imports its whole graph again, is no longer
+  considered busy: the requests sent meanwhile no longer fail at once.
+- Responsiveness of the web interface:
+  - the identities of a poll of WoT are imported in batches, one transaction per batch instead of one
+    per identity: importing 4,057 identities took 6.5 minutes, with pages taking 4 to 12 s;
+  - the expired fetch failures are cleared in batches, and are now stored: before, every run cleared
+    all of them again;
+  - the pages get the own identity of the session, and the statistics page counts the identities,
+    without the lock of the identity manager;
+  - the thread page commits the read state only when it changes.
+- Each identity imported from a poll is logged at level minor, so the summary of the import is not
+  lost among thousands of lines.
+- CI: the Windows runners no longer have `unzip`; the version of fred is read with `jar`.
+
+### Compatibility
+
+- The database format stays version 4. Identities store one new field, the time since which WoT does
+  not list them; 0.1 ignores it, so 0.1 and 0.1.1 can open each other's database.
+- Only FCP messages which WoT 0.4.5 build0021 has are used.
+
+### Tested
+
+- Unit tests: 207 (CI on Linux and Windows).
+- A build of the same code (`v0.1-27-gdad9`, without the two last CI and test changes) runs on a
+  node with fred 1507 and the WoT rewrite since 2026-12-11, where it replaced 0.1 on the same database.
+
+### Known limitations
+
+- A new message of an author which WoT does not know yet stays hidden, as in 0.1, until the batch
+  which follows the time WoT lists the author again.
+- After the own identity was restored into a WoT database which still knows the other identities,
+  messages stay hidden until WoT has fetched the trust list of the own identity again, then come back
+  with the next batch.
+- Not tested on a node with WoT 0.4.5 build0021, Java 8, 17 or 25, nor on Windows and macOS apart from
+  the unit tests (#80). The introduction puzzles are not fully tested yet (#79).
+
 ## 0.1 (version 22)
 
 First release of this fork which is not a release candidate. Compared with 0.1-RC8: fixes found while

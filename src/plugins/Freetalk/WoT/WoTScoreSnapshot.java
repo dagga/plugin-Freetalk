@@ -225,11 +225,45 @@ public final class WoTScoreSnapshot {
 		final HashSet<String> result = new HashSet<String>();
 		for(HashMap<String, Values> values : mValues.values()) {
 			for(Map.Entry<String, Values> entry : values.entrySet()) {
-				if(entry.getValue().hasScore() && entry.getValue().score >= 0)
+				if(isWanted(entry.getValue()))
 					result.add(entry.getKey());
 			}
 		}
 		return result;
+	}
+
+	/**
+	 * Gets, per own identity, the IDs of the identities from which it wants messages, see {@link #getWantedIdentityIDs()}, and did not
+	 * want messages in the given previous snapshot: because their score was negative, or because WoT did not list them, for example
+	 * while it fetched them again after its database was restored. All of them if there is no previous snapshot, or if the own identity
+	 * was not polled in it.
+	 *
+	 * For {@link WoTIdentityManager}, which tells the message manager to show at once their messages which it did not show.
+	 *
+	 * @param previous The snapshot of the previous poll, null if there is none.
+	 * @return Key = ID of an own identity, value = the IDs of the identities. Own identities without such identities are not in it.
+	 */
+	public HashMap<String, HashSet<String>> getNewlyWantedIdentityIDs(final WoTScoreSnapshot previous) {
+		final HashMap<String, HashSet<String>> result = new HashMap<String, HashSet<String>>();
+		for(Map.Entry<String, HashMap<String, Values>> ownIdentity : mValues.entrySet()) {
+			final HashMap<String, Values> previousValues = previous != null ? previous.mValues.get(ownIdentity.getKey()) : null;
+			HashSet<String> newlyWanted = null;
+			for(Map.Entry<String, Values> entry : ownIdentity.getValue().entrySet()) {
+				if(!isWanted(entry.getValue()) || (previousValues != null && isWanted(previousValues.get(entry.getKey()))))
+					continue;
+				if(newlyWanted == null) {
+					newlyWanted = new HashSet<String>();
+					result.put(ownIdentity.getKey(), newlyWanted);
+				}
+				newlyWanted.add(entry.getKey());
+			}
+		}
+		return result;
+	}
+
+	/** Whether an own identity wants messages from an identity with these values, see {@link #getWantedIdentityIDs()}. */
+	private static boolean isWanted(final Values values) {
+		return values != null && values.hasScore() && values.score >= 0;
 	}
 
 	/**

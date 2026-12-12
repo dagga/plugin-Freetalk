@@ -107,8 +107,7 @@ public final class WoTIdentityManager extends IdentityManager
 	/**
 	 * How long the web interface waits for the reply of WoT to a FCP message, in milliseconds, see
 	 * {@link #useWebInterfaceTimeoutInThisThread()}: A busy WoT must not block the pages of Freetalk. Only the identity creation wizard
-	 * waits for WoT, the other pages use the snapshot and the caches. WoT usually replies within seconds. If it does not reply in
-	 * time, it is busy, see {@link #WOT_BUSY_DELAY}.
+	 * waits for WoT, the other pages use the snapshot and the caches. WoT usually replies within seconds.
 	 */
 	private static final long WOT_WEB_INTERFACE_TIMEOUT = TimeUnit.SECONDS.toMillis(3);
 
@@ -116,12 +115,17 @@ public final class WoTIdentityManager extends IdentityManager
 	private static final ThreadLocal<Boolean> sWebInterfaceTimeout = new ThreadLocal<Boolean>();
 
 	/**
-	 * After how long without reply a request makes WoT busy, in milliseconds, see {@link PendingWoTRequests#isBusy(long)}: No other
-	 * request is sent then, except the probe of the main loop, until WoT replied. WoT has been seen computing scores under its global
-	 * lock for more than 50 minutes, each request sent meanwhile would wait for it in a thread of fred. As long as the web interface
-	 * waits for WoT, see {@link #WOT_WEB_INTERFACE_TIMEOUT}.
+	 * After how long without reply a request makes WoT busy, in milliseconds, if WoT did not reply to another request meanwhile, see
+	 * {@link PendingWoTRequests#isBusy(long)}: No other request is sent then, except the probe of the main loop, until WoT replied. WoT
+	 * has been seen computing scores under its global lock for more than 50 minutes, each request sent meanwhile would wait for it in a
+	 * thread of fred.
+	 * Longer than the replies of a WoT which is slow but alive: While WoT imports its whole graph again, it replies after 3 to 7 s.
+	 * With the 3 s used before, each such reply made WoT busy for seconds, and the requests sent meanwhile failed: the next step of a
+	 * poll, the trust counts and values fetched for the pages, the trust changes, which were then sent again only minutes later. Each
+	 * chain of requests has at most one request waiting in WoT, so waiting longer only blocks a few more threads of fred when WoT is
+	 * really busy.
 	 */
-	private static final long WOT_BUSY_DELAY = WOT_WEB_INTERFACE_TIMEOUT;
+	private static final long WOT_BUSY_DELAY = TimeUnit.SECONDS.toMillis(15);
 
 	/**
 	 * How long a request is waited for after WoT replied to one sent after it, in milliseconds, see {@link PendingWoTRequests}: Then
@@ -142,7 +146,8 @@ public final class WoTIdentityManager extends IdentityManager
 	/**
 	 * The IDs of the identities received by the last complete poll of WoT, see {@link #importIdentities(WoTScoreSnapshot)}, and of the
 	 * own identities received by the last complete fetch, see {@link #parseOwnIdentities(SimpleFieldSet)}.
-	 * {@link #garbageCollectIdentities(boolean)} deletes the other ones.
+	 * {@link #garbageCollectIdentities()} deletes the other identities once they were missing for long enough, see
+	 * {@link IdentityGarbageCollectionPolicy}, and keeps the other own identities, see {@link #isMissingFromWoT(OwnIdentity)}.
 	 * Null if the last import or fetch failed or there was none since Freetalk started: no garbage collection then. A poll which
 	 * fails keeps the identities of the previous one.
 	 * 
@@ -151,6 +156,45 @@ public final class WoTIdentityManager extends IdentityManager
 	 */
 	private HashSet<String> mLastIdentityFetchIDs = null;
 	private HashSet<String> mLastOwnIdentityFetchIDs = null;
+
+	/**
+	 * The own identities of WoT as of its last reply to {@code GetOwnIdentities} of a poll, see {@link #getWoTOwnIdentities()}. Null
+	 * until WoT answered since Freetalk started or since it opened a new connection to WoT, see {@link #getConnection()}.
+	 */
+	private volatile WoTOwnIdentities mWoTOwnIdentities = null;
+
+	/** Decides which identities {@link #garbageCollectIdentities()} deletes. Only used by it, at the end of a poll. */
+	private final IdentityGarbageCollectionPolicy mGarbageCollectionPolicy = new IdentityGarbageCollectionPolicy();
+
+	/**
+	 * {@link #mConnection} at the last {@link #garbageCollectIdentities()}: If it changed, WoT may have been reloaded, and the
+	 * observations of {@link #mGarbageCollectionPolicy} are reset. Only used by the garbage collection. Weak: fred closes a
+	 * connection once it is garbage collected.
+	 */
+	private WeakReference<FCPPluginConnection> mGarbageCollectionConnection = new WeakReference<FCPPluginConnection>(null);
+
+	/**
+	 * How many identities {@link #garbageCollectIdentities()} deletes at most in one transaction, while holding the lock of this
+	 * identity manager: Freetalk 0.1 committed each identity, so 4,140 identities took 18 minutes, see issue #112. The size of a batch
+	 * adapts to {@link #GARBAGE_COLLECTION_BATCH_TIME}, starting at {@link #GARBAGE_COLLECTION_INITIAL_BATCH_SIZE}: Deleting an identity
+	 * with its message lists took about 50 ms on a test node.
+	 */
+	static final int GARBAGE_COLLECTION_BATCH_SIZE = 100;
+
+	/** The size of the first batch of {@link #garbageCollectIdentities()}, see {@link #GARBAGE_COLLECTION_BATCH_SIZE}. */
+	static final int GARBAGE_COLLECTION_INITIAL_BATCH_SIZE = 10;
+
+	/** How many identities {@link #garbageCollectIdentities()} marks as missing from WoT, or as listed again, in one transaction. */
+	static final int GARBAGE_COLLECTION_MARK_BATCH_SIZE = 1000;
+
+	/**
+	 * How long a batch of {@link #garbageCollectIdentities()} should hold the lock of this identity manager, in milliseconds, commit
+	 * included: The pages of the web interface wait for it meanwhile. The batches are made smaller or larger to stay near it.
+	 */
+	static final long GARBAGE_COLLECTION_BATCH_TIME = 500;
+
+	/** How many milliseconds {@link #garbageCollectIdentities()} waits between two batches, without holding a lock. */
+	static final long GARBAGE_COLLECTION_PAUSE = 50;
 	
 	/**
 	 * The IDs of the identities, not own identities, whose message lists are fetched: the "should fetch" state of
@@ -177,7 +221,8 @@ public final class WoTIdentityManager extends IdentityManager
 
 	/**
 	 * For unit tests, which have no WoT: The IDs of the identities whose score {@link #getScore(WoTOwnIdentity, WoTIdentity)} does
-	 * not know yet, see {@link #setScoreNotFetchedForUnitTest(String, boolean)}. The others have the score 0.
+	 * not know yet, see {@link #setScoreNotFetchedForUnitTest(String, boolean)}. The others have the score 0, unless a test published a
+	 * snapshot with {@link #updateFetchedIdentities(WoTScoreSnapshot, int, long, boolean)}: their score is the one of the snapshot then.
 	 */
 	private final Set<String> mScoresNotFetchedInUnitTest = Collections.synchronizedSet(new HashSet<String>());
 
@@ -247,6 +292,28 @@ public final class WoTIdentityManager extends IdentityManager
 	private WebOfTrustCache mWoTCache = new WebOfTrustCache();
 	
 	/**
+	 * How long {@link #mIdentitiesKnownToWoT} keeps an identity: WoT never forgets an identity while it runs, only a new database, which
+	 * Freetalk notices as a new connection, see {@link #getConnection()}, makes it unknown again.
+	 */
+	static final long KNOWN_TO_WOT_EXPIRATION_DELAY = 60 * 60 * 1000;
+	
+	/**
+	 * How long {@link #mIdentitiesUnknownToWoT} keeps an identity: WoT may fetch it at any time, then it knows it.
+	 */
+	static final long UNKNOWN_TO_WOT_EXPIRATION_DELAY = WebOfTrustCache.EXPIRATION_DELAY;
+	
+	/**
+	 * The IDs of the identities which WoT knew when it was asked, see {@link #isScoreUnknown(WoTOwnIdentity, WoTIdentity)}. Cleared
+	 * when Freetalk connects to WoT again: WoT may have been reloaded with another database.
+	 */
+	private final ExpiringLRUCache<String, Boolean> mIdentitiesKnownToWoT
+		= new ExpiringLRUCache<String, Boolean>(WebOfTrustCache.MAX_SIZE, KNOWN_TO_WOT_EXPIRATION_DELAY);
+	
+	/** The IDs of the identities which WoT did not know when it was asked, see {@link #isScoreUnknown(WoTOwnIdentity, WoTIdentity)}. */
+	private final ExpiringLRUCache<String, Boolean> mIdentitiesUnknownToWoT
+		= new ExpiringLRUCache<String, Boolean>(WebOfTrustCache.MAX_SIZE, UNKNOWN_TO_WOT_EXPIRATION_DELAY);
+	
+	/**
 	 * The scores and trusts of the identities with the Freetalk context in the view of each own identity, as of the last
 	 * {@link #updateFetchedIdentities(boolean)}, with the trusts which {@link #setTrust(OwnIdentity, Identity, byte, String)} set since.
 	 * Null before the first poll succeeded. Read without lock by {@link #getScore(WoTOwnIdentity, WoTIdentity)} and
@@ -263,6 +330,21 @@ public final class WoTIdentityManager extends IdentityManager
 	 * and no FCP message is sent while holding it, so it can be taken while holding any other lock.
 	 */
 	private final Object mSnapshotLock = new Object();
+	
+	/**
+	 * The minimal time between two batches of {@link #retryNewlyWantedIdentitiesIfDue(long)}: Each batch costs one pass over the
+	 * unwanted messages of each subscription, so the hidden messages of the identities which become wanted are shown at most this
+	 * period, plus the time to the next poll, after WoT listed them. Their retries continue meanwhile, see
+	 * {@link plugins.Freetalk.SubscribedBoard#retryAllUnwantedMessages(java.util.Date)}.
+	 */
+	static final long RETRY_NEWLY_WANTED_PERIOD = Freetalk.FAST_DEBUG_MODE ? (3 * 60 * 1000) : (30 * 60 * 1000);
+	
+	/**
+	 * The identities which own identities want messages from and did not at a previous poll, until the next batch of
+	 * {@link #retryNewlyWantedIdentitiesIfDue(long)}. The first batch is due a period after Freetalk started.
+	 */
+	private final NewlyWantedIdentities mNewlyWantedIdentities
+		= new NewlyWantedIdentities(RETRY_NEWLY_WANTED_PERIOD, CurrentTimeUTC.getInMillis());
 	
 	/**
 	 * Incremented by {@link #setTrust(OwnIdentity, Identity, byte, String)}, under {@link #mSnapshotLock}. A snapshot polled while
@@ -398,7 +480,7 @@ public final class WoTIdentityManager extends IdentityManager
 		super(myFreetalk);
 		mIsUnitTest = true;
 		mTicker = null;
-		mRandom = null;
+		mRandom = new Random(); // For the fetch IDs and the period of the garbage collection
 		mPollExecutor = null;
 	}
 	
@@ -672,6 +754,41 @@ public final class WoTIdentityManager extends IdentityManager
 		pollSoon();
 	}
 
+	/**
+	 * @return The own identities which WoT listed in its last reply to the {@code GetOwnIdentities} of a poll, also the ones which
+	 *     Freetalk does not import, see {@link WoTOwnIdentities}. Null if WoT has not answered yet since Freetalk started, or since
+	 *     Freetalk opened a new connection to WoT, e.g. after WoT was reloaded: Then Freetalk cannot know whether the user has an
+	 *     identity, and must not offer to create one, see the log-in page. Does not ask WoT and takes no lock.
+	 */
+	public WoTOwnIdentities getWoTOwnIdentities() {
+		return mWoTOwnIdentities;
+	}
+
+	/**
+	 * Adds the Freetalk context to the own identity in WoT, for the user who chose to use it with Freetalk on the log-in page, then
+	 * polls WoT, which imports it. Sent also if WoT is busy: the user asked for it. Does not wait for WoT and takes no lock of
+	 * Freetalk.
+	 *
+	 * @return Completes when WoT added the context. Fails if WoT failed, for example with {@link NoSuchIdentityException} if it does not
+	 *     know the own identity.
+	 * @throws WoTDisconnectedException If WoT is not loaded.
+	 */
+	public CompletableFuture<Void> enableFreetalk(final String ownIdentityID) throws WoTDisconnectedException {
+		Logger.normal(this, "Adding the Freetalk context to the own identity " + ownIdentityID + " as the user asked");
+		final SimpleFieldSet params = new SimpleFieldSet(true);
+		params.putOverwrite("Message", "AddContext");
+		params.putOverwrite("Identity", ownIdentityID);
+		params.putOverwrite("Context", Freetalk.WOT_CONTEXT);
+		return sendRequest(params, "ContextAdded", true).getResult().handle((reply, failure) -> {
+			if(failure != null) {
+				Logger.error(this, "Adding the Freetalk context to the own identity " + ownIdentityID + " failed", unwrap(failure));
+				throw failure instanceof CompletionException ? (CompletionException)failure : new CompletionException(failure);
+			}
+			pollSoon();
+			return null;
+		});
+	}
+
 	@SuppressWarnings("unchecked")
 	@Override public synchronized WoTIdentity getIdentity(String id)
 			throws NoSuchIdentityException {
@@ -697,10 +814,25 @@ public final class WoTIdentityManager extends IdentityManager
 		return getIdentity(WoTIdentity.getIDFromURI(uri));
 	}
 
-	@SuppressWarnings("unchecked")
 	@Override public synchronized WoTOwnIdentity getOwnIdentity(String id)
 			throws NoSuchIdentityException {
-		
+		return queryOwnIdentity(id);
+	}
+
+	/**
+	 * Like {@link #getOwnIdentity(String)}, but without taking the lock of this identity manager: For the web interface, which needs
+	 * the own identity of the session on every page, also while a background task holds that lock for long, for example the
+	 * garbage collection of the identities. Still waits for the lock of db4o, which a commit holds for the time of one sync to disk.
+	 * 
+	 * As with {@link #getOwnIdentity(String)} once its lock is released, the identity may be deleted meanwhile: Callers which modify
+	 * it or store objects which reference it must get it again while holding the lock.
+	 */
+	public WoTOwnIdentity getOwnIdentityWithoutLock(String id) throws NoSuchIdentityException {
+		return queryOwnIdentity(id);
+	}
+
+	@SuppressWarnings("unchecked")
+	private WoTOwnIdentity queryOwnIdentity(String id) throws NoSuchIdentityException {
 		Query q = db.query();
 		q.constrain(WoTOwnIdentity.class);
 		q.descend("mID").constrain(id);
@@ -737,7 +869,9 @@ public final class WoTIdentityManager extends IdentityManager
 		if(mIsUnitTest) {
 			if(mScoresNotFetchedInUnitTest.contains(trustee.getID()))
 				throw new NotFetchedFromWoTYetException("score of " + trustee + " in the view of " + truster);
-			return 0;
+			if(mSnapshot == null)
+				return 0;
+			// A test published a snapshot, see updateFetchedIdentities(): use it like with WoT.
 		}
 		
 		if(truster.getID().equals(trustee.getID()))
@@ -771,6 +905,75 @@ public final class WoTIdentityManager extends IdentityManager
 			mScoresNotFetchedInUnitTest.add(identityID);
 		else
 			mScoresNotFetchedInUnitTest.remove(identityID);
+	}
+
+	/**
+	 * Whether the trustee has no score in the view of the truster only because WoT does not know the trustee yet, so the score may come
+	 * soon: After its database was restored or emptied, WoT fetches the identities of the trust tree again, over hours, and only knows
+	 * the ones which it fetched, and the ones which they trust. An identity which WoT knows but which is not in the trust tree, for
+	 * example because the identity which introduced it was distrusted, has no score as well: Its messages are hidden as before.
+	 *
+	 * WoT never forgets an identity while it runs, so an identity which it does not know is missing from its database. WoT tells it with
+	 * the error UnknownIdentityException to {@code GetIdentity}, which WoT build0021 has as well.
+	 *
+	 * Never waits for WoT, like {@link #getScore(WoTOwnIdentity, WoTIdentity)}: If it was not asked yet whether it knows the trustee,
+	 * asks it in the background and throws.
+	 *
+	 * @return True if {@link #getScore(WoTOwnIdentity, WoTIdentity)} throws {@link NotInTrustTreeException} because WoT did not list
+	 *     the trustee for the truster at the last poll, and WoT does not know the trustee. False if it does not throw
+	 *     {@link NotInTrustTreeException}, if WoT knows the trustee, or if the snapshot cannot tell: the score is then from a reply of
+	 *     WoT to {@code GetIdentity} about the trustee, so WoT knows it.
+	 * @throws NotFetchedFromWoTYetException If WoT was not asked yet whether it knows the trustee.
+	 */
+	public boolean isScoreUnknown(final WoTOwnIdentity truster, final WoTIdentity trustee) throws NotFetchedFromWoTYetException {
+		if(!isNotListedBySnapshot(truster, trustee))
+			return false;
+		final Boolean known = isKnownToWoT(trustee.getID());
+		if(known == null) {
+			fetchKnownToWoTLater(trustee.getID());
+			throw new NotFetchedFromWoTYetException("whether WoT knows " + trustee);
+		}
+		return !known;
+	}
+
+	/** Whether WoT did not list the trustee for the truster at the last poll, see {@link #getSnapshotValues(WoTOwnIdentity, WoTIdentity)}. */
+	private boolean isNotListedBySnapshot(final WoTOwnIdentity truster, final WoTIdentity trustee) {
+		if(truster.getID().equals(trustee.getID()))
+			return false;
+		final WoTScoreSnapshot.Values values = getSnapshotValues(truster, trustee);
+		return values != null && !values.isScorePending() && !values.hasScore();
+	}
+
+	/** @return Whether WoT knew the identity when it was asked, null if it was not asked recently. */
+	private Boolean isKnownToWoT(final String identityID) {
+		if(!ExpiringLRUCache.isMiss(mIdentitiesKnownToWoT.get(identityID)))
+			return Boolean.TRUE;
+		if(!ExpiringLRUCache.isMiss(mIdentitiesUnknownToWoT.get(identityID)))
+			return Boolean.FALSE;
+		return null;
+	}
+
+	/**
+	 * Caches whether WoT knows the identity, see {@link #isScoreUnknown(WoTOwnIdentity, WoTIdentity)}.
+	 */
+	private void cacheKnownToWoT(final String identityID, final boolean known) {
+		if(known) {
+			mIdentitiesUnknownToWoT.remove(identityID);
+			mIdentitiesKnownToWoT.put(identityID, Boolean.TRUE);
+		} else {
+			mIdentitiesKnownToWoT.remove(identityID);
+			mIdentitiesUnknownToWoT.put(identityID, Boolean.FALSE);
+		}
+	}
+
+	/**
+	 * For unit tests, which have no WoT: Tells whether WoT knows the identity, as if WoT was asked, see
+	 * {@link #isScoreUnknown(WoTOwnIdentity, WoTIdentity)}.
+	 */
+	void setKnownToWoTForUnitTest(final String identityID, final boolean known) {
+		if(!mIsUnitTest)
+			throw new IllegalStateException("Only for unit tests");
+		cacheKnownToWoT(identityID, known);
 	}
 
 	/**
@@ -864,6 +1067,8 @@ public final class WoTIdentityManager extends IdentityManager
 	/**
 	 * Fetches the score and trust in the background if {@link #getScore(WoTOwnIdentity, WoTIdentity)} cannot answer them without WoT,
 	 * see {@link #fetchValuesLater(WoTOwnIdentity, WoTIdentity)}: {@link WoTOwnIdentity#wantsMessagesFrom(Identity)} uses the score.
+	 * If WoT did not list the identity, asks WoT in the background whether it knows the identity, for
+	 * {@link WoTOwnIdentity#isWantedStateUnknown(Identity)}, see {@link #isScoreUnknown(WoTOwnIdentity, WoTIdentity)}.
 	 * Does not wait for WoT.
 	 */
 	@Override public void prefetchWantedState(final OwnIdentity ownIdentity, final Identity identity) {
@@ -873,6 +1078,8 @@ public final class WoTIdentityManager extends IdentityManager
 		final WoTIdentity trustee = (WoTIdentity)identity;
 		if(!areValuesKnown(truster.getID(), trustee.getID(), trustee instanceof WoTOwnIdentity))
 			fetchValuesLater(truster, trustee);
+		else if(isNotListedBySnapshot(truster, trustee) && isKnownToWoT(trustee.getID()) == null)
+			fetchKnownToWoTLater(trustee.getID()); // For isScoreUnknown()
 	}
 
 	/**
@@ -920,6 +1127,40 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
+	 * Asks WoT whether it knows the identity, with one FCP message ({@code GetIdentity} without {@code Truster}), and caches the
+	 * answer, see {@link #isScoreUnknown(WoTOwnIdentity, WoTIdentity)}. Does not wait for WoT and takes no lock of Freetalk.
+	 *
+	 * @return Completes when the answer is cached. Fails if WoT failed otherwise, or with {@link WoTBusyException} if WoT is busy.
+	 */
+	private CompletableFuture<Void> fetchKnownToWoT(final String identityID) {
+		final SimpleFieldSet sfs = new SimpleFieldSet(true);
+		sfs.putOverwrite("Message", "GetIdentity");
+		sfs.putOverwrite("Identity", identityID);
+		return request(sfs, "Identity").handle((reply, failure) -> {
+			if(failure == null) {
+				cacheKnownToWoT(identityID, true);
+				return null;
+			}
+			if(unwrap(failure) instanceof NoSuchIdentityException) {
+				cacheKnownToWoT(identityID, false);
+				return null;
+			}
+			throw failure instanceof CompletionException ? (CompletionException)failure : new CompletionException(failure);
+		});
+	}
+
+	/**
+	 * Queues the identity for {@link #mValueFetcher}, which asks WoT in the background whether it knows it, see
+	 * {@link #fetchKnownToWoT(String)}. Takes no lock of Freetalk, so it can be called while holding any lock.
+	 */
+	private void fetchKnownToWoTLater(final String identityID) {
+		if(mTicker == null)
+			return;
+		if(mValuesToFetch.add(new ValueRequest(null, identityID, false)))
+			mTicker.queueTimedJob(mValueFetcher, "Freetalk " + getClass().getSimpleName() + " value fetcher", 0, false, false);
+	}
+
+	/**
 	 * Queues the pair for {@link #mValueFetcher}, which fetches its score and trust from WoT in the background. Takes no lock of
 	 * Freetalk, so it can be called while holding any lock.
 	 */
@@ -946,9 +1187,12 @@ public final class WoTIdentityManager extends IdentityManager
 				if(fetched > 0 && logMINOR) Logger.minor(this, "Fetched " + fetched + " scores and trusts from WoT in the background");
 				return;
 			}
-		} while(areValuesKnown(request.mTrusterID, request.mTrusteeID, request.mTrusteeIsOwnIdentity));
+		} while(request.isKnownCheck() ? isKnownToWoT(request.mTrusteeID) != null
+			: areValuesKnown(request.mTrusterID, request.mTrusteeID, request.mTrusteeIsOwnIdentity));
 
-		fetchValuesFromWoT(request.mTrusterID, request.mTrusteeID).whenComplete((trust, failure) -> {
+		final CompletableFuture<?> fetch = request.isKnownCheck() ? fetchKnownToWoT(request.mTrusteeID)
+			: fetchValuesFromWoT(request.mTrusterID, request.mTrusteeID);
+		fetch.whenComplete((result, failure) -> {
 			final Throwable cause = failure != null ? unwrap(failure) : null;
 			if(cause == null || cause instanceof NoSuchIdentityException) {
 				// NoSuchIdentityException: One of them was deleted in WoT, the garbage collection deletes it soon
@@ -961,8 +1205,12 @@ public final class WoTIdentityManager extends IdentityManager
 		});
 	}
 
-	/** A pair queued in {@link WoTIdentityManager#mValuesToFetch}. Equal if the IDs are. */
+	/**
+	 * A pair queued in {@link WoTIdentityManager#mValuesToFetch}, or an identity of which WoT is asked whether it knows it, see
+	 * {@link #isKnownCheck()}. Equal if the IDs are.
+	 */
 	private static final class ValueRequest {
+		/** Null if WoT is asked whether it knows the trustee, see {@link WoTIdentityManager#fetchKnownToWoT(String)}. */
 		final String mTrusterID;
 		final String mTrusteeID;
 		final boolean mTrusteeIsOwnIdentity;
@@ -973,15 +1221,19 @@ public final class WoTIdentityManager extends IdentityManager
 			mTrusteeIsOwnIdentity = trusteeIsOwnIdentity;
 		}
 
+		boolean isKnownCheck() {
+			return mTrusterID == null;
+		}
+
 		@Override public boolean equals(final Object o) {
 			if(!(o instanceof ValueRequest))
 				return false;
 			final ValueRequest other = (ValueRequest)o;
-			return mTrusterID.equals(other.mTrusterID) && mTrusteeID.equals(other.mTrusteeID);
+			return (isKnownCheck() ? other.isKnownCheck() : mTrusterID.equals(other.mTrusterID)) && mTrusteeID.equals(other.mTrusteeID);
 		}
 
 		@Override public int hashCode() {
-			return mTrusterID.hashCode() * 31 + mTrusteeID.hashCode();
+			return (isKnownCheck() ? 0 : mTrusterID.hashCode() * 31) + mTrusteeID.hashCode();
 		}
 	}
 	
@@ -1315,40 +1567,6 @@ public final class WoTIdentityManager extends IdentityManager
 			}
 		}
 	}
-
-	/**
-	 * Adds the Freetalk context in WoT to the own identities of the reply to {@code GetOwnIdentities} which will be imported, see
-	 * {@link #parseOwnIdentities(SimpleFieldSet, Set)}: the ones which are not stored yet and do not have it. Sends one
-	 * {@code AddContext} after the other, when WoT replied to the previous one. Does not wait for WoT.
-	 *
-	 * @return The IDs of the own identities to which adding the context failed: They are not imported, the next poll tries again.
-	 */
-	private CompletableFuture<Set<String>> addFreetalkContexts(final SimpleFieldSet ownIdentities) {
-		final Set<String> failed = Collections.synchronizedSet(new HashSet<String>());
-		CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
-		for(int idx = 0; ; idx++) {
-			final String identityID = ownIdentities.get("Identity" + idx);
-			if(identityID == null || identityID.equals(""))
-				break;
-			final String nickname = ownIdentities.get("Nickname" + idx);
-			if(nickname == null || nickname.length() == 0 || hasFreetalkContext(ownIdentities, idx) || isStoredAsOwnIdentity(identityID))
-				continue; // Not imported, see parseOwnIdentities(), or imported already
-
-			final SimpleFieldSet params = new SimpleFieldSet(true);
-			params.putOverwrite("Message", "AddContext");
-			params.putOverwrite("Identity", identityID);
-			params.putOverwrite("Context", Freetalk.WOT_CONTEXT);
-			chain = chain.thenCompose(v -> request(params, "ContextAdded")).handle((reply, failure) -> {
-				if(failure != null) {
-					Logger.error(this, "Adding the Freetalk context to the own identity " + identityID + " failed, not importing it",
-						unwrap(failure));
-					failed.add(identityID);
-				}
-				return null;
-			});
-		}
-		return chain.thenApply(v -> failed);
-	}
 	
 	/**
 	 * Imports the identities of the snapshot from which an own identity wants messages, see
@@ -1361,9 +1579,14 @@ public final class WoTIdentityManager extends IdentityManager
 	 * them, deletes identities which are not own identities. Nothing else must be updated: WoT does not change the nickname of an
 	 * identity once it has one, and an identity which loses the Freetalk context is not listed anymore, so it is garbage collected.
 	 * 
-	 * Takes and frees the lock of this identity manager for each identity to allow other threads to access it meanwhile.
+	 * Imports in batches, see {@link #importBatch(WoTScoreSnapshot, ArrayList, int, long, HashSet, int[])}: one transaction per batch instead
+	 * of one per identity. Each commit syncs the database file to the disk, which takes from 10 ms to more than 0.5 s, and holds the lock
+	 * of db4o meanwhile, which every page of the web interface needs many times. So importing 4,000 identities one by one took 6.5
+	 * minutes on a test node, and its pages took 4 to 12 s meanwhile. Takes and frees the locks of this identity manager, of the task manager and of
+	 * the database for each batch, so other threads get them between the batches.
+	 * Package-private for the unit tests.
 	 */
-	private void importIdentities(final WoTScoreSnapshot snapshot) {
+	void importIdentities(final WoTScoreSnapshot snapshot) {
 		final HashSet<String> receivedIDs = snapshot.getImportableIdentityIDs();
 		final HashSet<String> knownIDs;
 		synchronized(this) {
@@ -1377,22 +1600,17 @@ public final class WoTIdentityManager extends IdentityManager
 		final long startTime = CurrentTimeUTC.getInMillis();
 		final long fetchID = mRandom.nextLong();
 		final ArrayList<String> lookedUpIDs = WoTScoreSnapshot.getUnknownIDs(receivedIDs, knownIDs);
-		int newCount = 0;
+		final int[] newCount = { 0 };
+		int batchCount = 0;
 		boolean complete = false;
 		try {
-			for(String identityID : lookedUpIDs) {
-				final WoTScoreSnapshot.IdentityData identity = snapshot.getIdentityData(identityID);
-				switch(storeReceivedIdentity(false, identityID, identity.requestURI, null, identity.nickname, fetchID)) {
-					case NEW:
-						++newCount;
-						break;
-					case FAILED:
-						receivedIDs.remove(identityID); // So the next poll tries again
-						break;
-					case EXISTING:
-						break;
-				}
-				Thread.yield();
+			for(int next = 0; next < lookedUpIDs.size(); ) {
+				if(mTerminated)
+					return; // Not complete: no garbage collection with the IDs imported so far
+				if(batchCount > 0)
+					pauseBetweenImportBatches();
+				next = importBatch(snapshot, lookedUpIDs, next, fetchID, receivedIDs, newCount);
+				++batchCount;
 			}
 			complete = true;
 		} finally {
@@ -1403,15 +1621,151 @@ public final class WoTIdentityManager extends IdentityManager
 			}
 		}
 		
-		if(newCount > 0 || logMINOR) {
+		if(newCount[0] > 0 || logMINOR) {
 			Logger.normal(this, "Imported identities from the snapshot in " + (CurrentTimeUTC.getInMillis() - startTime) + " ms: "
-				+ receivedIDs.size() + " received, " + lookedUpIDs.size() + " looked up, " + newCount + " new");
+				+ receivedIDs.size() + " received, " + lookedUpIDs.size() + " looked up, " + newCount[0] + " new, " + batchCount
+				+ " transactions");
 		}
+	}
+
+	/** The maximal number of identities which {@link #importBatch(WoTScoreSnapshot, ArrayList, int, long, HashSet, int[])} imports in one transaction. */
+	static final int IMPORT_BATCH_SIZE = 200;
+
+	/**
+	 * How long {@link #importBatch(WoTScoreSnapshot, ArrayList, int, long, HashSet, int[])} looks up and stores identities before it commits:
+	 * It holds the locks of this identity manager, of the task manager and of the database for about this time plus one commit.
+	 */
+	private static final long IMPORT_BATCH_TIME = 200;
+
+	/**
+	 * The pause between two batches of {@link #importIdentities(WoTScoreSnapshot)}, in ms: Java's locks are not fair, without a pause
+	 * the import would often take them again before the threads which wait for them, for example the ones of the web interface.
+	 */
+	private static final long IMPORT_BATCH_PAUSE = 20;
+
+	private static void pauseBetweenImportBatches() {
+		try {
+			Thread.sleep(IMPORT_BATCH_PAUSE);
+		} catch(InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+	}
+
+	/**
+	 * Imports the identities of {@code ids}, from {@code start}, which are not in the database, in one transaction: at most
+	 * {@link #IMPORT_BATCH_SIZE} of them, and stops after {@link #IMPORT_BATCH_TIME}. If the transaction fails, imports the identities
+	 * of the batch one by one, so only the ones which fail are not imported.
+	 * 
+	 * Called only by {@link #importIdentities(WoTScoreSnapshot)}, which {@link #mIdentityFetchInProgress} keeps from running twice at
+	 * a time. Takes the locks of this identity manager, of the task manager and of the database, like
+	 * {@link #storeReceivedIdentity(boolean, String, String, String, String, long)}: the caller must not hold them.
+	 * 
+	 * @param receivedIDs The IDs which the import received from WoT: The ones whose import failed are removed, so the next poll tries
+	 *     again.
+	 * @param newCount Its first element is incremented by the number of identities which were imported.
+	 * @return The index of the first identity which was not handled, {@code ids.size()} if all were.
+	 */
+	private int importBatch(final WoTScoreSnapshot snapshot, final ArrayList<String> ids, final int start, final long fetchID,
+			final HashSet<String> receivedIDs, final int[] newCount) {
+		final ArrayList<String> typeChangedIDs = new ArrayList<String>();
+		final ArrayList<String> invalidIDs = new ArrayList<String>();
+		int batchNewCount = 0;
+		int end = start;
+		boolean committed = false;
+		
+		synchronized(this) {
+		synchronized(mFreetalk.getTaskManager()) {
+		synchronized(Persistent.transactionLock(db)) {
+			final long deadline = CurrentTimeUTC.getInMillis() + IMPORT_BATCH_TIME;
+			try {
+				while(end < ids.size() && end - start < IMPORT_BATCH_SIZE && (end == start || CurrentTimeUTC.getInMillis() < deadline)) {
+					final String identityID = ids.get(end++);
+					final WoTScoreSnapshot.IdentityData data = snapshot.getIdentityData(identityID);
+					final WoTIdentity stored = findIdentity(identityID);
+					if(stored != null) {
+						// Normal case: Nothing to store, the set of received IDs keeps the identity from being garbage collected.
+						if(stored instanceof WoTOwnIdentity)
+							typeChangedIDs.add(identityID); // Replaced below, as before, by storeReceivedIdentity()
+						continue;
+					}
+					final WoTIdentity identity;
+					try {
+						identity = new WoTIdentity(identityID, new FreenetURI(data.requestURI), data.nickname);
+					} catch(Exception e) { // Invalid URI or nickname: Nothing was stored, the transaction goes on
+						Logger.error(this, "Importing a new identity failed: " + data.requestURI, e);
+						invalidIDs.add(identityID);
+						continue;
+					}
+					// Not normal: onNewIdentityAdded() logs it, and fred's logger drops lines when thousands are logged at once.
+					if(logMINOR) Logger.minor(this, "Importing identity from WoT: " + data.requestURI);
+					identity.initializeTransient(mFreetalk);
+					identity.setLastReceivedFromWoT(fetchID);
+					identity.storeWithoutCommit();
+					onNewIdentityAdded(identity);
+					++batchNewCount;
+				}
+				Persistent.checkedCommit(db, this);
+				committed = true;
+			} catch(RuntimeException e) {
+				Persistent.checkedRollback(db, this, e);
+			}
+		}
+		}
+		}
+		
+		receivedIDs.removeAll(invalidIDs);
+		if(!committed) {
+			// Find the identities which fail: import them one by one, each in its own transaction.
+			Logger.warning(this, "Importing a batch of " + (end - start) + " identities failed, importing them one by one");
+			batchNewCount = 0;
+			for(int i = start; i < end; ++i) {
+				final String identityID = ids.get(i);
+				if(invalidIDs.contains(identityID))
+					continue;
+				final WoTScoreSnapshot.IdentityData data = snapshot.getIdentityData(identityID);
+				switch(storeReceivedIdentity(false, identityID, data.requestURI, null, data.nickname, fetchID)) {
+					case NEW:
+						++batchNewCount;
+						break;
+					case FAILED:
+						receivedIDs.remove(identityID); // So the next poll tries again
+						break;
+					case EXISTING:
+						break;
+				}
+			}
+		} else {
+			for(String identityID : typeChangedIDs) {
+				final WoTScoreSnapshot.IdentityData data = snapshot.getIdentityData(identityID);
+				if(storeReceivedIdentity(false, identityID, data.requestURI, null, data.nickname, fetchID)
+						== ReceivedIdentityResult.FAILED)
+					receivedIDs.remove(identityID);
+			}
+		}
+		newCount[0] += batchNewCount;
+		return end;
+	}
+
+	/**
+	 * Gets the identity with the given ID from the database, null if there is none. The caller must hold the lock of this identity
+	 * manager.
+	 */
+	@SuppressWarnings("unchecked")
+	private WoTIdentity findIdentity(final String identityID) {
+		final Query q = db.query();
+		q.constrain(WoTIdentity.class);
+		q.descend("mID").constrain(identityID);
+		final ObjectSet<WoTIdentity> result = q.execute();
+		if(result.size() == 0)
+			return null;
+		final WoTIdentity identity = result.next();
+		identity.initializeTransient(mFreetalk);
+		return identity;
 	}
 	
 	/**
 	 * Fetches the own identities with positive score from WoT and stores them in the database, see
-	 * {@link #parseOwnIdentities(SimpleFieldSet, Set)}. Does not wait for WoT: The reply is parsed on {@link #mPollExecutor} when it
+	 * {@link #parseOwnIdentities(SimpleFieldSet)}. Does not wait for WoT: The reply is parsed on {@link #mPollExecutor} when it
 	 * arrives.
 	 *
 	 * @return Completes when the own identities are stored, at once if a fetch is in progress or the last one was less than
@@ -1435,8 +1789,14 @@ public final class WoTIdentityManager extends IdentityManager
 		SimpleFieldSet p2 = new SimpleFieldSet(true);
 		p2.putOverwrite("Message","GetOwnIdentities");
 		return request(p2, "OwnIdentities")
-			.thenComposeAsync(params -> addFreetalkContexts(params)
-				.thenAcceptAsync(contextFailedIDs -> parseOwnIdentities(params, contextFailedIDs), mPollExecutor), mPollExecutor)
+			.thenAcceptAsync(params -> {
+				try {
+					parseOwnIdentities(params);
+				} finally {
+					// After the import, so the log-in page does not show the imported ones as not imported meanwhile
+					mWoTOwnIdentities = WoTOwnIdentities.parse(params);
+				}
+			}, mPollExecutor)
 			.whenComplete((v, failure) -> {
 				synchronized(this) {
 					// Disable garbage collection for the next iteration since importing failed
@@ -1464,9 +1824,9 @@ public final class WoTIdentityManager extends IdentityManager
 	 * 
 	 * You have to lock this WoTIdentityManager, the PersistentTaskManager and the database before calling this function.
 	 * 
-	 * Does not add the Freetalk context to the identity in WoT, since that would wait for WoT while holding these locks: The callers
-	 * did it before, see {@link #parseOwnIdentities(SimpleFieldSet)} and {@link #createOwnIdentity(String, boolean, boolean, boolean,
-	 * boolean)}.
+	 * Does not add the Freetalk context to the identity in WoT, since that would wait for WoT while holding these locks: It has it
+	 * already, see {@link #parseOwnIdentities(SimpleFieldSet)}, {@link #enableFreetalk(String)} and {@link #createOwnIdentity(String,
+	 * boolean, boolean, boolean, boolean)}.
 	 */
 	private void onNewOwnIdentityAdded(OwnIdentity identity) {
 		Logger.normal(this, "onNewOwnIdentityAdded " + identity);
@@ -1537,8 +1897,9 @@ public final class WoTIdentityManager extends IdentityManager
 			.exceptionally(failure -> {
 				if(!(unwrap(failure) instanceof NoSuchIdentityException))
 					throw failure instanceof CompletionException ? (CompletionException)failure : new CompletionException(failure);
-				// Deleted in WoT, the garbage collection of own identities deletes it soon. Not polling it is right: WoT does not
-				// list the identities which only it wants anymore. The snapshot cannot answer for it meanwhile.
+				// Deleted in WoT, or WoT is empty or being restored: Freetalk keeps it, see isMissingFromWoT(), and does not garbage
+				// collect identities meanwhile. Not polling it is right: WoT does not list the identities which only it wants
+				// anymore. The snapshot cannot answer for it meanwhile.
 				Logger.normal(this, "Own identity not in WoT anymore, not polling it: " + ownIdentityID);
 				return null;
 			});
@@ -1557,7 +1918,9 @@ public final class WoTIdentityManager extends IdentityManager
 	/**
 	 * Uses the polled {@link WoTScoreSnapshot}: publishes it, then starts fetching the message lists of the identities from which an
 	 * own identity wants messages, and stops fetching the other ones, see {@link #mFetchedIdentityIDs}. Called at the end of each poll,
-	 * see {@link #finishPoll(Poll, WoTScoreSnapshot, Throwable)}.
+	 * see {@link #finishPoll(Poll, WoTScoreSnapshot, Throwable)}. Then collects which identities each own identity wants messages from
+	 * and did not at the previous poll, or since Freetalk started, for the next batch of {@link #retryNewlyWantedIdentitiesIfDue(long)},
+	 * which shows their hidden messages.
 	 * 
 	 * Before, Freetalk subscribed to the message list USK of every known identity, also the ones which never post and the ones
 	 * which no own identity wants messages from.
@@ -1568,11 +1931,13 @@ public final class WoTIdentityManager extends IdentityManager
 	 *     imported before the wanted ones are fetched, also if a trust was changed during the poll.
 	 * @return True if a trust was changed during the poll: The snapshot was not kept, and the caller must poll again at once.
 	 */
-	private boolean updateFetchedIdentities(final WoTScoreSnapshot snapshot, final int trustChangeCount, final long pollStart,
+	boolean updateFetchedIdentities(final WoTScoreSnapshot snapshot, final int trustChangeCount, final long pollStart, // Package-private for the unit tests
 			final boolean importIdentities) {
 		final boolean trustChanged;
+		final WoTScoreSnapshot previous;
 		synchronized(mSnapshotLock) {
 			trustChanged = mTrustChangeCount.get() != trustChangeCount;
+			previous = mSnapshot;
 			// Else it may hold a score from before the new trust: keep the current snapshot, in which the score of the pair is pending.
 			if(!trustChanged)
 				mSnapshot = snapshot;
@@ -1635,7 +2000,30 @@ public final class WoTIdentityManager extends IdentityManager
 			}
 		}
 		}
+		
+		mNewlyWantedIdentities.add(snapshot.getNewlyWantedIdentityIDs(previous));
+		retryNewlyWantedIdentitiesIfDue(CurrentTimeUTC.getInMillis());
 		return false;
+	}
+	
+	/**
+	 * If {@link #RETRY_NEWLY_WANTED_PERIOD} elapsed since the previous batch, and there are some, tells the message manager in one batch
+	 * which identities each own identity wants messages from and did not at a previous poll since the previous batch, or since Freetalk
+	 * started, see {@link MessageManager#onIdentitiesWanted(Map)}: Their hidden messages are shown then, not at their next retry, which
+	 * is up to a day later. Called at the end of each poll, see {@link #updateFetchedIdentities(WoTScoreSnapshot, int, long, boolean)}.
+	 * Must be called without holding a lock: The message manager takes its own ones.
+	 * 
+	 * @param now The current time: The unit tests pass other times.
+	 */
+	void retryNewlyWantedIdentitiesIfDue(final long now) { // Package-private for the unit tests
+		final HashMap<String, HashSet<String>> newlyWanted = mNewlyWantedIdentities.takeIfDue(now);
+		if(newlyWanted == null)
+			return;
+		int count = 0;
+		for(HashSet<String> identityIDs : newlyWanted.values())
+			count += identityIDs.size();
+		Logger.normal(this, "Retrying the hidden messages of " + count + " identities which own identities want now");
+		mFreetalk.getMessageManager().onIdentitiesWanted(newlyWanted);
 	}
 	
 	private void onShouldFetchStateChanged(Identity author, boolean oldShouldFetch, boolean newShouldFetch) {
@@ -1710,7 +2098,12 @@ public final class WoTIdentityManager extends IdentityManager
 				id = result.next();
 				id.initializeTransient(mFreetalk);
 				
-				if(ownIdentity != (id instanceof WoTOwnIdentity)) {
+				if(!ownIdentity && id instanceof WoTOwnIdentity) {
+					// WoT lists an own identity of Freetalk as a normal identity: It was deleted in WoT, or WoT is being restored, and
+					// another own identity trusts it. Own identities are never deleted automatically, their data cannot be fetched
+					// again, see IdentityGarbageCollectionPolicy: Keep it.
+					if(logMINOR) Logger.minor(this, "WoT lists the own identity " + id + " as a normal identity, keeping it");
+				} else if(ownIdentity != (id instanceof WoTOwnIdentity)) {
 					// The type of the identity changed so we need to delete and re-import it.
 					
 					try {
@@ -1743,33 +2136,23 @@ public final class WoTIdentityManager extends IdentityManager
 		}
 	}
 
-	/** @return True if the reply to {@code GetOwnIdentities} lists the Freetalk context for the own identity with the given index. */
-	static boolean hasFreetalkContext(SimpleFieldSet ownIdentities, int index) {
-		for(int i = 0; ; ++i) {
-			final String context = ownIdentities.get("Contexts" + index + ".Context" + i);
-			if(context == null)
-				return false;
-			if(context.equals(Freetalk.WOT_CONTEXT))
-				return true;
-		}
-	}
-
 	/**
-	 * Imports the own identities received from WoT which are not in the database. The Freetalk context was added before to the ones
-	 * which will be imported, see {@link #addFreetalkContexts(SimpleFieldSet)}.
+	 * Imports the own identities received from WoT which have the Freetalk context and are not in the database.
 	 *
-	 * Must be called without holding any lock of Freetalk.
+	 * Does not add the Freetalk context to the other own identities: WoT publishes the contexts, so all identities of the user receiving
+	 * it at the same time would tell others that they belong to the same user. The user chooses the ones to use with Freetalk: the
+	 * log-in page offers the others, see {@link #enableFreetalk(String)}, and the ones created through Freetalk have the context.
 	 *
-	 * @param contextFailedIDs The own identities to which adding the Freetalk context failed: They are not imported.
+	 * Must be called without holding any lock of Freetalk. Not private for unit tests.
 	 */
-	private void parseOwnIdentities(SimpleFieldSet params, Set<String> contextFailedIDs) {
+	void parseOwnIdentities(SimpleFieldSet params) {
 		Logger.normal(this, "Parsing received own identities...");
 	
 		int idx;
 		int ignoredCount = 0;
 		int newCount = 0;
 		
-		long fetchID = mRandom.nextLong();
+		long fetchID = mRandom != null ? mRandom.nextLong() : 0; // Null in unit tests
 		final HashSet<String> receivedIDs = new HashSet<String>();
 		
 		for(idx = 0; ; idx++) {
@@ -1790,9 +2173,8 @@ public final class WoTIdentityManager extends IdentityManager
 			
 			receivedIDs.add(identityID);
 			
-			// Its context was added before, without holding a lock, since importing it holds the locks of this identity manager, the
-			// task manager and the database. If it failed, the identity is not imported, the next fetch retries.
-			if(contextFailedIDs.contains(identityID))
+			// Not used with Freetalk, unless it was imported before, e.g. when Freetalk still added the context to all own identities
+			if(!WoTOwnIdentities.hasFreetalkContext(params, idx) && !isStoredAsOwnIdentity(identityID))
 				continue;
 
 			switch(storeReceivedIdentity(true, identityID, requestURI, insertURI, nickname, fetchID)) {
@@ -1832,56 +2214,274 @@ public final class WoTIdentityManager extends IdentityManager
 		Logger.normal(this, "parseOwnIdentities() received " + idx + " identities. Ignored " + ignoredCount + "; New: " + newCount );
 	}
 
-	private void garbageCollectIdentities() {
-		garbageCollectIdentities(true);
-		garbageCollectIdentities(false);
-	}
-	
 	/**
-	 * Deletes all identities which were not received by the last complete fetch from WoT, see mLast(Own)IdentityFetchIDs.
+	 * The garbage collection of identities: Deletes the identities, not own identities, which WoT does not list anymore, once
+	 * {@link IdentityGarbageCollectionPolicy} allows it, with their messages and message lists. Own identities are never garbage
+	 * collected, the user can delete them, see {@link #deleteOwnIdentity(String)}. Does nothing if the last poll cannot be used, see
+	 * {@link IdentityGarbageCollectionPolicy#whyNotUsable(Collection, Set, int, Set)}.
+	 *
+	 * Stores in each identity since when it is missing from WoT, see {@link WoTIdentity#getMissingFromWoTSince()}.
+	 *
+	 * Called at the end of a poll, so it does not run while identities are imported. Works in batches of at most
+	 * {@link #GARBAGE_COLLECTION_BATCH_SIZE} identities and about {@link #GARBAGE_COLLECTION_BATCH_TIME} ms, each in one transaction,
+	 * and frees the lock of this identity manager between
+	 * the batches, so the web interface and the other threads can use the identity manager meanwhile. Stops when Freetalk is
+	 * terminated: The next garbage collection does the rest.
 	 */
-	@SuppressWarnings("unchecked")
-	private void garbageCollectIdentities(boolean ownIdentities) {
-		final MessageManager messageManager = mFreetalk.getMessageManager();
-		final PersistentTaskManager taskManager = mFreetalk.getTaskManager();
-		
+	void garbageCollectIdentities() { // Package-private for the unit tests
+		garbageCollectIdentities(CurrentTimeUTC.getInMillis());
+	}
+
+	/** @param now The current time: The unit tests pass other times. */
+	void garbageCollectIdentities(final long now) {
+		final FCPPluginConnection connection;
+		synchronized(mConnectionLock) {
+			connection = mConnection;
+		}
+		if(connection != mGarbageCollectionConnection.get()) {
+			// WoT may have been reloaded, or replaced by another one: Only observations made since count.
+			mGarbageCollectionPolicy.reset();
+			mGarbageCollectionConnection = new WeakReference<FCPPluginConnection>(connection);
+		}
+
+		final long startTime = System.currentTimeMillis();
+		final HashMap<String, Long> missing = new HashMap<String, Long>(); // Value: since when, as stored in the identity
+		final ArrayList<String> newlyMissing = new ArrayList<String>();
+		final ArrayList<String> listedAgain = new ArrayList<String>();
+		final ArrayList<String> obsolete = new ArrayList<String>();
 		synchronized(this) {
 			// We must abort garbage collection if an identity fetch is in progress since a new identity is imported before the
 			// fetch completes and mLast(Own)IdentityFetchIDs, which would not contain it yet, is replaced.
 			if(mIdentityFetchInProgress || mOwnIdentityFetchInProgress)
 				return;
-			
-			final HashSet<String> acceptIDs = ownIdentities ? mLastOwnIdentityFetchIDs : mLastIdentityFetchIDs;
-			if(acceptIDs == null)
+
+			final ArrayList<String> ownIdentityIDs = new ArrayList<String>();
+			for(WoTOwnIdentity ownIdentity : ownIdentityIterator())
+				ownIdentityIDs.add(ownIdentity.getID());
+
+			final Query q = db.query();
+			q.constrain(WoTIdentity.class);
+			q.constrain(WoTOwnIdentity.class).not();
+			final ObjectSet<WoTIdentity> identities = q.execute();
+
+			final HashSet<String> received = mLastIdentityFetchIDs;
+			final String whyNotUsable = IdentityGarbageCollectionPolicy.whyNotUsable(ownIdentityIDs, mLastOwnIdentityFetchIDs,
+				identities.size(), received);
+			if(whyNotUsable != null) {
+				Logger.normal(this, "Not garbage collecting identities: " + whyNotUsable);
 				return;
-
-			Query q = db.query();
-			if(ownIdentities)
-				q.constrain(WoTOwnIdentity.class);
-			else {
-				q.constrain(WoTIdentity.class);
-				q.constrain(WoTOwnIdentity.class).not();
 			}
-			
-			ObjectSet<WoTIdentity> result = q.execute();
-			
-			// Collect them before deleting: deleting while iterating the result of the query is not safe
-			final ArrayList<WoTIdentity> obsolete = new ArrayList<WoTIdentity>();
-			for(WoTIdentity identity : result) {
+
+			for(WoTIdentity identity : identities) {
 				identity.initializeTransient(mFreetalk);
-				if(!acceptIDs.contains(identity.getID()))
-					obsolete.add(identity);
+				final String id = identity.getID();
+				final long missingSince = identity.getMissingFromWoTSince();
+				if(received.contains(id)) {
+					if(missingSince != 0)
+						listedAgain.add(id);
+				} else {
+					missing.put(id, missingSince != 0 ? missingSince : now);
+					if(missingSince == 0)
+						newlyMissing.add(id);
+				}
 			}
 
-			for(WoTIdentity identity : obsolete) {
-				identity.initializeTransient(mFreetalk);
-				if(logDEBUG) Logger.debug(this, "Garbage collecting identity " + identity);
-				deleteIdentity(identity, messageManager, taskManager);
+			mGarbageCollectionPolicy.onCheck(missing.keySet(), now);
+			for(Map.Entry<String, Long> entry : missing.entrySet()) {
+				if(mGarbageCollectionPolicy.mayDelete(entry.getKey(), entry.getValue(), now))
+					obsolete.add(entry.getKey());
 			}
+		}
 
+		final int marked = setMissingFromWoTSince(newlyMissing, now);
+		final int unmarked = setMissingFromWoTSince(listedAgain, 0);
+		final int deleted = deleteIdentities(obsolete);
+
+		synchronized(this) {
 			if(mShortestUniqueNicknameCacheNeedsUpdate)
 				updateShortestUniqueNicknameCache();
 		}
+
+		if(marked > 0 || unmarked > 0 || deleted > 0 || logMINOR) {
+			Logger.normal(this, "Garbage collection of identities in " + (System.currentTimeMillis() - startTime) + " ms: "
+				+ missing.size() + " not listed by WoT, of which " + marked + " newly; " + unmarked + " listed again; " + deleted
+				+ " of " + obsolete.size() + " deleted");
+		}
+	}
+
+	/**
+	 * Stores since when the given identities are missing from WoT, 0 if they are listed again, see
+	 * {@link WoTIdentity#getMissingFromWoTSince()}. In batches, see {@link #garbageCollectIdentities()}.
+	 *
+	 * @return How many identities were stored.
+	 */
+	private int setMissingFromWoTSince(final List<String> ids, final long missingSince) {
+		int stored = 0;
+		for(int start = 0; start < ids.size(); ) {
+			if(mTerminated)
+				break;
+			synchronized(this) {
+			synchronized(Persistent.transactionLock(db)) {
+				final long batchStart = System.currentTimeMillis();
+				int end = start;
+				int batchStored = 0;
+				try {
+					for(; end < ids.size() && end - start < GARBAGE_COLLECTION_MARK_BATCH_SIZE
+							&& System.currentTimeMillis() - batchStart < GARBAGE_COLLECTION_BATCH_TIME; ++end) {
+						final WoTIdentity identity;
+						try {
+							identity = getIdentity(ids.get(end));
+						} catch(NoSuchIdentityException e) {
+							continue; // Deleted meanwhile
+						}
+						if(identity instanceof WoTOwnIdentity)
+							continue; // Replaced by an own identity meanwhile
+						identity.setMissingFromWoTSinceWithoutCommit(missingSince);
+						++batchStored;
+					}
+					Persistent.checkedCommit(db, this);
+				} catch(RuntimeException e) {
+					Persistent.checkedRollback(db, this, e);
+					return stored;
+				}
+				stored += batchStored;
+				start = end;
+			}
+			}
+			if(!pauseGarbageCollection())
+				break;
+		}
+		return stored;
+	}
+
+	/**
+	 * Deletes the given identities, with their messages and message lists, in batches, see {@link #garbageCollectIdentities()}. Checks
+	 * again before deleting each one that it is still not listed by WoT, and is not an own identity.
+	 *
+	 * Calls {@link MessageManager#deleteMessagesOfIdentity(Identity)} and
+	 * {@link MessageManager#deleteObjectsOfIdentityWithoutCommit(Identity)} itself, instead of {@link #doIdentityDeletedCallbacks(Identity)}
+	 * through {@link #beforeIdentityDeletion(Identity)}: {@link MessageManager#beforeIdentityDeletion(Identity)} commits each identity.
+	 * The message manager is the only {@link IdentityManager.IdentityDeletedCallback}.
+	 *
+	 * @return How many identities were deleted.
+	 */
+	private int deleteIdentities(final List<String> ids) {
+		final MessageManager messageManager = mFreetalk.getMessageManager();
+		assert(mIdentityDeletedCallbacks.isEmpty()
+			|| (mIdentityDeletedCallbacks.size() == 1 && mIdentityDeletedCallbacks.get(0) == messageManager));
+
+		int deleted = 0;
+		int batchSize = GARBAGE_COLLECTION_INITIAL_BATCH_SIZE;
+		for(int start = 0; start < ids.size(); ) {
+			if(mTerminated) {
+				Logger.normal(this, "Freetalk is terminated, stopping the garbage collection of identities");
+				break;
+			}
+			synchronized(this) {
+				final HashSet<String> received = mLastIdentityFetchIDs;
+				if(mIdentityFetchInProgress || mOwnIdentityFetchInProgress || received == null)
+					break; // The next garbage collection does the rest
+				
+				synchronized(messageManager) {
+					final long batchStart = System.currentTimeMillis();
+					final ArrayList<WoTIdentity> batch = new ArrayList<WoTIdentity>();
+					int end = start;
+					for(; end < ids.size() && batch.size() < batchSize
+							&& System.currentTimeMillis() - batchStart < GARBAGE_COLLECTION_BATCH_TIME; ++end) {
+						final WoTIdentity identity;
+						try {
+							identity = getIdentity(ids.get(end));
+						} catch(NoSuchIdentityException e) {
+							continue; // Deleted meanwhile
+						}
+						if(identity instanceof WoTOwnIdentity || received.contains(identity.getID())
+								|| identity.getMissingFromWoTSince() == 0)
+							continue; // Changed meanwhile
+						// Usually nothing to delete: few identities post. Commits each message, see its JavaDoc.
+						messageManager.deleteMessagesOfIdentity(identity);
+						batch.add(identity);
+					}
+					start = end;
+
+					final ArrayList<String> stopped = new ArrayList<String>();
+					synchronized(Persistent.transactionLock(db)) {
+						try {
+							for(WoTIdentity identity : batch) {
+								if(mFetchedIdentityIDs.contains(identity.getID())) {
+									onShouldFetchStateChanged(identity, true, false);
+									stopped.add(identity.getID());
+								}
+								messageManager.deleteObjectsOfIdentityWithoutCommit(identity);
+								identity.deleteWithoutCommit();
+								if(logMINOR) Logger.minor(this, "Garbage collecting identity " + identity);
+							}
+							Persistent.checkedCommit(db, this);
+						} catch(RuntimeException e) {
+							Persistent.checkedRollback(db, this, e);
+							break;
+						}
+					}
+					mFetchedIdentityIDs.removeAll(stopped);
+					if(!batch.isEmpty())
+						mShortestUniqueNicknameCacheNeedsUpdate = true;
+					deleted += batch.size();
+					final long batchTime = System.currentTimeMillis() - batchStart;
+					if(logMINOR)
+						Logger.minor(this, "Garbage collected " + batch.size() + " identities in " + batchTime + " ms");
+					// Most of the time is spent deleting the message lists of each identity, not in the commit
+					if(batchTime > GARBAGE_COLLECTION_BATCH_TIME)
+						batchSize = Math.max(1, batchSize / 2);
+					else if(batchTime < GARBAGE_COLLECTION_BATCH_TIME / 2 && batch.size() == batchSize)
+						batchSize = Math.min(GARBAGE_COLLECTION_BATCH_SIZE, batchSize * 2);
+				}
+			}
+			if(!pauseGarbageCollection())
+				break;
+		}
+		return deleted;
+	}
+
+	/**
+	 * Pauses between two batches of the garbage collection without holding a lock, so the threads which wait for the lock of this
+	 * identity manager get it: The lock is not fair. @return False if the thread was interrupted.
+	 */
+	private boolean pauseGarbageCollection() {
+		try {
+			Thread.sleep(GARBAGE_COLLECTION_PAUSE);
+			return true;
+		} catch(InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return false;
+		}
+	}
+
+	/**
+	 * Whether WoT did not list the own identity at the last complete fetch of the own identities: WoT is empty, being restored, or the
+	 * own identity was deleted in WoT. Freetalk keeps the own identity, see {@link IdentityGarbageCollectionPolicy}: The user should
+	 * restore it in WoT, or delete it in Freetalk, see {@link #deleteOwnIdentity(String)}.
+	 *
+	 * @return False if WoT lists it, or if it is not known yet, e.g. before the first poll of WoT.
+	 */
+	public synchronized boolean isMissingFromWoT(final OwnIdentity ownIdentity) {
+		return mLastOwnIdentityFetchIDs != null && !mLastOwnIdentityFetchIDs.contains(ownIdentity.getID());
+	}
+
+	/**
+	 * Deletes an own identity which WoT does not list anymore, see {@link #isMissingFromWoT(OwnIdentity)}, with all its data in Freetalk:
+	 * its subscriptions, messages, ratings and tasks. For the user: Own identities are never deleted automatically.
+	 *
+	 * @throws IllegalStateException If WoT lists the own identity, or if it is not known whether it does: The next poll would import
+	 *     it again.
+	 */
+	public synchronized void deleteOwnIdentity(final String ownIdentityID) throws NoSuchIdentityException {
+		final WoTOwnIdentity ownIdentity = getOwnIdentity(ownIdentityID);
+		if(mOwnIdentityFetchInProgress || !isMissingFromWoT(ownIdentity))
+			throw new IllegalStateException("The Web of Trust lists the own identity " + ownIdentity + ", it cannot be deleted");
+
+		Logger.normal(this, "Deleting the own identity on request of the user: " + ownIdentity);
+		deleteIdentity(ownIdentity, mFreetalk.getMessageManager(), mFreetalk.getTaskManager());
+		if(mShortestUniqueNicknameCacheNeedsUpdate)
+			updateShortestUniqueNicknameCache();
 	}
 	
 	private synchronized void deleteIdentity(WoTIdentity identity, MessageManager messageManager, PersistentTaskManager taskManager) {
@@ -1930,6 +2530,8 @@ public final class WoTIdentityManager extends IdentityManager
 				if(mConnection == null || mConnectedWoT.get() != wot) {
 					dropped = mConnection != null;
 					mConnection = pr.connectToOtherPlugin(Freetalk.WOT_PLUGIN_NAME, this);
+					// WoT may have been reloaded, maybe with another database: wait for its own identities
+					mWoTOwnIdentities = null;
 					mConnectedWoT = new WeakReference<ServerSideFCPMessageHandler>(wot);
 					reconnected = true;
 				}
@@ -1948,8 +2550,12 @@ public final class WoTIdentityManager extends IdentityManager
 			mFreetalk.handleWotDisconnected();
 			throw new WoTDisconnectedException();
 		}
-		if(reconnected)
+		if(reconnected) {
+			// WoT may have been reloaded with another database, which may not know the same identities
+			mIdentitiesKnownToWoT.clear();
+			mIdentitiesUnknownToWoT.clear();
 			mFreetalk.handleWotConnected();
+		}
 		return connection;
 	}
 

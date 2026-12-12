@@ -125,7 +125,8 @@ public final class WoTMessageManager extends MessageManager {
 	/**
 	 * Only for being used by the MessageManager itself and by unit tests.
 	 */
-	@Override protected synchronized void clearExpiredFetchFailedMarkers() {
+	/** Not synchronized: It takes the lock of this message manager for each batch of markers. */
+	@Override protected void clearExpiredFetchFailedMarkers() {
 		super.clearExpiredFetchFailedMarkers();
 	}
 

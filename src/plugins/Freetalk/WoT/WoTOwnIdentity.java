@@ -96,6 +96,17 @@ public final class WoTOwnIdentity extends WoTIdentity implements OwnIdentity {
 		}
 	}
 
+	/**
+	 * True if WoT has no score for the identity in the view of this own identity only because WoT does not know the identity yet, see
+	 * {@link WoTIdentityManager#isScoreUnknown(WoTOwnIdentity, WoTIdentity)}.
+	 */
+	@Override public boolean isWantedStateUnknown(Identity identity) throws Exception {
+		if(!(identity instanceof WoTIdentity))
+			throw new IllegalArgumentException();
+		
+		return mFreetalk.getIdentityManager().isScoreUnknown(this, (WoTIdentity)identity);
+	}
+
 	public int getScoreFor(WoTIdentity identity) throws NotInTrustTreeException, Exception {
 		return mFreetalk.getIdentityManager().getScore(this, identity);
 	}

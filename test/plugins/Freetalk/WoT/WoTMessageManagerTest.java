@@ -33,6 +33,11 @@ import plugins.Freetalk.exceptions.NoSuchMessageException;
 import plugins.Freetalk.exceptions.NoSuchMessageListException;
 
 import plugins.Freetalk.db4o.ObjectSet;
+import plugins.Freetalk.db4o.events.Event4;
+import plugins.Freetalk.db4o.events.EventArgs;
+import plugins.Freetalk.db4o.events.EventListener4;
+import plugins.Freetalk.db4o.events.EventRegistryFactory;
+import plugins.Freetalk.db4o.events.ObjectEventArgs;
 import plugins.Freetalk.db4o.query.Query;
 
 import freenet.keys.FreenetURI;
@@ -481,6 +486,64 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 	 * TODO: Also check whether deleting MessageFetchFailedReference and MessageListFetchFailedReference works.
 	 */
 	/**
+	 * Marking a thread and its replies as read or unread, as the thread page and the board page do on every view: The states are
+	 * stored. Marking them again with the same state stores nothing: Each commit with changes syncs the database to the disk and holds
+	 * the lock of db4o meanwhile, which every page needs, and the thread page did it at each view.
+	 */
+	public void testMarkingAThreadAsReadStoresOnlyChanges() throws Exception {
+		final WoTMessage thread = createTestMessage(mOwnIdentities[0], null, null);
+		mMessageManager.onMessageReceived(thread);
+		final WoTMessage reply0 = createTestMessage(mOwnIdentities[1], thread, thread.getURI());
+		mMessageManager.onMessageReceived(reply0);
+		final WoTMessage reply1 = createTestMessage(mOwnIdentities[2], thread, thread.getURI());
+		mMessageManager.onMessageReceived(reply1);
+
+		final SubscribedBoard board = mMessageManager.getSubscription(mOwnIdentities[0], "eng.test");
+		final BoardThreadLink threadLink = board.getThreadLink(thread.getID());
+		assertFalse(threadLink.wasThreadRead());
+		assertFalse(threadLink.wasRead());
+		assertFalse(board.getReplyLink(thread.getID(), reply0.getID()).wasRead());
+
+		final int[] updates = { 0 };
+		EventRegistryFactory.forObjectContainer(db).updated().addListener(new EventListener4() {
+			@Override public void onEvent(Event4 e, EventArgs args) {
+				if(((ObjectEventArgs)args).object() instanceof BoardMessageLink)
+					++updates[0];
+			}
+		});
+
+		threadLink.markThreadAndRepliesAsReadAndCommit();
+		assertTrue(threadLink.wasThreadRead());
+		assertTrue(threadLink.wasRead());
+		assertTrue(board.getReplyLink(thread.getID(), reply0.getID()).wasRead());
+		assertTrue(board.getReplyLink(thread.getID(), reply1.getID()).wasRead());
+		assertEquals(3, updates[0]);
+
+		updates[0] = 0;
+		threadLink.markThreadAndRepliesAsReadAndCommit();
+		assertTrue(threadLink.wasThreadRead());
+		assertTrue(board.getReplyLink(thread.getID(), reply1.getID()).wasRead());
+		assertEquals("Marking a read thread as read stored objects", 0, updates[0]);
+
+		threadLink.markThreadAndRepliesAsUnreadAndCommit();
+		assertFalse(threadLink.wasThreadRead());
+		assertFalse(threadLink.wasRead());
+		assertFalse(board.getReplyLink(thread.getID(), reply0.getID()).wasRead());
+		assertFalse(board.getReplyLink(thread.getID(), reply1.getID()).wasRead());
+		assertEquals(3, updates[0]);
+
+		// Reopened, the states are the stored ones
+		final String ownIdentityID = mOwnIdentities[0].getID();
+		final String threadID = thread.getID();
+		final String reply1ID = reply1.getID();
+		reopenDatabase();
+		final SubscribedBoard reopened = mFreetalk.getMessageManager().getSubscription(
+			mFreetalk.getIdentityManager().getOwnIdentity(ownIdentityID), "eng.test");
+		assertFalse(reopened.getThreadLink(threadID).wasThreadRead());
+		assertFalse(reopened.getReplyLink(threadID, reply1ID).wasRead());
+	}
+
+	/**
 	 * Subscribing while the score of an author is not fetched from WoT yet stores the subscription without the messages, see
 	 * {@link MessageManager#subscribeToBoard(plugins.Freetalk.OwnIdentity, String)}: The processing of the new messages adds all the
 	 * messages which the board had before, once the score is known.
@@ -617,6 +680,92 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		assertEquals(0, mMessageManager.getNotInsertedOwnMessages(mOwnIdentities[2]).size());
 	}
 	
+	/** Makes the message list fetch failures of the given editions of the author, and lets them expire. */
+	@SuppressWarnings("unchecked")
+	private List<MessageListFetchFailedMarker> expiredMessageListFetchFailures(WoTOwnIdentity author, int amount) {
+		for(int i = 1; i <= amount; ++i)
+			mMessageManager.onMessageListFetchFailed(author, WoTMessageList.assembleURI(author.getRequestURI(), i), FetchFailedMarker.Reason.DataNotFound);
+		final Query q = db.query();
+		q.constrain(MessageListFetchFailedMarker.class);
+		final ArrayList<MessageListFetchFailedMarker> markers = new ArrayList<MessageListFetchFailedMarker>(q.execute());
+		assertEquals(amount, markers.size());
+		synchronized(Persistent.transactionLock(db)) {
+			for(MessageListFetchFailedMarker marker : markers) {
+				marker.initializeTransient(mFreetalk);
+				marker.setDateOfNextRetry(marker.getDate());
+				marker.setAllowRetryNow(false); // Needed for clearExpiredFetchFailedMarkers to process the marker
+				marker.storeWithoutCommit();
+			}
+			Persistent.checkedCommit(db, this);
+		}
+		return markers;
+	}
+
+	/**
+	 * Clearing many expired fetch failures: each marker allows a retry and keeps existing, and the ghost message list of each failed
+	 * message list fetch is deleted, so the fetchers try again.
+	 */
+	@SuppressWarnings("unchecked")
+	public void testClearManyExpiredFetchFailedMarkers() {
+		final List<MessageListFetchFailedMarker> markers = expiredMessageListFetchFailures(mOwnIdentities[0], 120);
+		Query q = db.query();
+		q.constrain(MessageList.class);
+		assertEquals(120, q.execute().size());
+
+		mMessageManager.clearExpiredFetchFailedMarkers();
+
+		q = db.query();
+		q.constrain(MessageListFetchFailedMarker.class);
+		final ObjectSet<MessageListFetchFailedMarker> result = q.execute();
+		assertEquals(120, result.size());
+		for(MessageListFetchFailedMarker marker : result) {
+			marker.initializeTransient(mFreetalk);
+			assertTrue(marker.isRetryAllowedNow());
+			assertTrue(markers.contains(marker));
+		}
+		q = db.query();
+		q.constrain(MessageList.class);
+		assertEquals(0, q.execute().size());
+
+		// Nothing is expired anymore: a second run changes nothing
+		mMessageManager.clearExpiredFetchFailedMarkers();
+		q = db.query();
+		q.constrain(MessageListFetchFailedMarker.class);
+		assertEquals(120, q.execute().size());
+
+		// The markers allow the retry in the database too: The next runs, also after a restart, do not clear them again.
+		reopenDatabase();
+		mMessageManager = mFreetalk.getMessageManager();
+		q = db.query();
+		q.constrain(MessageListFetchFailedMarker.class);
+		q.descend("mRetryAllowedNow").constrain(false);
+		assertEquals(0, q.execute().size());
+	}
+
+	/**
+	 * Clearing expired fetch failures commits once per batch, not once per marker: Each commit syncs the database to the disk while
+	 * the lock of the message manager is held, which the pages of the web interface need.
+	 */
+	public void testClearingExpiredFetchFailedMarkersCommitsInBatches() {
+		final int amount = 2 * MessageManager.CLEAR_MARKERS_BATCH_SIZE + 10;
+		expiredMessageListFetchFailures(mOwnIdentities[1], amount);
+		final int[] commits = { 0 };
+		EventRegistryFactory.forObjectContainer(db).committed().addListener(new EventListener4() {
+			@Override public void onEvent(Event4 e, EventArgs args) {
+				++commits[0];
+			}
+		});
+
+		mMessageManager.clearExpiredFetchFailedMarkers();
+
+		final Query q = db.query();
+		q.constrain(MessageList.class);
+		assertEquals(0, q.execute().size());
+		// At least 3 batches. A batch also ends after some time, so a slow computer makes more of them.
+		assertTrue("Commits: " + commits[0], commits[0] >= 3);
+		assertTrue("Commits: " + commits[0], commits[0] <= amount / 10);
+	}
+
 	public void testOnMessageFetchFailed() {
 		
 	}

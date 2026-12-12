@@ -32,7 +32,8 @@ public final class StatisticsPage extends WebPageImpl {
 		final WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
 		final WoTMessageManager messageManager = mFreetalk.getMessageManager();
 		
-		synchronized(identityManager)
+		// Without the lock of the identity manager: a background task which holds it for long, for example the garbage collection of
+		// the identities, must not block this page, which the user opens to see what Freetalk is doing.
 		{
 			HTMLNode statsbox = addContentBox(l10n().getString("StatisticsPage.IdentityStatistics.Title"));
 			statsbox.addChild("p", l10n().getString("StatisticsPage.IdentityStatistics.NonOwnIdentities") + " " + identityManager.countKnownIdentities());

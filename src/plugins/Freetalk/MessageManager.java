@@ -5,11 +5,14 @@ package plugins.Freetalk;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
@@ -499,9 +502,31 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	/**
 	 * Called by the {@link IdentityManager} before an identity is deleted from the database.
 	 * 
-	 * Deletes any messages and message lists referencing to it and commits the transaction.
+	 * Deletes any messages and message lists referencing to it and commits the transaction: see
+	 * {@link #deleteMessagesOfIdentity(Identity)} and {@link #deleteObjectsOfIdentityWithoutCommit(Identity)}.
 	 */
 	@Override public synchronized void beforeIdentityDeletion(Identity identity) {
+		deleteMessagesOfIdentity(identity);
+
+		synchronized(Persistent.transactionLock(db)) {
+			try {
+				deleteObjectsOfIdentityWithoutCommit(identity);
+				Persistent.checkedCommit(db, this);
+			}
+			catch(RuntimeException e) {
+				Persistent.checkedRollbackAndThrow(db, this, e);
+			}
+		}
+	}
+	
+	/**
+	 * First part of the deletion of the objects of an identity, see {@link #beforeIdentityDeletion(Identity)}: Deletes its messages,
+	 * and for an own identity its message ratings and its subscriptions to boards. Each in its own transaction, which is committed:
+	 * The locks of the boards must be taken before the transaction lock.
+	 * 
+	 * The caller must hold the lock of the identity manager, and must not hold the transaction lock.
+	 */
+	public synchronized void deleteMessagesOfIdentity(Identity identity) {
 		if(logDEBUG) Logger.debug(this, "Deleting all objects of identity " + identity);
 		// We use multiple transactions here: We cannot acquire the Persistent.transactionLock(db) before deleteMessageRatting, board.deleteWithoutCommit and
 		// deleteMessage. Each of them synchronize on message ratings / boards, therefore we must acquire the db.lock after synchronizing on each object.
@@ -523,43 +548,44 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		for(Message message : getMessagesBy(identity)) {
 			deleteMessage(message); // This does a full transaction and commits it.
 		}
+	}
+	
+	/**
+	 * Second part of the deletion of the objects of an identity, see {@link #beforeIdentityDeletion(Identity)}: Deletes its message
+	 * lists, its own messages and own message lists, and its statistics, without committing. So the identity manager can delete many
+	 * identities in one transaction.
+	 * 
+	 * The caller must hold the lock of this message manager and the transaction lock, and must roll back if this throws.
+	 */
+	public void deleteObjectsOfIdentityWithoutCommit(Identity identity) {
+		for(MessageList messageList : getMessageListsBy(identity)) {
+			messageList.deleteWithoutCommit();
+			// We do not call onMessageListDeleted for the IdentityStatistics since the statistics object will be deleted within
+			// this transaction anyway.
+		}
 
-		synchronized(Persistent.transactionLock(db)) {
-			try {
-				for(MessageList messageList : getMessageListsBy(identity)) {
-					messageList.deleteWithoutCommit();
-					// We do not call onMessageListDeleted for the IdentityStatistics since the statistics object will be deleted within
-					// this transaction anyway.
-				}
-
-				if(identity instanceof OwnIdentity) {
-					final OwnIdentity ownId = (OwnIdentity)identity;
-					
-					// TODO: Make sure that deleteMessage also works well for OwnMessages and use it.
-					
-					for(final OwnMessage message : getOwnMessagesBy(ownId)) {
-						message.deleteWithoutCommit();
-						
-						// We don't need to delete it from the boards because own messages are not being added to boards
-						// We don't need to set parent/thread pointers to this message to null because parent/thread pointers are never set to an OwnMessage 
-					}
-
-					for(final OwnMessageList messageList : getOwnMessageListsBy(ownId)) {
-						messageList.deleteWithoutCommit();
-					}
-				}
+		if(identity instanceof OwnIdentity) {
+			final OwnIdentity ownId = (OwnIdentity)identity;
+			
+			// TODO: Make sure that deleteMessage also works well for OwnMessages and use it.
+			
+			for(final OwnMessage message : getOwnMessagesBy(ownId)) {
+				message.deleteWithoutCommit();
 				
-				try {
-					getIdentityStatistics(identity).deleteWithoutCommit();
-				} catch(NoSuchObjectException e) {}
-
-				if(logDEBUG) Logger.debug(this, "beforeIdentityDeletion finished for " + identity);
-				Persistent.checkedCommit(db, this);
+				// We don't need to delete it from the boards because own messages are not being added to boards
+				// We don't need to set parent/thread pointers to this message to null because parent/thread pointers are never set to an OwnMessage 
 			}
-			catch(RuntimeException e) {
-				Persistent.checkedRollbackAndThrow(db, this, e);
+
+			for(final OwnMessageList messageList : getOwnMessageListsBy(ownId)) {
+				messageList.deleteWithoutCommit();
 			}
 		}
+		
+		try {
+			getIdentityStatistics(identity).deleteWithoutCommit();
+		} catch(NoSuchObjectException e) {}
+
+		if(logDEBUG) Logger.debug(this, "Deleted the objects of " + identity);
 	}
 	
 	/**
@@ -1017,57 +1043,146 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		}
 	}
 	
+	/** The maximal number of markers which {@link #clearExpiredFetchFailedMarkers()} clears in one transaction. */
+	public static final int CLEAR_MARKERS_BATCH_SIZE = 100;
+
 	/**
-	 * Only for being used by the MessageManager itself and by unit tests.
+	 * How long {@link #clearExpiredFetchFailedMarkers()} clears markers before it commits, in ms: It holds the lock of this message
+	 * manager and of the database for about this time plus one commit.
 	 */
-	protected synchronized void clearExpiredFetchFailedMarkers() {
+	private static final long CLEAR_MARKERS_BATCH_TIME = 200;
+
+	/** The pause between two batches of {@link #clearExpiredFetchFailedMarkers()}, in ms, so the threads which wait get the locks. */
+	private static final long CLEAR_MARKERS_BATCH_PAUSE = 20;
+
+	/**
+	 * Allows the retry of the fetches which failed and whose retry date has come: The message is marked as not downloaded, the ghost
+	 * message list of a failed message list fetch is deleted.
+	 * 
+	 * Clears them in batches: one transaction per batch, and the lock of this message manager is released between the batches. It
+	 * committed once per marker while holding that lock for all of them: Each commit syncs the database to the disk, so with the
+	 * thousands of markers of a real database, the outbox, the boards and the pages which wait for the lock of the identity
+	 * manager, which the message fetcher holds while it waits for this one, took up to 40 s on a test node. If the transaction of a
+	 * batch fails, its markers are cleared one by one, as before, and the ones which fail are retried at the next run.
+	 * 
+	 * Stores each cleared marker: Before, the new state of the markers of failed message fetches, and of failed message list fetches
+	 * whose ghost list was deleted already, was not stored, so every run cleared them again, each with one commit.
+	 * 
+	 * Only for being used by the MessageManager itself and by unit tests. Must be called without holding the lock of this message
+	 * manager.
+	 */
+	protected void clearExpiredFetchFailedMarkers() {
 		Logger.normal(this, "Clearing expired FetchFailedMarkers...");
 	
-		Date now = CurrentTimeUTC.get();
-		
+		final Date now = CurrentTimeUTC.get();
+		final Set<FetchFailedMarker> failed = Collections.newSetFromMap(new IdentityHashMap<FetchFailedMarker, Boolean>());
 		int amount = 0;
+		int batches = 0;
 		
-		for(FetchFailedMarker marker : getExpiredFetchFailedMarkers(now)) {
-			synchronized(Persistent.transactionLock(db)) {
+		while(true) {
+			if(batches > 0) {
 				try {
-					if(marker instanceof MessageFetchFailedMarker) {
-						MessageFetchFailedMarker m = (MessageFetchFailedMarker)marker;
-						MessageReference ref = m.getMessageReference();
-						ref.clearMessageWasDownloadedFlag();
-						ref.storeWithoutCommit();
-					} else if(marker instanceof MessageListFetchFailedMarker) {
-						MessageListFetchFailedMarker m = (MessageListFetchFailedMarker)marker;
-						try {
-							MessageList list = getMessageList(m.getMessageListID());
-							list.deleteWithoutCommit();
-							
-							final IdentityStatistics stats = getOrCreateIdentityStatistics(list.getAuthor());
-							stats.onMessageListDeleted(list);
-							stats.storeWithoutCommit();
-							
-							m.storeWithoutCommit(); // MessageList.deleteWithoutCommit deletes it.
+					Thread.sleep(CLEAR_MARKERS_BATCH_PAUSE);
+				} catch(InterruptedException e) {
+					Thread.currentThread().interrupt();
+					break;
+				}
+			}
+			
+			final ArrayList<FetchFailedMarker> batch = new ArrayList<FetchFailedMarker>();
+			boolean committed = false;
+			boolean more = false;
+			synchronized(this) {
+			synchronized(Persistent.transactionLock(db)) {
+				final long deadline = CurrentTimeUTC.getInMillis() + CLEAR_MARKERS_BATCH_TIME;
+				try {
+					for(FetchFailedMarker marker : getExpiredFetchFailedMarkers(now)) {
+						if(failed.contains(marker))
+							continue;
+						if(batch.size() >= CLEAR_MARKERS_BATCH_SIZE || (!batch.isEmpty() && CurrentTimeUTC.getInMillis() >= deadline)) {
+							more = true;
+							break;
 						}
-						catch(NoSuchMessageListException e) {
-							// The marker was already processed.
-						}
-					} else
-						Logger.error(this, "Unknown FetchFailedMarker type: " + marker);
-					
-					++amount;
-					
-					if(logDEBUG) Logger.debug(this, "Cleared marker " + marker);
-					marker.setAllowRetryNow(true);
-					marker.checkedCommit(this);
+						batch.add(marker);
+						clearExpiredFetchFailedMarkerWithoutCommit(marker);
+					}
+					if(!batch.isEmpty())
+						Persistent.checkedCommit(db, this);
+					committed = true;
 				}
 				catch(RuntimeException e) {
 					Persistent.checkedRollback(db, this, e);
 				}
 			}
+			}
+			
+			if(batch.isEmpty())
+				break;
+			++batches;
+			
+			if(committed) {
+				amount += batch.size();
+			} else {
+				// Find the markers which fail: clear them one by one, each in its own transaction.
+				for(FetchFailedMarker marker : batch) {
+					synchronized(this) {
+					synchronized(Persistent.transactionLock(db)) {
+						try {
+							clearExpiredFetchFailedMarkerWithoutCommit(marker);
+							marker.checkedCommit(this);
+							++amount;
+						}
+						catch(RuntimeException e) {
+							failed.add(marker); // Retried at the next run
+							Persistent.checkedRollback(db, this, e);
+						}
+					}
+					}
+				}
+			}
+			
+			if(!more)
+				break;
 		}
 		
-		Logger.normal(this, "Finished clearing " + amount + " expired FetchFailedMarkers.");
+		Logger.normal(this, "Finished clearing " + amount + " expired FetchFailedMarkers in " + batches + " transactions.");
 
-		assert(validateMessageFetchFailedMarkers(now));
+		synchronized(this) {
+			assert(validateMessageFetchFailedMarkers(now));
+		}
+	}
+	
+	/**
+	 * Clears one marker for {@link #clearExpiredFetchFailedMarkers()}. The caller must hold the locks of this message manager and of the
+	 * database, and commit.
+	 */
+	private void clearExpiredFetchFailedMarkerWithoutCommit(final FetchFailedMarker marker) {
+		if(marker instanceof MessageFetchFailedMarker) {
+			MessageFetchFailedMarker m = (MessageFetchFailedMarker)marker;
+			MessageReference ref = m.getMessageReference();
+			ref.clearMessageWasDownloadedFlag();
+			ref.storeWithoutCommit();
+		} else if(marker instanceof MessageListFetchFailedMarker) {
+			MessageListFetchFailedMarker m = (MessageListFetchFailedMarker)marker;
+			try {
+				MessageList list = getMessageList(m.getMessageListID());
+				list.deleteWithoutCommit();
+				
+				final IdentityStatistics stats = getOrCreateIdentityStatistics(list.getAuthor());
+				stats.onMessageListDeleted(list);
+				stats.storeWithoutCommit();
+				
+				m.storeWithoutCommit(); // MessageList.deleteWithoutCommit deletes it.
+			}
+			catch(NoSuchMessageListException e) {
+				// The marker was already processed.
+			}
+		} else
+			Logger.error(this, "Unknown FetchFailedMarker type: " + marker);
+		
+		if(logDEBUG) Logger.debug(this, "Cleared marker " + marker);
+		marker.setAllowRetryNow(true);
+		marker.storeWithoutCommit();
 	}
 	
 	private boolean validateMessageFetchFailedMarkers(Date now) {
@@ -1154,6 +1269,53 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		}
 		
 		Logger.normal(this, "Finished rechecking wanted message");
+	}
+	
+	/**
+	 * Called by the identity manager when own identities want the messages of identities from which they did not want messages, for
+	 * example because WoT fetched these identities again after its database was restored, or since Freetalk started: Adds their
+	 * messages which were not shown to the subscriptions of these own identities now, instead of at their next retry, see
+	 * {@link #recheckUnwantedMessages()}, which is up to a day later. See {@link SubscribedBoard#retryUnwantedMessagesOf(Set)}: One pass
+	 * over the unwanted messages of each subscription of these own identities, so the identity manager calls it with batches, at most
+	 * every 30 minutes.
+	 * 
+	 * Does not wait: Runs in the background, so the caller may hold locks. In the unit tests, which have no ticker, runs at once.
+	 * 
+	 * @param identityIDsByOwnIdentityID Key = ID of an own identity, value = the IDs of the identities whose messages it wants now. Not
+	 *     modified.
+	 */
+	public void onIdentitiesWanted(final Map<String, ? extends Set<String>> identityIDsByOwnIdentityID) {
+		if(identityIDsByOwnIdentityID.isEmpty())
+			return;
+		
+		if(mTicker == null) { // For unit tests
+			retryUnwantedMessagesOf(identityIDsByOwnIdentityID);
+			return;
+		}
+		
+		mTicker.queueTimedJob(new PrioRunnable() {
+			@Override public void run() {
+				retryUnwantedMessagesOf(identityIDsByOwnIdentityID);
+			}
+			
+			@Override public int getPriority() {
+				return NativeThread.MIN_PRIORITY;
+			}
+		}, "Freetalk " + this.getClass().getSimpleName(), 0, false, false);
+	}
+	
+	/** @see #onIdentitiesWanted(Map) */
+	private synchronized void retryUnwantedMessagesOf(final Map<String, ? extends Set<String>> identityIDsByOwnIdentityID) {
+		for(SubscribedBoard board : subscribedBoardIterator()) {
+			try {
+				final Set<String> authorIDs = identityIDsByOwnIdentityID.get(board.getSubscriber().getID());
+				if(authorIDs != null)
+					board.retryUnwantedMessagesOf(authorIDs);
+			} catch(RuntimeException e) {
+				Logger.error(this, "Adding the unwanted messages of the wanted identities failed for " + board, e);
+			}
+			Thread.yield();
+		}
 	}
 	
 	/**

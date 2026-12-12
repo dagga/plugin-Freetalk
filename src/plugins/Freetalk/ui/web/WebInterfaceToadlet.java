@@ -2,6 +2,7 @@ package plugins.Freetalk.ui.web;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.WoT.WoTIdentityManager;
@@ -12,6 +13,8 @@ import freenet.clients.http.Toadlet;
 import freenet.clients.http.ToadletContext;
 import freenet.clients.http.ToadletContextClosedException;
 import freenet.node.NodeClientCore;
+import freenet.support.HTMLEncoder;
+import freenet.support.MultiValueTable;
 import freenet.support.api.HTTPRequest;
 
 public abstract class WebInterfaceToadlet extends Toadlet implements LinkEnabledCallback {
@@ -50,16 +53,39 @@ public abstract class WebInterfaceToadlet extends Toadlet implements LinkEnabled
 		writeHTMLReply(ctx, 200, "OK", ret);
 	}
 	
-	public void handleMethodPOST(URI uri, HTTPRequest request, ToadletContext ctx) throws ToadletContextClosedException, IOException, RedirectException {
-	    if(!ctx.checkFullAccess(this))
-	        return;
+	/**
+	 * Checks the form password, then handles the POST with {@link #handlePOST(URI, HTTPRequest, ToadletContext)}.
+	 *
+	 * Never throws {@link RedirectException}: fred handles it by calling the toadlet of the new URI again, with the same method and
+	 * the same POST data, without limit. A POST which redirects to the log-in page, e.g. because the session expired, then the POST
+	 * to the log-in page, which does not name a known own identity and redirects to it again, made a thread of fred loop forever at
+	 * full CPU, parsing and freeing the POST data at each turn. This replies with an HTTP redirect instead: the browser GETs the new
+	 * URI.
+	 */
+	public final void handleMethodPOST(URI uri, HTTPRequest request, ToadletContext ctx)
+			throws ToadletContextClosedException, IOException {
+		if(!ctx.checkFullAccess(this))
+			return;
 		
-		String pass = request.getPartAsString("formPassword", 32);
+		String pass = request.getPartAsStringFailsafe("formPassword", 32);
 		if ((pass.length() == 0) || !pass.equals(core.formPassword)) {
 			writeHTMLReply(ctx, 403, "Forbidden", "Invalid form password.");
 			return;
 		}
-
+		
+		try {
+			handlePOST(uri, request, ctx);
+		} catch(RedirectException e) {
+			writeSeeOther(ctx, e.getTarget());
+		}
+	}
+	
+	/**
+	 * Handles a POST whose form password was checked, see {@link #handleMethodPOST(URI, HTTPRequest, ToadletContext)}. Shows the
+	 * page of {@link #makeWebPage(HTTPRequest, ToadletContext)} by default.
+	 */
+	void handlePOST(URI uri, HTTPRequest request, ToadletContext ctx)
+			throws ToadletContextClosedException, IOException, RedirectException {
 		String ret;
 		WoTIdentityManager.useWebInterfaceTimeoutInThisThread();
 		try {
@@ -69,6 +95,15 @@ public abstract class WebInterfaceToadlet extends Toadlet implements LinkEnabled
 			WoTIdentityManager.useNormalTimeoutInThisThread();
 		}
 		writeHTMLReply(ctx, 200, "OK", ret);
+	}
+	
+	/** Replies to a POST with "303 See Other": the browser GETs the given URI and does not send the form again. */
+	static void writeSeeOther(ToadletContext ctx, URI location) throws ToadletContextClosedException, IOException {
+		final String target = location.toASCIIString();
+		final byte[] page = ("<html><head><title>See Other</title></head><body><a href=\"" + HTMLEncoder.encode(target) + "\">"
+			+ HTMLEncoder.encode(target) + "</a></body></html>").getBytes(StandardCharsets.UTF_8);
+		ctx.sendReplyHeaders(303, "See Other", MultiValueTable.from("Location", target), "text/html; charset=UTF-8", page.length);
+		ctx.writeData(page, 0, page.length);
 	}
 
 	public String getURI() {

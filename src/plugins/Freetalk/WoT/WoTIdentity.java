@@ -48,6 +48,14 @@ public class WoTIdentity extends Persistent implements Identity {
 	 * We delete them if their last fetch ID is different to the fetch ID of the current fetch.
 	 */
 	private long mLastReceivedFromWoT;
+	
+	/**
+	 * Since when WoT does not list this identity anymore, as noticed by the garbage collection of {@link WoTIdentityManager}, in
+	 * milliseconds since the epoch, 0 if WoT listed it at the last check: The identity is only deleted once it was missing for a
+	 * while, see {@link IdentityGarbageCollectionPolicy}. Stored, so a restart of Freetalk does not restart the delay. 0 in the
+	 * identities stored by Freetalk 0.1 and before, and for own identities, which are never garbage collected.
+	 */
+	private long mMissingFromWoTSince;
 
 
 	// TODO: Remove ID parameter and compute the ID from the URI
@@ -67,6 +75,7 @@ public class WoTIdentity extends Persistent implements Identity {
 		mRequestURI = myRequestURI.toString();
 		mNickname = myNickname;
 		mLastReceivedFromWoT = 0;
+		mMissingFromWoTSince = 0;
 		
 		IfNotEquals.thenThrow(IdentityID.construct(mID), IdentityID.constructFromURI(myRequestURI), "myID");
 	}
@@ -92,6 +101,9 @@ public class WoTIdentity extends Persistent implements Identity {
 		
 		if(mLastReceivedFromWoT < 0)
 			throw new IllegalStateException("mLastReceivedFromWoT == " + mLastReceivedFromWoT);
+		
+		if(mMissingFromWoTSince < 0)
+			throw new IllegalStateException("mMissingFromWoTSince == " + mMissingFromWoTSince);
 	}
 	
 
@@ -179,6 +191,25 @@ public class WoTIdentity extends Persistent implements Identity {
 		checkedActivate(1);
 		mLastReceivedFromWoT = fetchID;
 		storeWithoutCommit(); // TODO: Move store() calls outside of class identity
+	}
+
+	/** @see #mMissingFromWoTSince */
+	public long getMissingFromWoTSince() {
+		checkedActivate(1); // long is a db4o primitive type so 1 is enough
+		return mMissingFromWoTSince;
+	}
+	
+	/**
+	 * Stores since when WoT does not list this identity anymore, 0 if it lists it, see {@link #mMissingFromWoTSince}. Does not
+	 * commit: The caller must hold the lock of the identity manager and the transaction lock of the database. Does not lock this
+	 * identity, which must be locked before the transaction lock.
+	 */
+	void setMissingFromWoTSinceWithoutCommit(long missingSince) {
+		if(missingSince < 0)
+			throw new IllegalArgumentException("missingSince == " + missingSince);
+		checkedActivate(1);
+		mMissingFromWoTSince = missingSince;
+		storeWithoutCommit();
 	}
 
 	/**

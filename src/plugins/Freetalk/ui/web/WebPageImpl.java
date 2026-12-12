@@ -142,7 +142,27 @@ public abstract class WebPageImpl implements WebPage {
 		}
 		
 		addToPage(page.content);
+		if(mAutoRefreshSeconds > 0) {
+			page.headNode.addChild("meta", new String[] { "http-equiv", "content" },
+				new String[] { "refresh", Integer.toString(mAutoRefreshSeconds) });
+		}
 		return page.outer.generate();
+	}
+
+	/** See {@link #setAutoRefresh(int)}. 0 if the page is not reloaded. */
+	private int mAutoRefreshSeconds = 0;
+
+	/**
+	 * Makes the browser reload the page after the given delay, for a page which waits for something, e.g. for WoT. Call it from
+	 * {@link #make()}. Only works when the page is shown on its own, see {@link #toHTML(ToadletContext)}.
+	 */
+	protected final void setAutoRefresh(final int seconds) {
+		mAutoRefreshSeconds = seconds;
+	}
+
+	/** @return The delay set by {@link #setAutoRefresh(int)}, 0 if none. */
+	final int getAutoRefresh() {
+		return mAutoRefreshSeconds;
 	}
 	
 	/**

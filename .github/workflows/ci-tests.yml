@@ -148,8 +148,11 @@ jobs:
         echo 'Checksums of fred JARs:' ; sha256sum ../fred/build/output/*
         echo 'fred version:'
         # (fred's class Version doesn't have a main() anymore so we cannot run it.)
-        unzip -p '../fred/build/output/freenet.jar' 'META-INF/MANIFEST.MF' \
-          | grep 'Implementation-Version'
+        # Not unzip: the Windows runners don't have it anymore. Relative paths so Git Bash on
+        # Windows doesn't have to convert them for the jar tool.
+        mkdir -p ../fred-manifest
+        ( cd ../fred-manifest && jar xf ../fred/build/output/freenet.jar META-INF/MANIFEST.MF \
+          && grep 'Implementation-Version' META-INF/MANIFEST.MF )
         echo 'gradle version:'
         ./gradlew --version
         

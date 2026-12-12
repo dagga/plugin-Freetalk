@@ -188,9 +188,11 @@ public final class WoTIdentityManagerImportTest extends DatabaseBasedTest {
 	/**
 	 * The import does not hold the lock of the identity manager during the whole import: the web interface, which needs it on every
 	 * page, gets it meanwhile.
+	 * Imports at least 5 batches, so the test thread has 4 pauses to get the lock: on Windows its Thread.sleep(1) lasts about 15 ms,
+	 * and with a single pause of 20 ms it missed it on a slow CI machine.
 	 */
 	public void testOtherThreadsGetTheLockDuringTheImport() throws Exception {
-		final List<Listed> identities = randomIdentities(400);
+		final List<Listed> identities = randomIdentities(5 * WoTIdentityManager.IMPORT_BATCH_SIZE);
 		final WoTScoreSnapshot snapshot = snapshot(identities);
 		final AtomicBoolean importFinished = new AtomicBoolean(false);
 		final AtomicInteger acquiredDuringImport = new AtomicInteger();

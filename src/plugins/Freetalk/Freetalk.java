@@ -228,6 +228,9 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		
 		upgradeDatabase();
 		
+		// Before the fetchers start: The ghost lists of the versions before hide the first lists of identities (#117).
+		mMessageManager.deleteNewestDataNotFoundGhostLists();
+		
 		// We only do this if debug logging is enabled since the integrity verification cannot repair anything anyway,
 		// if the user does not read his logs there is no need to check the integrity.
 		// TODO: Do this once every few startups and notify the user in the web ui if errors are found.

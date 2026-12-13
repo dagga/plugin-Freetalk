@@ -428,6 +428,14 @@ public final class WoTMessageManager extends MessageManager {
 	 * Notice that this uses a cached number from the IdentityStatistics object and it is possible that there are message lists with
 	 * lower index numbers which HAVE been fetched already. This function is for being used in scheduling message list fetches so this is
 	 * not a problem.
+	 * 
+	 * The old message lists are the ones below the oldest fetched one. An identity without any fetched message list has none: Its
+	 * first lists are new ones, which the {@link WoTNewMessageListFetcher} looks for from index 0. It returned 0 for it before (#117):
+	 * The {@link WoTOldMessageListFetcher} fetched list 0 of every wanted identity which had not posted yet, the fetch failed with
+	 * DataNotFound and stored a ghost list 0, so the new message lists were looked for from index 1, and the real list 0 was fetched
+	 * only when the retry of the ghost list was due, up to {@link #MAXIMAL_MESSAGELIST_FETCH_RETRY_DELAY} later.
+	 * 
+	 * @throws NoSuchMessageListException If the identity has no old message list which is not fetched.
 	 */
 	public synchronized long getUnavailableOldMessageListIndex(Identity identity) throws NoSuchMessageListException {
 		long unavailableIndex; 
@@ -435,7 +443,8 @@ public final class WoTMessageManager extends MessageManager {
 		try {
 			unavailableIndex = getIdentityStatistics(identity).getIndexOfOldestAvailableMessageList() - 1;
 		} catch(NoSuchObjectException e) {
-			unavailableIndex = 0;
+			// No statistics, or no fetched message list
+			throw new NoSuchMessageListException("");
 		}
 		
 		if(unavailableIndex < 0)

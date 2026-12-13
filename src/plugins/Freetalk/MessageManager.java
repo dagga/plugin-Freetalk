@@ -1043,6 +1043,74 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		}
 	}
 	
+	/**
+	 * Deletes the ghost lists of the message list fetches which failed with {@link FetchFailedMarker.Reason#DataNotFound}, with their
+	 * marker, which are above the newest fetched message list of their author, or which are the only lists of their author.
+	 * 
+	 * Before #117, the {@link plugins.Freetalk.WoT.WoTOldMessageListFetcher} stored such a ghost list 0 for every wanted identity
+	 * which had not posted yet, see
+	 * {@link plugins.Freetalk.WoT.WoTMessageManager#getUnavailableOldMessageListIndex(Identity)}. It counts as fetched, so the
+	 * {@link plugins.Freetalk.WoT.WoTNewMessageListFetcher} looked for the new message lists of the identity above it, and did not
+	 * find its first list. Now the old message list fetcher only fetches below the oldest fetched list, so a new ghost list is always
+	 * below a fetched list: This deletes only the ghost lists stored by the versions before. Run at each startup, it costs about two
+	 * lookups for each identity with statistics, and deletes nothing.
+	 * 
+	 * The ghost lists below a fetched list stay: They mark old lists which fell out of the network, and are retried when their marker
+	 * expires. The ghost lists of the other reasons stay too: Their list exists.
+	 * 
+	 * Called by {@link Freetalk} at startup, before the fetchers start.
+	 * 
+	 * @return The number of deleted ghost lists.
+	 */
+	public synchronized int deleteNewestDataNotFoundGhostLists() {
+		int deleted = 0;
+		synchronized(Persistent.transactionLock(db)) {
+			try {
+				final ArrayList<IdentityStatistics> allStatistics = new ArrayList<IdentityStatistics>();
+				for(IdentityStatistics stats : getAllIdentityStatistics())
+					allStatistics.add(stats);
+				
+				for(IdentityStatistics stats : allStatistics) {
+					boolean changed = false;
+					while(true) {
+						final MessageList list;
+						try {
+							final long newest = stats.getIndexOfLatestAvailableMessageList();
+							list = getMessageList(MessageListID.construct(stats.getIdentity(), newest).toString());
+						} catch(NoSuchMessageListException e) {
+							break;
+						}
+						
+						final MessageListFetchFailedMarker marker;
+						try {
+							marker = getMessageListFetchFailedMarker(list.getID());
+						} catch(NoSuchFetchFailedMarkerException e) {
+							break; // A fetched list
+						}
+						if(marker.getReason() != FetchFailedMarker.Reason.DataNotFound)
+							break;
+						
+						if(logDEBUG) Logger.debug(this, "Deleting the newest ghost message list " + list + " and its marker " + marker);
+						list.deleteWithoutCommit(); // Deletes the marker too
+						stats.onMessageListDeleted(list);
+						changed = true;
+						++deleted;
+					}
+					if(changed)
+						stats.storeWithoutCommit();
+				}
+				
+				Persistent.checkedCommit(db, this);
+			}
+			catch(RuntimeException e) {
+				Persistent.checkedRollback(db, this, e);
+				return 0;
+			}
+		}
+		Logger.normal(this, "Deleted " + deleted + " ghost message lists above the newest message lists of their author.");
+		return deleted;
+	}
+	
 	/** The maximal number of markers which {@link #clearExpiredFetchFailedMarkers()} clears in one transaction. */
 	public static final int CLEAR_MARKERS_BATCH_SIZE = 100;
 

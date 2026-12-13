@@ -259,7 +259,14 @@ public final class IdentityStatistics extends Persistent {
 			setIndexOfOldestAvailableMessageList(-1);
 			setIndexOfLatestAvailableMessageList(-1);
 			assert(messageListIndicesAreValid());
-			expandHighestAvailableMessageListIndex();
+			// The lists from index 0 on, if any, are the fragment which is counted now. Expanding the highest index from -1 found
+			// them before, but left the lowest index at -1, which is invalid, if the deleted list was above a gap.
+			try {
+				mFreetalk.getMessageManager().getMessageList(MessageListID.construct(getIdentity(), 0).toString());
+				mLowestFetchedMessageListIndex = 0;
+				mHighestFetchedMessageListIndex = 0;
+				expandHighestAvailableMessageListIndex();
+			} catch(NoSuchMessageListException e) { }
 			return;
 		}
 

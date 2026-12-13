@@ -5,6 +5,20 @@ your node ("Load a plugin from Freenet") with its key. The changes are listed in
 archives are for reading and comparing. To build a release, use a git clone of its tag: the Gradle build
 needs git.
 
+## 0.1.2 (2026-12-13)
+
+The first message of a new author is no longer delayed by hours or days (#117): Freetalk no longer
+stores an empty "ghost" message list 0 for the identities which have not posted yet, and deletes the
+ones stored by the versions before at startup. The database format stays 4, see CHANGELOG.md.
+
+| File | SHA-256 | Hyphanet |
+|---|---|---|
+| Freetalk-0.1.2.jar (plugin) | `117de11b08bb10f277a6344cc2a9a41d372e14834943ab007de14698aa748ab6` | `CHK@HdV8T8CQTH0~Xny1MKjecVqPmMq8s~M7YswzkMhRCZw,TxAZebnkrxH0ziyHQqoQocB1ZRQ5RVd6iI47fNf4LHs,AAMC--8/Freetalk-0.1.2.jar` |
+| Freetalk-0.1.2-src.zip (sources) | `d15ab786d07f144763f98fcb961910b7bcffe09dc62fc350961252d1e20bc426` | `CHK@KE8KoO6NoEVCVoaVovTYwGv2x4urX4WVXHKzGsWhZTM,cEwMTABFMKwqJ1k-Wld16s5AepbdhYp3hf~F~uYxwac,AAMC--8/Freetalk-0.1.2-src.zip` |
+| Freetalk-0.1.1-to-0.1.2.diff.zip (diff from 0.1.1) | `fee17903b95679a7367cf5c37713e004f209647ae4e58113a5b90e8bcb0cf98f` | `CHK@2AQnFGmozmk5Q2bxYq6ORRcp7G~DW9hhPz4w0h3TrOw,S8e7SsWdKRk~AedDei3TUSxVYbz2zgTnH0LSD77beG8,AAMC--8/Freetalk-0.1.1-to-0.1.2.diff.zip` |
+
+Tag `v0.1.2` (`8f931ac8`). Diff from 0.1.1: 8 files changed, 426 insertions(+), 4 deletions(-).
+
 ## 0.1.1 (2026-12-12)
 
 Fixes for a node whose WoT database was emptied or restored: the garbage collection no longer deletes

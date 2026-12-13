@@ -2,6 +2,45 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## 0.1.2 (version 24)
+
+The first message of a new author is no longer delayed by hours or days (#117).
+
+### Changes
+
+- On a node which had run Freetalk for some days, the first message of an author who never posted
+  before was downloaded hours or days late, up to 7 days: its thread showed "Reply not downloaded".
+  The old message list fetcher fetched the message list 0 of every wanted identity which had no message
+  list yet. For an identity which had not posted, the fetch failed and stored an empty "ghost" list 0,
+  so the new message lists were looked for from index 1, and the real list 0 was fetched only when the
+  retry of the ghost list was due. Now:
+  - an identity without any message list has no old list to fetch: its first list is found by the
+    checks of the new message lists, from index 0, at most 12 hours after it was inserted;
+  - at startup, the ghost lists of failed fetches which are above the newest message list of their
+    author are deleted: the ones stored by the versions before. On a real node,
+    3,456 of them, in less than a second. The ghost lists below a message list stay: they mark old
+    lists which fell out of the network.
+- The statistics of an identity were left invalid when the only list they counted was deleted and older
+  lists of the identity existed below a gap.
+
+### Compatibility
+
+- The database format stays version 4. 0.1.2 only deletes objects at startup, so 0.1.1 can still open
+  its database. What a node inserts does not change.
+- Only FCP messages which WoT 0.4.5 build0021 has are used.
+
+### Tested
+
+- Unit tests: 214 (CI on Linux and Windows), 7 of them new.
+- The startup cleanup on a copy of the database of a real node: 3,456 of its
+  4,331 ghost lists deleted in 0.9 s, nothing to delete at the next startup (46 ms).
+
+### Known limitations
+
+- A ghost list 0 which is already below a message list of its author stays: that list 0 is fetched at
+  the retry of the ghost list, as before, at most 7 days later.
+- The known limitations of 0.1.1 remain.
+
 ## 0.1.1 (version 23)
 
 Fixes for a node whose WoT database was emptied or restored (#112, #113), and a web interface which

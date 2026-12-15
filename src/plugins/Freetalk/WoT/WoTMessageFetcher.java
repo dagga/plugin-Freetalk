@@ -288,7 +288,7 @@ public final class WoTMessageFetcher extends MessageFetcher {
 					break;
 					
 				default:
-					Logger.error(this, "Downloading message " + state.getURI() + " failed.", e);
+					FetchFailureLog.log(this, "message", state.getURI(), e);
 					break;
 			}
 	}

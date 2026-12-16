@@ -272,3 +272,67 @@
 }
 
 
+
+/* Lists on small screens */
+
+/* SelectBoardsPage, OutboxPage, NotFetchedMessagesPage: the table scrolls instead of widening the page */
+.freetalk .table-scroll {
+	overflow-x: auto;
+	max-width: 100%;
+}
+
+/*
+ * BoardPage, BoardsPage: each row of the list is a block, the title or name on its own line, the other cells after it with the header
+ * of their column, see WebPageImpl.setColumnLabel().
+ */
+@media (max-width: 40em) {
+	.freetalk .threads .threads-table, .freetalk .threads .threads-table tbody, .freetalk .threads .threads-table tr,
+	.freetalk .boards .boards-table, .freetalk .boards .boards-table tbody, .freetalk .boards .boards-table tr {
+		display: block;
+		width: auto;
+	}
+
+	.freetalk .threads .threads-table colgroup {
+		display: none;
+	}
+
+	/* Hidden, but still read by screen readers */
+	.freetalk .threads .threads-table thead, .freetalk .boards .boards-table thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+	}
+
+	.freetalk .threads .threads-table tr, .freetalk .threads .threads-table tr.thread-row, .freetalk .boards .boards-table tr {
+		height: auto;
+		padding: 0.4em 0;
+		border-bottom-style: solid;
+		border-bottom-width: 1px;
+		border-bottom-color: rgba(128, 128, 128, 0.5);
+	}
+
+	.freetalk .threads .threads-table td, .freetalk .boards .boards-table td, .freetalk .boards .boards-table th {
+		display: inline-block;
+		border-style: none;
+		padding: 0 1em 0 0;
+		text-align: left;
+		white-space: normal;
+		background: transparent;
+	}
+
+	.freetalk .threads .threads-table .title-read, .freetalk .threads .threads-table .title-unread,
+	.freetalk .boards .boards-table .name-cell {
+		display: block;
+		max-width: none;
+		word-break: normal;
+		overflow-wrap: break-word;
+		word-wrap: break-word;
+	}
+
+	.freetalk .threads .threads-table [data-label]::before, .freetalk .boards .boards-table [data-label]::before {
+		content: attr(data-label) ": ";
+		font-weight: normal;
+	}
+}

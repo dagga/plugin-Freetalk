@@ -109,7 +109,7 @@ public final class OutboxPage extends WebPageImpl {
 		if(tableEmpty)
 			outbox.addChild("#", l10n().getString("OutboxPage.Outbox.Table.Empty"));
 		 else 
-			outbox.addChild(threadsTable);
+			outbox.addChild("div", "class", "table-scroll").addChild(threadsTable);
 	}
 
 }

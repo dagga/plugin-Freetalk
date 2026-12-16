@@ -146,6 +146,49 @@ public final class ThreadPageTest {
 		assertFalse(html, html.contains("<script") || html.contains("<img") || html.contains("href=\"javascript"));
 	}
 
+	private static String span(String[] names, String[] values, String content) {
+		return new HTMLNode("span", names, values, content).generate();
+	}
+
+	private static String item(String marker, boolean ordered) {
+		return ordered ? span(new String[] { "class" }, new String[] { "marker" }, marker)
+			: span(new String[] { "class", "aria-hidden" }, new String[] { "marker", "true" }, marker);
+	}
+
+	/**
+	 * A list is a span with role "list", its items spans with role "listitem", without the line breaks and indentation which HTMLNode
+	 * adds into ul, ol and li. An ordered list is numbered from its first item.
+	 */
+	@Test public void testLists() {
+		final String html = body(render("* a\n  * *b*\n\n9. c\n1. d\n- [x] e\n- [ ] <b>f</b>"));
+		assertFalse(html, html.contains("\t") || html.contains("\n"));
+		final String list = new HTMLNode("span", new String[] { "class", "role" }, new String[] { "list", "list" }).generate().replace("</span>", "");
+		final String ordered = new HTMLNode("span", new String[] { "class", "role" }, new String[] { "list ordered", "list" }).generate()
+			.replace("</span>", "");
+		final String listItem = new HTMLNode("span", new String[] { "class", "role" }, new String[] { "list-item", "listitem" }).generate()
+			.replace("</span>", "");
+		final String content = "<span class=\"item\">";
+		assertTrue(html, html.startsWith(list + listItem + item("\u2022", false) + content + "a" + list + listItem + item("\u2022", false)
+			+ content + "<i>b</i></span></span></span></span></span></span>"));
+		assertTrue(html, html.contains(ordered + listItem + item("9.", true) + content + "c</span></span>" + listItem + item("10.", true)
+			+ content + "d</span></span></span>"));
+		final String done = span(new String[] { "class", "role", "aria-checked", "aria-readonly" }, new String[] { "task", "checkbox", "true", "true" },
+			"\u2611");
+		final String toDo = span(new String[] { "class", "role", "aria-checked", "aria-readonly" }, new String[] { "task", "checkbox", "false", "true" },
+			"\u2610");
+		assertTrue(html, html.contains(content + done + "e</span>"));
+		assertTrue(html, html.contains(content + toDo + "&lt;b&gt;f&lt;/b&gt;</span>"));
+	}
+
+	/** HTML, bad links and images from outside Freenet in a list are text. */
+	@Test public void testListSafety() {
+		final String html = body(render("* <script>alert(1)</script>\n  1. [x](javascript:alert(1))\n- [x] ![x](http://example.org/a.png)"
+			+ "\n- [ ] <img src=\"/" + CHK + "\">", viewer(true)));
+		assertFalse(html, html.contains("<script") || html.contains("<img") || html.contains("href=\"javascript") || html.contains("<input"));
+		assertTrue(html, html.contains("&lt;script&gt;") && html.contains("[x](javascript:alert(1))"));
+		assertTrue(html, html.contains("<a href=\"/?_CHECKED_HTTP_=http://example.org/a.png\">x</a>"));
+	}
+
 	/** No HTML of the text, and no link to an unknown scheme, gets into the page. */
 	@Test public void testSafety() {
 		assertEquals("&lt;script&gt;alert(1)&lt;/script&gt;", body(render("<script>alert(1)</script>")));

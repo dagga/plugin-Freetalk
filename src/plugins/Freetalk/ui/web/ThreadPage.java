@@ -517,6 +517,17 @@ public final class ThreadPage extends WebPageImpl {
 				break;
 			}
 
+			case List: {
+				addList(parent, t, viewer, identityManager);
+				break;
+			}
+
+			case ListItem: {
+				// Only in a list, which adds it.
+				elementsToHTML(parent, t.mChildren, viewer, identityManager);
+				break;
+			}
+
 			case Quote: {
 				HTMLNode child = parent.addChild("span", "class", "quote");
 				HTMLNode authorNode = child.addChild("span", "class", "author");
@@ -574,6 +585,44 @@ public final class ThreadPage extends WebPageImpl {
 		final HTMLNode node = parent.addChild("span", new String[] { "class", "role", "aria-level" },
 			new String[] { "heading heading-" + level, "heading", Integer.toString(Math.min(level + 2, 6)) });
 		elementsToHTML(node, heading.mChildren, viewer, identityManager);
+	}
+
+	/**
+	 * Adds a list of the text: spans with the roles "list" and "listitem", not ul, ol and li, into which {@link HTMLNode#generate()} adds
+	 * line breaks and indentation, which "white-space: pre-wrap" would show. Each item has a marker, its number in an ordered list, a
+	 * bullet which screen readers skip in other lists, then its content. A task starts with a read-only checkbox: ☑ or ☐ with the role
+	 * "checkbox".
+	 */
+	private static void addList(HTMLNode parent, Quoting.TextElement list, OwnIdentity viewer, WoTIdentityManager identityManager) {
+		final String start = list.mAttributes.get(MarkdownParser.START);
+		long number = -1;
+		if(start != null) {
+			try {
+				number = Math.max(0, Long.parseLong(start));
+			} catch(NumberFormatException e) {
+				number = 1;
+			}
+		}
+
+		final HTMLNode listNode = parent.addChild("span", new String[] { "class", "role" },
+			new String[] { number >= 0 ? "list ordered" : "list", "list" });
+		for(final Quoting.TextElement item : list.mChildren) {
+			final HTMLNode itemNode = listNode.addChild("span", new String[] { "class", "role" }, new String[] { "list-item", "listitem" });
+			if(number >= 0)
+				itemNode.addChild("span", "class", "marker", (number++) + ".");
+			else
+				itemNode.addChild("span", new String[] { "class", "aria-hidden" }, new String[] { "marker", "true" }, "\u2022");
+
+			final HTMLNode content = itemNode.addChild("span", "class", "item");
+			final String checked = item.mAttributes.get(MarkdownParser.CHECKED);
+			if(checked != null) {
+				final boolean done = "true".equals(checked);
+				content.addChild("span", new String[] { "class", "role", "aria-checked", "aria-readonly" },
+					new String[] { "task", "checkbox", Boolean.toString(done), "true" }, done ? "\u2611" : "\u2610");
+			}
+			elementsToHTML(content, item.mType == Quoting.TextElementType.ListItem ? item.mChildren : Arrays.asList(item), viewer,
+				identityManager);
+		}
 	}
 
 	/** A Freetalk address, "nickname@identityID.freetalk": its group 1 is the ID of the identity. */

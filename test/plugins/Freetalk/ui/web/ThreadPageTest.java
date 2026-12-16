@@ -268,6 +268,40 @@ public final class ThreadPageTest {
 		assertTrue(html, html.contains("<a href=\"/?_CHECKED_HTTP_=http://example.org/a.png\">y</a>"));
 	}
 
+	private static String renderWithPrefix(String text, String prefix, OwnIdentity viewer) {
+		final HTMLNode content = ThreadPage.addContentNode(new HTMLNode("div"));
+		ThreadPage.elementsToHTML(content, Quoting.parseText(text).mChildren, viewer, null, prefix);
+		return body(content.generate());
+	}
+
+	/** References link to the footnotes at the end of the text, with IDs made unique on the page by the prefix of the message. */
+	@Test public void testFootnotes() {
+		final String html = renderWithPrefix("a[^x] b[^x]\n\n[^x]: *Note*", "m1", null);
+		assertFalse(html, html.contains("\t") || html.contains("\n"));
+		final String sup1 = "<sup class=\"footnote-ref\">" + new HTMLNode("a", new String[] { "href", "id" }, new String[] { "#m1-fn-1", "m1-fnref-1" }, "1")
+			.generate() + "</sup>";
+		final String sup2 = "<sup class=\"footnote-ref\">" + new HTMLNode("a", new String[] { "href", "id" }, new String[] { "#m1-fn-1", "m1-fnref-1-2" }, "1")
+			.generate() + "</sup>";
+		final String item = new HTMLNode("span", new String[] { "class", "role", "id" }, new String[] { "list-item", "listitem", "m1-fn-1" })
+			.generate().replace("</span>", "");
+		final String back = new HTMLNode("a", new String[] { "class", "href" }, new String[] { "footnote-back", "#m1-fnref-1" }, "\u21a9").generate();
+		assertEquals("a" + sup1 + " b" + sup2 + "<span class=\"footnotes\">"
+			+ new HTMLNode("span", new String[] { "class", "role" }, new String[] { "list ordered", "list" }).generate().replace("</span>", "")
+			+ item + "<span class=\"marker\">1.</span><span class=\"item\"><i>Note</i> " + back + "</span></span></span></span>", html);
+
+		// Two messages on a page: different prefixes.
+		assertNotEquals(ThreadPage.anchorPrefix("a@b"), ThreadPage.anchorPrefix("c@d"));
+		assertTrue(ThreadPage.anchorPrefix("a@b").matches("m[0-9a-f]{12}"));
+	}
+
+	/** A footnote follows the rules of the text: no HTML, no image from outside Freenet, no link to another scheme. */
+	@Test public void testFootnoteSafety() {
+		final String html = renderWithPrefix("x[^1]\n\n[^1]: <script>alert(1)</script> [y](javascript:alert(1)) ![i](http://example.org/a.png) "
+			+ "<img src=\"/" + CHK + "\">", "m1", viewer(true));
+		assertFalse(html, html.contains("<script") || html.contains("<img") || html.contains("href=\"javascript"));
+		assertTrue(html, html.contains("&lt;script&gt;") && html.contains("<a href=\"/?_CHECKED_HTTP_=http://example.org/a.png\">i</a>"));
+	}
+
 	/** No HTML of the text, and no link to an unknown scheme, gets into the page. */
 	@Test public void testSafety() {
 		assertEquals("&lt;script&gt;alert(1)&lt;/script&gt;", body(render("<script>alert(1)</script>")));

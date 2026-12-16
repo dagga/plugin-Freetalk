@@ -7,6 +7,7 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.text.DateFormat;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -424,7 +425,7 @@ public final class ThreadPage extends WebPageImpl {
 		// Body of the message
 		HTMLNode text = nodes.body;
 		Quoting.TextElement element = Quoting.parseText(message);
-		elementsToHTML(addContentNode(text), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager());
+		elementsToHTML(addContentNode(text), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager(), anchorPrefix(message.getID()));
 		addReplyButton(text, message.getID());
 	}
 
@@ -447,6 +448,17 @@ public final class ThreadPage extends WebPageImpl {
 	 * @param identityManager Used to link the author of a quote to his identity, may be null: then the author is shown as text.
 	 */
 	public static void elementsToHTML(HTMLNode parent, List<Quoting.TextElement> elements, OwnIdentity viewer, WoTIdentityManager identityManager) {
+		elementsToHTML(parent, elements, viewer, identityManager, "fn");
+	}
+
+	/**
+	 * As {@link #elementsToHTML(HTMLNode, List, OwnIdentity, WoTIdentityManager)}, with the prefix of the IDs of the footnotes and of the
+	 * references to them, which makes them unique on the page: a page shows several messages.
+	 *
+	 * @param anchorPrefix Letters, digits and "-" only, starting with a letter.
+	 */
+	public static void elementsToHTML(HTMLNode parent, List<Quoting.TextElement> elements, OwnIdentity viewer, WoTIdentityManager identityManager,
+			String anchorPrefix) {
 		for (final Quoting.TextElement t : elements) {
 			switch(t.mType) {
 			case PlainText: {
@@ -456,7 +468,7 @@ public final class ThreadPage extends WebPageImpl {
 
 			case Bold: {
 				HTMLNode child = parent.addChild("b", "");
-			   	elementsToHTML(child, t.mChildren, viewer, identityManager);
+			   	elementsToHTML(child, t.mChildren, viewer, identityManager, anchorPrefix);
 			   	break;
 			}
 			
@@ -476,42 +488,42 @@ public final class ThreadPage extends WebPageImpl {
 				final List<Quoting.TextElement> label = new ArrayList<Quoting.TextElement>(1);
 				if(alt != null && !alt.isEmpty())
 					label.add(plainText(alt));
-				addLink(parent, uriText, title, label, viewer, identityManager);
+				addLink(parent, uriText, title, label, viewer, identityManager, anchorPrefix);
 				break;
 			}
 
 			case Link: {
 				addLink(parent, t.mAttributes.get(MarkdownParser.URI), t.mAttributes.get(MarkdownParser.TITLE), t.mChildren, viewer,
-					identityManager);
+					identityManager, anchorPrefix);
 				break;
 			}
 
 			case Strikethrough: {
 				HTMLNode child = parent.addChild("del", "");
-				elementsToHTML(child, t.mChildren, viewer, identityManager);
+				elementsToHTML(child, t.mChildren, viewer, identityManager, anchorPrefix);
 				break;
 			}
 
 			case Italic: {
 				HTMLNode child = parent.addChild("i", "");
-				elementsToHTML(child, t.mChildren, viewer, identityManager);
+				elementsToHTML(child, t.mChildren, viewer, identityManager, anchorPrefix);
 				break;
 			}
 
 			case Code: {
 				HTMLNode child = parent.addChild("span", "class", "code");
-				elementsToHTML(child, t.mChildren, viewer, identityManager);
+				elementsToHTML(child, t.mChildren, viewer, identityManager, anchorPrefix);
 				break;
 			}
 
 			case InlineCode: {
 				HTMLNode child = parent.addChild("code", "");
-				elementsToHTML(child, t.mChildren, viewer, identityManager);
+				elementsToHTML(child, t.mChildren, viewer, identityManager, anchorPrefix);
 				break;
 			}
 
 			case Heading: {
-				addHeading(parent, t, viewer, identityManager);
+				addHeading(parent, t, viewer, identityManager, anchorPrefix);
 				break;
 			}
 
@@ -521,25 +533,46 @@ public final class ThreadPage extends WebPageImpl {
 			}
 
 			case List: {
-				addList(parent, t, viewer, identityManager);
+				addList(parent, t, viewer, identityManager, anchorPrefix);
+				break;
+			}
+
+			case FootnoteReference: {
+				final String number = t.mAttributes.get(MarkdownParser.NUMBER);
+				final String reference = t.mAttributes.get(MarkdownParser.REFERENCE);
+				if(number == null || !number.matches("[0-9]{1,9}") || reference == null || !reference.matches("[0-9]{1,9}"))
+					break;
+				parent.addChild("sup", "class", "footnote-ref").addChild("a", new String[] { "href", "id" },
+					new String[] { "#" + anchorPrefix + "-fn-" + number, footnoteReferenceID(anchorPrefix, number, reference) }, number);
+				break;
+			}
+
+			case Footnotes: {
+				addFootnotes(parent, t, viewer, identityManager, anchorPrefix);
+				break;
+			}
+
+			case Footnote: {
+				// Only in the footnotes, which add them.
+				elementsToHTML(parent, t.mChildren, viewer, identityManager, anchorPrefix);
 				break;
 			}
 
 			case Table: {
-				addTable(parent, t, viewer, identityManager);
+				addTable(parent, t, viewer, identityManager, anchorPrefix);
 				break;
 			}
 
 			case TableRow:
 			case TableCell: {
 				// Only in a table, which adds them.
-				elementsToHTML(parent, t.mChildren, viewer, identityManager);
+				elementsToHTML(parent, t.mChildren, viewer, identityManager, anchorPrefix);
 				break;
 			}
 
 			case ListItem: {
 				// Only in a list, which adds it.
-				elementsToHTML(parent, t.mChildren, viewer, identityManager);
+				elementsToHTML(parent, t.mChildren, viewer, identityManager, anchorPrefix);
 				break;
 			}
 
@@ -577,7 +610,7 @@ public final class ThreadPage extends WebPageImpl {
 
 				authorNode.addChild("#", ":");
 
-				elementsToHTML(child, t.mChildren, viewer, identityManager);
+				elementsToHTML(child, t.mChildren, viewer, identityManager, anchorPrefix);
 				break;
 			}
 			}
@@ -589,7 +622,7 @@ public final class ThreadPage extends WebPageImpl {
 	 * break and indentation, which "white-space: pre-wrap" would show. The headings of the text are below the title of the message, an h2:
 	 * "#" is at level 3, "##" at level 4, and so on, up to 6. The class "heading-N" has the level of the Markdown, which the CSS shows.
 	 */
-	private static void addHeading(HTMLNode parent, Quoting.TextElement heading, OwnIdentity viewer, WoTIdentityManager identityManager) {
+	private static void addHeading(HTMLNode parent, Quoting.TextElement heading, OwnIdentity viewer, WoTIdentityManager identityManager, String anchorPrefix) {
 		int level;
 		try {
 			level = Integer.parseInt(heading.mAttributes.get(MarkdownParser.LEVEL));
@@ -599,7 +632,7 @@ public final class ThreadPage extends WebPageImpl {
 		level = Math.max(1, Math.min(6, level));
 		final HTMLNode node = parent.addChild("span", new String[] { "class", "role", "aria-level" },
 			new String[] { "heading heading-" + level, "heading", Integer.toString(Math.min(level + 2, 6)) });
-		elementsToHTML(node, heading.mChildren, viewer, identityManager);
+		elementsToHTML(node, heading.mChildren, viewer, identityManager, anchorPrefix);
 	}
 
 	/**
@@ -608,7 +641,7 @@ public final class ThreadPage extends WebPageImpl {
 	 * bullet which screen readers skip in other lists, then its content. A task starts with a read-only checkbox: ☑ or ☐ with the role
 	 * "checkbox".
 	 */
-	private static void addList(HTMLNode parent, Quoting.TextElement list, OwnIdentity viewer, WoTIdentityManager identityManager) {
+	private static void addList(HTMLNode parent, Quoting.TextElement list, OwnIdentity viewer, WoTIdentityManager identityManager, String anchorPrefix) {
 		final String start = list.mAttributes.get(MarkdownParser.START);
 		long number = -1;
 		if(start != null) {
@@ -636,7 +669,7 @@ public final class ThreadPage extends WebPageImpl {
 					new String[] { "task", "checkbox", Boolean.toString(done), "true" }, done ? "\u2611" : "\u2610");
 			}
 			elementsToHTML(content, item.mType == Quoting.TextElementType.ListItem ? item.mChildren : Arrays.asList(item), viewer,
-				identityManager);
+				identityManager, anchorPrefix);
 		}
 	}
 
@@ -645,7 +678,7 @@ public final class ThreadPage extends WebPageImpl {
 	 * {@link HTMLNode#generate()} adds line breaks and indentation, which "white-space: pre-wrap" would show. The CSS shows them as a
 	 * table, in a box which scrolls sideways if the table is wider than the page.
 	 */
-	private static void addTable(HTMLNode parent, Quoting.TextElement table, OwnIdentity viewer, WoTIdentityManager identityManager) {
+	private static void addTable(HTMLNode parent, Quoting.TextElement table, OwnIdentity viewer, WoTIdentityManager identityManager, String anchorPrefix) {
 		final HTMLNode tableNode = parent.addChild("span", "class", "table-box")
 			.addChild("span", new String[] { "class", "role" }, new String[] { "table", "table" });
 		for(final Quoting.TextElement row : table.mChildren) {
@@ -657,8 +690,50 @@ public final class ThreadPage extends WebPageImpl {
 				final String alignClass = "left".equals(align) || "center".equals(align) || "right".equals(align) ? " align-" + align : "";
 				final HTMLNode cellNode = rowNode.addChild("span", new String[] { "class", "role" },
 					new String[] { "cell" + alignClass, header ? "columnheader" : "cell" });
-				elementsToHTML(cellNode, cell.mChildren, viewer, identityManager);
+				elementsToHTML(cellNode, cell.mChildren, viewer, identityManager, anchorPrefix);
 			}
+		}
+	}
+
+	/** @return The ID of a reference to a footnote: "prefix-fnref-1" for the first reference to footnote 1, "prefix-fnref-1-2" for the second. */
+	private static String footnoteReferenceID(String anchorPrefix, String number, String reference) {
+		return anchorPrefix + "-fnref-" + number + ("1".equals(reference) ? "" : "-" + reference);
+	}
+
+	/**
+	 * Adds the footnotes of the text, at its end: below a rule, a list as {@link #addList(HTMLNode, Quoting.TextElement, OwnIdentity,
+	 * WoTIdentityManager, String)} adds, each footnote with its ID, which its references link to, and a link back to its first reference.
+	 */
+	private static void addFootnotes(HTMLNode parent, Quoting.TextElement footnotes, OwnIdentity viewer, WoTIdentityManager identityManager,
+			String anchorPrefix) {
+		final HTMLNode listNode = parent.addChild("span", "class", "footnotes")
+			.addChild("span", new String[] { "class", "role" }, new String[] { "list ordered", "list" });
+		for(final Quoting.TextElement footnote : footnotes.mChildren) {
+			final String number = footnote.mAttributes.get(MarkdownParser.NUMBER);
+			if(footnote.mType != Quoting.TextElementType.Footnote || number == null || !number.matches("[0-9]{1,9}"))
+				continue;
+			final HTMLNode itemNode = listNode.addChild("span", new String[] { "class", "role", "id" },
+				new String[] { "list-item", "listitem", anchorPrefix + "-fn-" + number });
+			itemNode.addChild("span", "class", "marker", number + ".");
+			final HTMLNode content = itemNode.addChild("span", "class", "item");
+			elementsToHTML(content, footnote.mChildren, viewer, identityManager, anchorPrefix);
+			content.addChild("#", " ");
+			content.addChild("a", new String[] { "class", "href" },
+				new String[] { "footnote-back", "#" + footnoteReferenceID(anchorPrefix, number, "1") }, "\u21a9");
+		}
+	}
+
+	/** @return The prefix of the IDs of the footnotes of the message: "m" and a hash of its ID, see {@link #elementsToHTML(HTMLNode, List,
+	 *     OwnIdentity, WoTIdentityManager, String)}. */
+	static String anchorPrefix(String messageID) {
+		try {
+			final byte[] hash = MessageDigest.getInstance("SHA-256").digest(messageID.getBytes("UTF-8"));
+			final StringBuilder prefix = new StringBuilder("m");
+			for(int i = 0; i < 6; ++i)
+				prefix.append(String.format("%02x", hash[i] & 0xff));
+			return prefix.toString();
+		} catch(Exception e) {
+			return "m" + Integer.toHexString(messageID.hashCode());
 		}
 	}
 
@@ -720,9 +795,9 @@ public final class ThreadPage extends WebPageImpl {
 	 * @param label The text of the link. If empty, the URI is the text.
 	 */
 	private static void addLink(HTMLNode parent, String uriText, String title, List<Quoting.TextElement> label, OwnIdentity viewer,
-			WoTIdentityManager identityManager) {
+			WoTIdentityManager identityManager, String anchorPrefix) {
 		if(uriText == null) {
-			elementsToHTML(parent, label, viewer, identityManager);
+			elementsToHTML(parent, label, viewer, identityManager, anchorPrefix);
 			return;
 		}
 
@@ -756,7 +831,7 @@ public final class ThreadPage extends WebPageImpl {
 		if(linkNode == null) {
 			// Not a link which may be shown: the text, then the URI, as text.
 			if(!label.isEmpty()) {
-				elementsToHTML(parent, label, viewer, identityManager);
+				elementsToHTML(parent, label, viewer, identityManager, anchorPrefix);
 				parent.addChild("#", " (" + uriText + ")");
 			} else
 				parent.addChild("#", uriText);
@@ -769,7 +844,7 @@ public final class ThreadPage extends WebPageImpl {
 		if(label.isEmpty())
 			linkNode.addChild("#", uriText);
 		else
-			elementsToHTML(linkNode, withoutLinks(label, viewer), viewer, identityManager);
+			elementsToHTML(linkNode, withoutLinks(label, viewer), viewer, identityManager, anchorPrefix);
 	}
 
 	private static void addTextToNode(HTMLNode parent, String text) {

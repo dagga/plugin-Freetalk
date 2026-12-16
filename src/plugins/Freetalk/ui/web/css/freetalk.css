@@ -531,6 +531,23 @@
 	text-align: right;
 }
 
+/* Footnotes of the text, see ThreadPage.addFootnotes(): a list below a rule, at the end of the message */
+.freetalk .message .body .content .footnote-ref {
+	line-height: 0;
+}
+
+.freetalk .message .body .content .footnotes {
+	display: block;
+	font-size: 0.9em;
+	border-top: 1px solid rgba(128, 128, 128, 0.6);
+	margin-top: 0.8em;
+	padding-top: 0.3em;
+}
+
+.freetalk .message .body .content .footnote-back {
+	text-decoration: none;
+}
+
 .freetalk .message .body .error {
 	color: #f00;
 }

@@ -20,7 +20,11 @@ public class Quoting {
 		/** Code within a line of text. */
 		InlineCode,
 		Link,
-		Image;
+		Image,
+		/** A heading, whose level is in the attribute {@link MarkdownParser#LEVEL}. */
+		Heading,
+		/** A horizontal rule, without children. */
+		Rule;
 	}
 
 	public final static class TextElement {

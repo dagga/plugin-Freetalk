@@ -120,6 +120,32 @@ public final class ThreadPageTest {
 		assertEquals("<a href=\"/?_CHECKED_HTTP_=https://example.org/\">https://example.org/</a>", body(render("<https://example.org/>")));
 	}
 
+	/**
+	 * A heading is a span with role "heading", below the title of the message (h2) in the outline of the page: "#" is at level 3. Neither a
+	 * heading nor a rule gets the line breaks and indentation which HTMLNode adds after h1 to h6, or into hr.
+	 */
+	@Test public void testHeadingsAndRules() {
+		final String html = body(render("# One\n## Two *2*\n---\n#### Four\n###### Six\nText"));
+		assertFalse(html, html.contains("\t") || html.contains("\n"));
+		assertTrue(html, html.startsWith("<span "));
+		for(final String[] heading : new String[][] { { "1", "3", "One" }, { "2", "4", "Two <i>2</i>" }, { "4", "6", "Four" },
+				{ "6", "6", "Six" } }) {
+			final HTMLNode expected = new HTMLNode("span", new String[] { "class", "role", "aria-level" },
+				new String[] { "heading heading-" + heading[0], "heading", heading[1] });
+			final String start = expected.generate().replace("</span>", "");
+			assertTrue(html, html.contains(start + heading[2] + "</span>"));
+		}
+		assertTrue(html, html.contains(new HTMLNode("span", new String[] { "class", "role" }, new String[] { "rule", "separator" }).generate()));
+		assertTrue(html, html.endsWith("</span>Text"));
+	}
+
+	/** HTML in a heading is text. */
+	@Test public void testHeadingSafety() {
+		final String html = body(render("# <script>alert(1)</script> [x](javascript:alert(1)) <img src=\"/" + CHK + "\">", viewer(true)));
+		assertTrue(html, html.contains("&lt;script&gt;alert(1)&lt;/script&gt; [x](javascript:alert(1)) &lt;img src="));
+		assertFalse(html, html.contains("<script") || html.contains("<img") || html.contains("href=\"javascript"));
+	}
+
 	/** No HTML of the text, and no link to an unknown scheme, gets into the page. */
 	@Test public void testSafety() {
 		assertEquals("&lt;script&gt;alert(1)&lt;/script&gt;", body(render("<script>alert(1)</script>")));

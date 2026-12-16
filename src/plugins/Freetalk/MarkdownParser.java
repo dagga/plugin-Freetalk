@@ -37,8 +37,14 @@ import freenet.support.URLEncoder;
  * {@value #ALT}, the text of a link in the children of the element. Only Freenet keys and {@code http(s)} URIs make
  * links: any other URI, such as {@code javascript:}, leaves the whole construct as text.</li>
  * <li>A backslash before an ASCII punctuation character makes it text: {@code \*} is a {@code *}.</li>
+ * <li>Headings: a line which starts with 1 to 6 {@code #} and a space, or a line of text followed by a line of at least
+ * three {@code =} (level 1) or {@code -} (level 2): {@link TextElementType#Heading}, with its level in
+ * {@value #LEVEL}. A closing sequence of {@code #} is removed. Unlike CommonMark, an underline of one or two
+ * characters is text, so that the "--" of a signature does not make a heading of the line before it.</li>
+ * <li>A line of three or more {@code -}, {@code *} or {@code _}, maybe separated by spaces:
+ * {@link TextElementType#Rule}.</li>
  * </ul>
- * Everything else, among which headings, lists, rules and tables, is text, and stays as typed. Each line break of the
+ * Everything else, among which lists and tables, is text, and stays as typed. Each line break of the
  * text is kept: the renderer shows it. Raw HTML is never interpreted: it is text, which the renderer escapes.
  *
  * <h3>Quotes of messages</h3>
@@ -65,6 +71,9 @@ public final class MarkdownParser {
 
 	/** Attribute of {@link TextElementType#Image}: the alternative text. */
 	public static final String ALT = "alt";
+
+	/** Attribute of {@link TextElementType#Heading}: its level, from "1" ({@code #}) to "6" ({@code ######}). */
+	public static final String LEVEL = "level";
 
 	/** Attribute of {@link TextElementType#Quote}: the Freetalk address, or name, of the author of the quoted text. */
 	public static final String AUTHOR = "author";
@@ -209,6 +218,40 @@ public final class MarkdownParser {
 				continue;
 			}
 
+			final int level = atxHeadingLevel(line);
+			if(level > 0) {
+				flushText(result, textLines, depth, true);
+				result.add(heading(level, atxHeadingContent(line, level), depth));
+				++i;
+				continue;
+			}
+
+			final int underline = setextUnderlineLevel(line);
+			if(underline > 0 && !textLines.isEmpty() && !isBlank(textLines.get(textLines.size() - 1))) {
+				// The heading is the paragraph before the underline: the lines after the last blank line.
+				int start = textLines.size();
+				while(start > 0 && !isBlank(textLines.get(start - 1)))
+					--start;
+				final StringBuilder content = new StringBuilder();
+				for(int j = start; j < textLines.size(); ++j) {
+					if(j > start)
+						content.append('\n');
+					content.append(textLines.get(j).trim());
+				}
+				textLines.subList(start, textLines.size()).clear();
+				flushText(result, textLines, depth, true);
+				result.add(heading(underline, content.toString(), depth));
+				++i;
+				continue;
+			}
+
+			if(isRule(line)) {
+				flushText(result, textLines, depth, true);
+				result.add(new TextElement(TextElementType.Rule));
+				++i;
+				continue;
+			}
+
 			textLines.add(line);
 			++i;
 		}
@@ -260,6 +303,83 @@ public final class MarkdownParser {
 			result.addAll(new InlineParser(text.toString()).parse(depth));
 		}
 		lines.clear();
+	}
+
+	private static TextElement heading(int level, String content, int depth) {
+		final TextElement heading = new TextElement(TextElementType.Heading);
+		heading.mAttributes.put(LEVEL, Integer.toString(level));
+		if(!content.isEmpty())
+			heading.mChildren.addAll(new InlineParser(content).parse(depth));
+		return heading;
+	}
+
+	/** @return The number of spaces at the start of the line, if it is at most 3, else -1. */
+	private static int indentation(String line) {
+		int i = 0;
+		while(i < line.length() && line.charAt(i) == ' ')
+			++i;
+		return i <= 3 ? i : -1;
+	}
+
+	/** @return The level of the heading which the line is, as "## Heading", or 0 if it is none. */
+	private static int atxHeadingLevel(String line) {
+		final int start = indentation(line);
+		if(start < 0)
+			return 0;
+		int i = start;
+		while(i < line.length() && line.charAt(i) == '#')
+			++i;
+		final int level = i - start;
+		if(level < 1 || level > 6)
+			return 0;
+		return i == line.length() || line.charAt(i) == ' ' || line.charAt(i) == '\t' ? level : 0;
+	}
+
+	/** @return The text of a heading "## Heading ##": without the "#" around it, and without the spaces around it. */
+	private static String atxHeadingContent(String line, int level) {
+		String content = line.substring(line.indexOf('#') + level).trim();
+		int end = content.length();
+		while(end > 0 && content.charAt(end - 1) == '#')
+			--end;
+		// The closing "#" must follow a space: in "# C#" it is part of the text.
+		if(end == 0 || content.charAt(end - 1) == ' ' || content.charAt(end - 1) == '\t')
+			content = content.substring(0, end).trim();
+		return content;
+	}
+
+	/** @return 1 if the line underlines a heading with "===", 2 with "---", else 0. At least 3 characters are needed. */
+	private static int setextUnderlineLevel(String line) {
+		final int start = indentation(line);
+		if(start < 0)
+			return 0;
+		final String underline = line.trim();
+		if(underline.length() < 3)
+			return 0;
+		final char c = underline.charAt(0);
+		if((c != '=' && c != '-') || !isRepeated(underline, c))
+			return 0;
+		return c == '=' ? 1 : 2;
+	}
+
+	/** @return True if the line is a horizontal rule: three or more "-", "*" or "_", maybe separated by spaces. */
+	private static boolean isRule(String line) {
+		if(indentation(line) < 0)
+			return false;
+		final String rule = line.trim();
+		if(rule.isEmpty())
+			return false;
+		final char c = rule.charAt(0);
+		if(c != '-' && c != '*' && c != '_')
+			return false;
+		int count = 0;
+		for(int i = 0; i < rule.length(); ++i) {
+			final char d = rule.charAt(i);
+			if(d == c)
+				++count;
+			else if(d != ' ' && d != '\t')
+				return false;
+		}
+		return count >= 3;
 	}
 
 	private static TextElement codeBlock(String code) {

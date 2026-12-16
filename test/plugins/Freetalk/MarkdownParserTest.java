@@ -19,7 +19,7 @@ public final class MarkdownParserTest {
 	/**
 	 * A compact form of the tree: text in quotes, B(…) bold, I(…) italic, C(…) code block, c(…) inline code, L&lt;uri&gt;(…) link,
 	 * L&lt;uri&gt; link without text,
-	 * M&lt;uri|alt&gt; image, Q{author|message}(…) quote.
+	 * M&lt;uri|alt&gt; image, Q{author|message}(…) quote, H1(…) to H6(…) heading, R rule.
 	 */
 	private static String dump(TextElement element) {
 		final StringBuilder result = new StringBuilder();
@@ -36,6 +36,8 @@ public final class MarkdownParserTest {
 				result.append("M<").append(element.mAttributes.get(MarkdownParser.URI)).append('|')
 					.append(element.mAttributes.get(MarkdownParser.ALT)).append('>');
 				break;
+			case Heading: result.append('H').append(element.mAttributes.get(MarkdownParser.LEVEL)); break;
+			case Rule: result.append('R'); break;
 			case Quote:
 				result.append('Q');
 				if(!element.mAttributes.isEmpty()) {
@@ -45,7 +47,8 @@ public final class MarkdownParserTest {
 				break;
 		}
 		final boolean autolink = element.mType == TextElementType.Link && element.mChildren.isEmpty();
-		if(element.mType != TextElementType.PlainText && element.mType != TextElementType.Image && !autolink) {
+		if(element.mType != TextElementType.PlainText && element.mType != TextElementType.Image && element.mType != TextElementType.Rule
+				&& !autolink) {
 			result.append('(');
 			boolean first = true;
 			for(TextElement child : element.mChildren) {
@@ -74,8 +77,8 @@ public final class MarkdownParserTest {
 		assertEquals("", parse(""));
 		assertEquals("", parse(null));
 		assertEquals("\"Hello world\"", parse("Hello world"));
-		// Line breaks, lists, headings and rules stay as typed.
-		assertEquals("\"# Title\n- one\n- two\n1. three\n***\n\nEnd\"", parse("# Title\n- one\n- two\n1. three\n***\n\nEnd"));
+		// Line breaks and lists stay as typed.
+		assertEquals("\"Title\n- one\n- two\n1. three\n\nEnd\"", parse("Title\n- one\n- two\n1. three\n\nEnd"));
 		assertEquals("\"a\nb\"", parse("a\r\nb"));
 	}
 
@@ -99,7 +102,7 @@ public final class MarkdownParserTest {
 		assertEquals("\"*a\"", parse("*a"));
 		assertEquals("\"a*\"", parse("a*"));
 		assertEquals("\"**\"", parse("**"));
-		assertEquals("\"****\"", parse("****"));
+		assertEquals("\"a ****\"", parse("a ****"));
 		assertEquals("\"a ** b\"", parse("a ** b"));
 		assertEquals("\"*a **\"", parse("*a **"));
 	}
@@ -147,6 +150,47 @@ public final class MarkdownParserTest {
 		assertEquals("\"a\" Q(\"b\") \"c\"", parse("a\n\n> b\n\nc"));
 		// A line without ">" ends the quote.
 		assertEquals("Q(\"a\") \"b\"", parse("> a\nb"));
+	}
+
+	@Test public void testHeadings() {
+		assertEquals("H1(\"Title\") \"Text\"", parse("# Title\nText"));
+		assertEquals("H1(\"1\") H2(\"2\") H3(\"3\") H4(\"4\") H5(\"5\") H6(\"6\") \"####### 7\"",
+			parse("# 1\n## 2\n### 3\n#### 4\n##### 5\n###### 6\n####### 7"));
+		assertEquals("\"Before\" H2(\"a \" B(\"b\") \" \" c(\"#c\")) \"After\"", parse("Before\n\n   ##   a **b** `#c`  ##  \n\nAfter"));
+		// The closing sequence must follow a space, and may be escaped.
+		assertEquals("H1(\"C#\")", parse("# C#"));
+		assertEquals("H1(\"a #\")", parse("# a \\#"));
+		assertEquals("H1() H2()", parse("#\n## ##"));
+		// Not a heading: no space after "#", indented by 4 spaces (code), escaped.
+		assertEquals("\"#hashtag\"", parse("#hashtag"));
+		assertEquals("C(\"# code\")", parse("    # code"));
+		assertEquals("\"# text\"", parse("\\# text"));
+		// In a quote.
+		assertEquals("Q(H1(\"a\") \"b\")", parse("> # a\n> b"));
+		// Underlined headings: the paragraph before the underline, at least 3 characters.
+		assertEquals("\"a\" H1(\"b\nc\") \"d\"", parse("a\n\nb\n  c\n===\nd"));
+		assertEquals("H2(I(\"Title\"))", parse("*Title*\n---"));
+		assertEquals("\"Regards\n--\nBob\"", parse("Regards\n--\nBob"));
+		assertEquals("\"a\n=\"", parse("a\n="));
+		assertEquals("\"===\"", parse("==="));
+	}
+
+	/** Raw HTML in a heading is text. */
+	@Test public void testHeadingWithHTML() {
+		assertEquals("H1(\"<script>alert(1)</script>\")", parse("# <script>alert(1)</script>"));
+		assertEquals("H3(\"[x](javascript:alert(1))\")", parse("### [x](javascript:alert(1))"));
+	}
+
+	@Test public void testRules() {
+		assertEquals("R R R R", parse("---\n***\n___\n - - - "));
+		assertEquals("\"- * -\"", parse("- * -"));
+		assertEquals("\"a\" R \"b\"", parse("a\n\n* * *\n\nb"));
+		assertEquals("R", parse("   ------   "));
+		assertEquals("\"--\" C(\"---\")", parse("--\n\n    ---"));
+		// After a paragraph, "---" underlines a heading; "***" and "- - -" are rules.
+		assertEquals("\"a\" R", parse("a\n***"));
+		assertEquals("\"a\" R", parse("a\n- - -"));
+		assertEquals("Q(R)", parse("> ---"));
 	}
 
 	@Test public void testQuoteHeader() {
@@ -265,7 +309,8 @@ public final class MarkdownParserTest {
 	@Test(timeout = 20000) public void testPathologicalInput() {
 		final int size = Message.MAX_MESSAGE_TEXT_LENGTH * 2;
 		for(String unit : Arrays.asList("*", "_", "**", "*a", "a*", "_a", "a_", "`", "``a", "[", "]", "[a](", "[a](b", "![", "<",
-				"<a", ">", "\\", "CHK@", "*a **b ", "[]((((", "``` ", "~", "\n> ", "\n    ", "\n```\n", "a\n")) {
+				"<a", ">", "\\", "CHK@", "*a **b ", "[]((((", "``` ", "~", "\n> ", "\n    ", "\n```\n", "a\n", "\n#", "\n# #", "a\n---\n",
+				"\n===", "\n***", "\n- -")) {
 			final StringBuilder text = new StringBuilder(size + 10);
 			while(text.length() < size)
 				text.append(unit);

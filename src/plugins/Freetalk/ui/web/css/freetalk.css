@@ -167,9 +167,60 @@
  * colours which made the text of a dark theme unreadable.
  */
 
-.freetalk .message {
-	table-layout: fixed;
-	width: 100%;
+/*
+ * Layout of a message, see ThreadPage.addMessageNodes(): the author on the left, the title and the text on the right. On a small screen
+ * the author is above the title. Without flexbox the parts are shown one below the other.
+ */
+.freetalk .post {
+	display: flex;
+	margin-bottom: 0.5em;
+	border-style: solid;
+	border-width: 1px;
+	border-color: rgba(128, 128, 128, 0.5);
+}
+
+.freetalk .post > .author {
+	flex: 0 0 15%;
+	min-width: 10em;
+	padding: 0.4em;
+	border-right-style: solid;
+	border-right-width: 1px;
+	border-right-color: rgba(128, 128, 128, 0.5);
+	overflow-wrap: break-word;
+	word-wrap: break-word;
+}
+
+.freetalk .post > .message-main {
+	flex: 1 1 auto;
+	min-width: 0; /* Long lines of the text wrap instead of widening the page */
+}
+
+.freetalk .post .identicon img {
+	max-width: 100%;
+	height: auto;
+}
+
+@media (max-width: 40em) {
+	.freetalk .post {
+		flex-direction: column;
+	}
+
+	.freetalk .post > .author {
+		min-width: 0;
+		border-right-style: none;
+		border-bottom-style: solid;
+		border-bottom-width: 1px;
+		border-bottom-color: rgba(128, 128, 128, 0.5);
+	}
+
+	.freetalk .post .identicon img {
+		width: 64px;
+	}
+
+	/* Below the date and the buttons: there is no room beside them */
+	.freetalk .post .title .text {
+		clear: both;
+	}
 }
 
 .freetalk .message .author .name {
@@ -186,8 +237,10 @@
 	color: #d33;
 }
 
+/* Holds the floating date and buttons */
 .freetalk .message .title {
-	height: 1.2em;
+	display: flow-root;
+	padding: 0.4em;
 }
 
 .freetalk .message .title.unread {
@@ -199,16 +252,33 @@
 	margin-left: 1ex;
 }
 
+/* A heading for screen readers, but as large as the text */
 .freetalk .message .title .text {
+	font-size: inherit;
 	font-weight: bold;
+	margin: 0;
+	padding: 0;
+	overflow-wrap: break-word;
+	word-wrap: break-word;
 }
 
 .freetalk .message .title .mark-unread-button {
 	float: right;
 }
 
-.freetalk .message .body {
-	vertical-align: top;
+.freetalk .post .body {
+	padding: 0.4em;
+	overflow-wrap: break-word;
+	word-wrap: break-word;
+}
+
+.freetalk .message .body img {
+	max-width: 100%;
+	height: auto;
+}
+
+.freetalk .message .reply-button {
+	text-align: right;
 }
 
 /* Only the text of the message keeps its spaces: the HTML around it is indented */

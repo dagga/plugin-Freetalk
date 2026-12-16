@@ -206,6 +206,16 @@ public abstract class WebPageImpl implements WebPage {
 		return pageMaker.getInfobox(boxHeading(title, level));
 	}
 
+	/**
+	 * Gets a box whose header is a heading of the given level with the given ID: The heading can name a group of controls of the box, see
+	 * {@link #addRadioGroup(HTMLNode, String)}.
+	 */
+	static InfoboxNode getInfobox(PageMaker pageMaker, String title, int level, String headingID) {
+		final HTMLNode heading = boxHeading(title, level);
+		heading.addAttribute("id", headingID);
+		return pageMaker.getInfobox(heading);
+	}
+
 	/** Gets an alert box whose header is a heading of the given level, see {@link #boxHeading(String, int)}. */
 	static InfoboxNode getAlertInfobox(PageMaker pageMaker, String title, int level) {
 		return pageMaker.getInfobox("infobox-alert", boxHeading(title, level));
@@ -243,6 +253,14 @@ public abstract class WebPageImpl implements WebPage {
 	}
 	
 	/**
+	 * Get a new Infobox but do not add it to the page, whose heading, of level 3, has the given ID: The heading can name a group of
+	 * controls of the box, see {@link #addRadioGroup(HTMLNode, String)}.
+	 */
+	protected final HTMLNode getContentBoxWithHeadingID(String title, String headingID) {
+		return getInfobox(mPM, title, INNER_BOX_HEADING_LEVEL, headingID).outer;
+	}
+	
+	/**
 	 * Get a new Infobox whose header is the label of the form control with the given ID: A click on the header focuses the control,
 	 * and a screen reader reads the header with it. The header is a heading of level 3, the box is inside the box of the form. Do not
 	 * add it to the page, see {@link #getContentBox(String)}.
@@ -273,6 +291,17 @@ public abstract class WebPageImpl implements WebPage {
 			input.addAttribute("checked", "checked");
 		label.addChild("#", text);
 		return label;
+	}
+
+	/**
+	 * Adds a group for radio buttons, named by the element with the given ID, e.g. the heading of their box: A screen reader announces
+	 * the name of the group with the radio button which gets the focus. Unlike a fieldset, it does not repeat the heading with a legend.
+	 *
+	 * @return The group, to which the radio buttons are added, see {@link #addLabelledInput(HTMLNode, String, String, String, boolean,
+	 *         String)}.
+	 */
+	static HTMLNode addRadioGroup(HTMLNode parent, String labelID) {
+		return parent.addChild("div", new String[] { "role", "aria-labelledby" }, new String[] { "radiogroup", labelID });
 	}
 
 	/**

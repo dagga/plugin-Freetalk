@@ -78,7 +78,9 @@ public final class NewBoardPage extends WebPageImpl {
 				throw new RuntimeException("Duplicate language: " + language);
 		}
 		
-		return getComboBox("BoardLanguage", languagesSortedByName, defaultLanguage);
+		final HTMLNode result = getComboBox("BoardLanguage", languagesSortedByName, defaultLanguage);
+		result.addAttribute("id", "BoardLanguage"); // For its label
+		return result;
 	}
 	
 	private void makeNewBoardPage(String boardLanguage, String boardName) {
@@ -91,15 +93,15 @@ public final class NewBoardPage extends WebPageImpl {
 		HTMLNode newBoardForm = addFormChild(newBoardBox, Freetalk.PLUGIN_URI + "/NewBoard", "NewBoard");
 		newBoardForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
 		
-		HTMLNode languageBox = newBoardForm.addChild(getContentBox(l10n().getString("NewBoardPage.NewBoardBox.LanguageBox.Header")));
+		HTMLNode languageBox = newBoardForm.addChild(getLabelledContentBox(l10n().getString("NewBoardPage.NewBoardBox.LanguageBox.Header"), "BoardLanguage"));
 		languageBox.addChild("p", l10n().getString("NewBoardPage.NewBoardBox.LanguageBox.Text")+":");
 		languageBox.addChild(getLanguageComboBox(boardLanguage));
 		
-		HTMLNode nameBox = newBoardForm.addChild(getContentBox(l10n().getString("NewBoardPage.NewBoardBox.BoardNameBox.Header")));
+		HTMLNode nameBox = newBoardForm.addChild(getLabelledContentBox(l10n().getString("NewBoardPage.NewBoardBox.BoardNameBox.Header"), "BoardName"));
 		nameBox.addChild("p", l10n().getString("NewBoardPage.NewBoardBox.BoardNameBox.Text"));
 		
-		nameBox.addChild("input", new String[] { "type", "size", "maxlength", "name", "value"},
-				new String[] {"text", "128", Integer.toString(Board.MAX_BOARDNAME_TEXT_LENGTH), "BoardName", boardName});
+		nameBox.addChild("input", new String[] { "type", "class", "size", "maxlength", "name", "id", "value"},
+				new String[] {"text", "board-name", "128", Integer.toString(Board.MAX_BOARDNAME_TEXT_LENGTH), "BoardName", "BoardName", boardName});
 		
 		newBoardForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "CreateBoard", l10n().getString("NewBoardPage.NewBoardButton")});
 	}

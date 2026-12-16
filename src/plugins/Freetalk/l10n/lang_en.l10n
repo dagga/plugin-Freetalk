@@ -96,6 +96,7 @@ IntroduceIdentityPage.EnoughPuzzlesSolved.Text=You have solved enough puzzles. Y
 IntroduceIdentityPage.IntroduceIdentity.Header=Introduce your identity
 IntroduceIdentityPage.IntroduceIdentity.ObtainingPuzzlesFailed=Obtaining puzzles failed
 IntroduceIdentityPage.IntroduceIdentity.Postpone=Hide for 24 hours
+IntroduceIdentityPage.IntroduceIdentity.Puzzle=Puzzle ${number}
 IntroduceIdentityPage.IntroduceIdentity.ReceivedNoTrust=You have received no trust values from other identities: your messages will not be seen by anyone!
 IntroduceIdentityPage.IntroduceIdentity.ReceivedLowTrust=You have received less than ${trustcount} trust values from other identities: your messages might not be seen by everyone.
 IntroduceIdentityPage.IntroduceIdentity.SolveAvailablePuzzles=Please solve the following puzzles so that you can be trusted by other identities. This will allow your messages to be visible to the most identities.

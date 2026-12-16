@@ -79,6 +79,7 @@ IntroduceIdentityPage.EnoughPuzzlesSolved.Text=Avete risolto abbastanza puzzle. 
 IntroduceIdentityPage.IntroduceIdentity.Header=Introduzione della vostra identità
 IntroduceIdentityPage.IntroduceIdentity.ObtainingPuzzlesFailed=Non è stato possibile ottenere i puzzle
 IntroduceIdentityPage.IntroduceIdentity.Postpone=Nascondere per 24 ore
+IntroduceIdentityPage.IntroduceIdentity.Puzzle=Puzzle ${number}
 IntroduceIdentityPage.IntroduceIdentity.ReceivedLowTrust=Avete ricevuto dalle altre identità un valore di fiducia inferiore a ${trustcount}: i vostri messaggi potrebbero non essere visti da tutti.
 IntroduceIdentityPage.IntroduceIdentity.ReceivedNoTrust=Non avete ricevuto valori di fiducia da altre identità: i vostri messaggi non saranno visti da nessuno!
 IntroduceIdentityPage.IntroduceIdentity.SolveAvailablePuzzles=Per favore risolvete i puzzle seguenti così che altre identità possano darvi fiducia. Questo permetterà che i vostri messaggi siano visibili alla maggior parte delle identità.

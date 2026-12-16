@@ -166,15 +166,8 @@ public final class IntroduceIdentityPage extends TaskPage {
 		if(puzzles.size() > 0 ) {
 			int counter = 0;
 			for(IntroductionPuzzle puzzle : puzzles) {
-				final String puzzleID = puzzle.ID;
-				// As many puzzles per row as fit into the browser window, see freetalk.css
-				HTMLNode cell = solveForm.addChild("div", "class", "puzzle");
-	
-				cell.addChild("img", "src", Freetalk.PLUGIN_URI + "/GetPuzzle?PuzzleID=" + puzzleID); 
-				cell.addChild("br");
-				cell.addChild("input", new String[] { "type", "name", "value", }, new String[] { "hidden", "PuzzleID" + counter, puzzleID });
-				cell.addChild("input", new String[] { "type", "name", "size"}, new String[] { "text", "Solution" + puzzleID, "10" });
-	
+				addPuzzle(solveForm, counter, puzzle.ID, l10n().getString("IntroduceIdentityPage.IntroduceIdentity.Puzzle",
+					"number", Integer.toString(counter + 1)));
 				++counter;
 			}
 			
@@ -186,6 +179,21 @@ public final class IntroduceIdentityPage extends TaskPage {
 				l10n().getString("IntroduceIdentityPage.IntroduceIdentity.Postpone") });
 	}
 	
+	/**
+	 * Adds a puzzle and the field for its solution. The image is in the label of the field: A click on it focuses the field, and a screen
+	 * reader reads its alternative text, the number of the puzzle, with the field.
+	 */
+	static HTMLNode addPuzzle(HTMLNode form, int counter, String puzzleID, String alternativeText) {
+		// As many puzzles per row as fit into the browser window, see freetalk.css
+		final HTMLNode cell = form.addChild("div", "class", "puzzle");
+		cell.addChild("input", new String[] { "type", "name", "value", }, new String[] { "hidden", "PuzzleID" + counter, puzzleID });
+		final HTMLNode label = cell.addChild("label");
+		label.addChild("img", new String[] { "src", "alt" }, new String[] { Freetalk.PLUGIN_URI + "/GetPuzzle?PuzzleID=" + puzzleID, alternativeText });
+		label.addChild("br");
+		label.addChild("input", new String[] { "type", "name", "size"}, new String[] { "text", "Solution" + puzzleID, "10" });
+		return cell;
+	}
+
 	protected void showTaskWasPostponedMessage() {
 		HTMLNode contentBox = addContentBox(l10n().getString("IntroduceIdentityPage.TaskWasPostponed.Header"));
 		contentBox.addChild("#", l10n().getString("IntroduceIdentityPage.TaskWasPostponed.Text"));		

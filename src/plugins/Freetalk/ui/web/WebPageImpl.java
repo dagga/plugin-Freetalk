@@ -225,6 +225,17 @@ public abstract class WebPageImpl implements WebPage {
 		return label;
 	}
 
+	/**
+	 * Adds a label and the text input which it names: A click on the label focuses the input, and a screen reader reads the label with
+	 * it. The ID of the input is its name.
+	 *
+	 * @return The input.
+	 */
+	static HTMLNode addLabelledTextInput(HTMLNode parent, String text, String name, String size, String value) {
+		parent.addChild("label", "for", name, text);
+		return parent.addChild("input", new String[] { "type", "name", "id", "size", "value" }, new String[] { "text", name, name, size, value });
+	}
+
 	protected final HTMLNode getAlertBox(String title) {
 		InfoboxNode infobox = mPM.getInfobox("infobox-alert", title);
 		return infobox.outer;

@@ -238,6 +238,36 @@ public final class ThreadPageTest {
 		assertEquals("<a href=\"/KSK@a\">x</a>", html);
 	}
 
+	private static String start(String[] names, String[] values) {
+		return new HTMLNode("span", names, values).generate().replace("</span>", "");
+	}
+
+	/** A table is made of spans with ARIA roles, without the line breaks and indentation which HTMLNode adds into table, tr and td. */
+	@Test public void testTables() {
+		final String html = body(render("| L | C |\n| :- | -: |\n| *a* | b |\n| c |"));
+		assertFalse(html, html.contains("\t") || html.contains("\n"));
+		final String[] cr = { "class", "role" };
+		assertEquals("<span class=\"table-box\">" + start(cr, new String[] { "table", "table" })
+			+ start(cr, new String[] { "row header", "row" })
+			+ start(cr, new String[] { "cell align-left", "columnheader" }) + "L</span>"
+			+ start(cr, new String[] { "cell align-right", "columnheader" }) + "C</span></span>"
+			+ start(cr, new String[] { "row", "row" })
+			+ start(cr, new String[] { "cell align-left", "cell" }) + "<i>a</i></span>"
+			+ start(cr, new String[] { "cell align-right", "cell" }) + "b</span></span>"
+			+ start(cr, new String[] { "row", "row" })
+			+ start(cr, new String[] { "cell align-left", "cell" }) + "c</span>"
+			+ start(cr, new String[] { "cell align-right", "cell" }) + "</span></span></span></span>", html);
+	}
+
+	/** HTML, bad links and images from outside Freenet in a table are text. */
+	@Test public void testTableSafety() {
+		final String html = body(render("<script>alert(1)</script> | x\n---|---\n[x](javascript:alert(1)) | ![y](http://example.org/a.png)"
+			+ "\n<img src=\"/" + CHK + "\"> | <td onclick=x>", viewer(true)));
+		assertFalse(html, html.contains("<script") || html.contains("<img") || html.contains("href=\"javascript") || html.contains("<td"));
+		assertTrue(html, html.contains("&lt;script&gt;") && html.contains("[x](javascript:alert(1))") && html.contains("&lt;td onclick=x&gt;"));
+		assertTrue(html, html.contains("<a href=\"/?_CHECKED_HTTP_=http://example.org/a.png\">y</a>"));
+	}
+
 	/** No HTML of the text, and no link to an unknown scheme, gets into the page. */
 	@Test public void testSafety() {
 		assertEquals("&lt;script&gt;alert(1)&lt;/script&gt;", body(render("<script>alert(1)</script>")));

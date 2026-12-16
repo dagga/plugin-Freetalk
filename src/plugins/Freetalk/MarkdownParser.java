@@ -64,8 +64,13 @@ import freenet.support.URLEncoder;
  * is a bullet or starts at 1, so that "In
 1986. we" stays text. An item which starts with {@code [ ]} or
  * {@code [x]} is a task: the attribute {@value #CHECKED} is "false" or "true".</li>
+ * <li>Tables (GFM): a line with {@code |} between its cells, then a line of cells of {@code -} with a {@code |}, maybe
+ * with {@code :} for the alignment ({@code :---} left, {@code :---:} center, {@code ---:} right), then the rows up to a
+ * blank line or another block: {@link TextElementType#Table} of {@link TextElementType#TableRow}s of
+ * {@link TextElementType#TableCell}s. The first row has the attribute {@value #HEADER}, a cell which is aligned the
+ * attribute {@value #ALIGN}. A {@code |} in a cell is written {@code \|}. At most {@link #MAX_COLUMNS} columns.</li>
  * </ul>
- * Everything else, among which tables, is text, and stays as typed. Each line break of the
+ * Everything else is text, and stays as typed. Each line break of the
  * text is kept: the renderer shows it. Raw HTML is never interpreted: it is text, which the renderer escapes.
  *
  * <h3>Quotes of messages</h3>
@@ -104,6 +109,15 @@ public final class MarkdownParser {
 
 	/** Attribute of a {@link TextElementType#ListItem} which is a task: "true" if it is done, else "false". */
 	public static final String CHECKED = "checked";
+
+	/** Attribute of the first {@link TextElementType#TableRow} of a table: "true". */
+	public static final String HEADER = "header";
+
+	/** Attribute of a {@link TextElementType#TableCell} which is aligned: "left", "center" or "right". */
+	public static final String ALIGN = "align";
+
+	/** Maximal number of columns of a table: a table with more is text. */
+	public static final int MAX_COLUMNS = 64;
 
 	/** Attribute of {@link TextElementType#Quote}: the Freetalk address, or name, of the author of the quoted text. */
 	public static final String AUTHOR = "author";
@@ -417,6 +431,15 @@ public final class MarkdownParser {
 				continue;
 			}
 
+			if(i + 1 < lines.size()) {
+				final String[] alignments = tableAlignments(line, lines.get(i + 1));
+				if(alignments != null) {
+					flushText(result, textLines, depth, true, context);
+					i = parseTable(lines, i, alignments, depth, result, context);
+					continue;
+				}
+			}
+
 			textLines.add(line);
 			++i;
 		}
@@ -548,6 +571,92 @@ public final class MarkdownParser {
 		}
 		item.mChildren.addAll(parseBlocks(content, depth + 1, context));
 		return item;
+	}
+
+	/**
+	 * @return The alignments of the columns of the table whose header is the given line and whose delimiter row is the next line, null
+	 *     for a column which is not aligned; or null if these lines do not start a table.
+	 */
+	private static String[] tableAlignments(String header, String delimiters) {
+		if(header.indexOf('|') < 0 || delimiters.indexOf('|') < 0 || indentation(header) < 0 || indentation(delimiters) < 0)
+			return null;
+		final List<String> delimiterCells = tableCells(delimiters);
+		if(delimiterCells == null || delimiterCells.size() > MAX_COLUMNS)
+			return null;
+		final String[] alignments = new String[delimiterCells.size()];
+		for(int i = 0; i < alignments.length; ++i) {
+			final String cell = delimiterCells.get(i).trim();
+			final boolean left = cell.startsWith(":");
+			final boolean right = cell.endsWith(":") && cell.length() > 1;
+			final String dashes = cell.substring(left ? 1 : 0, cell.length() - (right ? 1 : 0));
+			if(dashes.isEmpty() || !isRepeated(dashes, '-'))
+				return null;
+			alignments[i] = left && right ? "center" : left ? "left" : right ? "right" : null;
+		}
+		final List<String> headerCells = tableCells(header);
+		return headerCells != null && headerCells.size() == alignments.length ? alignments : null;
+	}
+
+	/**
+	 * @return The cells of a row of a table: the parts of the line between the "|" which are not escaped, without the "|" at its start and
+	 *     at its end. Null if there are more than {@link #MAX_COLUMNS} cells.
+	 */
+	private static List<String> tableCells(String line) {
+		String row = line.trim();
+		if(row.startsWith("|"))
+			row = row.substring(1);
+		final List<String> cells = new ArrayList<String>();
+		int start = 0;
+		for(int i = 0; i < row.length(); ++i) {
+			if(row.charAt(i) == '\\')
+				++i;
+			else if(row.charAt(i) == '|') {
+				cells.add(row.substring(start, i));
+				start = i + 1;
+				if(cells.size() > MAX_COLUMNS)
+					return null;
+			}
+		}
+		// A "|" at the end closes the last cell.
+		if(start < row.length() || cells.isEmpty())
+			cells.add(row.substring(start));
+		return cells;
+	}
+
+	/**
+	 * Parses the table whose header is at line i, and adds it to the result.
+	 * @return The index of the first line after the table.
+	 */
+	private static int parseTable(List<String> lines, int i, String[] alignments, int depth, List<TextElement> result, Context context) {
+		final TextElement table = new TextElement(TextElementType.Table);
+		table.mChildren.add(tableRow(tableCells(lines.get(i)), alignments, true, depth, context));
+		int j = i + 2;
+		for(; j < lines.size(); ++j) {
+			final String line = lines.get(j);
+			if(isBlank(line) || quoteMarkerEnd(line) >= 0 || FENCE.matcher(line).matches() || atxHeadingLevel(line) > 0 || isRule(line)
+					|| isIndentedCode(line) || ListMarker.parse(expandIndentation(line)) != null)
+				break;
+			final List<String> cells = tableCells(line);
+			table.mChildren.add(tableRow(cells != null ? cells : Collections.singletonList(line), alignments, false, depth, context));
+		}
+		result.add(table);
+		return j;
+	}
+
+	/** @return A row of the table, with as many cells as it has columns: the missing ones are empty, the others are left out. */
+	private static TextElement tableRow(List<String> cells, String[] alignments, boolean header, int depth, Context context) {
+		final TextElement row = new TextElement(TextElementType.TableRow);
+		if(header)
+			row.mAttributes.put(HEADER, "true");
+		for(int i = 0; i < alignments.length; ++i) {
+			final TextElement cell = new TextElement(TextElementType.TableCell);
+			if(alignments[i] != null)
+				cell.mAttributes.put(ALIGN, alignments[i]);
+			if(i < cells.size() && !isBlank(cells.get(i)))
+				cell.mChildren.addAll(context.parseInline(cells.get(i).trim(), depth + 1));
+			row.mChildren.add(cell);
+		}
+		return row;
 	}
 
 	/** @return True if the last line is the line of a paragraph, which is not blank. */

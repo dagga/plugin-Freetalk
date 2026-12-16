@@ -485,6 +485,52 @@
 	margin-right: 0.3em;
 }
 
+/*
+ * Tables of the text: spans with role="table", "row", "columnheader" and "cell", see ThreadPage.addTable(). The box scrolls sideways if
+ * the table is wider than the message, on small screens.
+ */
+.freetalk .message .body .content .table-box {
+	display: block;
+	max-width: 100%;
+	overflow-x: auto;
+	margin-top: 0.5em;
+	margin-bottom: 0.5em;
+}
+
+.freetalk .message .body .content .table {
+	display: table;
+	border-collapse: collapse;
+}
+
+.freetalk .message .body .content .table .row {
+	display: table-row;
+}
+
+.freetalk .message .body .content .table .row.header {
+	font-weight: bold;
+	background-color: rgba(128, 128, 128, 0.15);
+}
+
+.freetalk .message .body .content .table .cell {
+	display: table-cell;
+	border: 1px solid rgba(128, 128, 128, 0.6);
+	padding: 0.2em 0.5em;
+	overflow-wrap: normal;
+	word-wrap: normal;
+}
+
+.freetalk .message .body .content .table .align-left {
+	text-align: left;
+}
+
+.freetalk .message .body .content .table .align-center {
+	text-align: center;
+}
+
+.freetalk .message .body .content .table .align-right {
+	text-align: right;
+}
+
 .freetalk .message .body .error {
 	color: #f00;
 }

@@ -463,29 +463,26 @@ public final class ThreadPage extends WebPageImpl {
 			case Image: {
 				final String uriText = t.mAttributes.get(MarkdownParser.URI);
 				final String alt = t.mAttributes.get(MarkdownParser.ALT);
-				if(viewer != null && viewer.wantsImageDisplay() && uriText != null) {
-					try {
-						final FreenetURI uri = new FreenetURI(uriText);
-						parent.addChild(new HTMLNode("img", new String[] { "src", "alt" },
-							new String[] { "/" + uri.toString(), alt != null && !alt.isEmpty() ? alt : uri.toString() }));
-						break;
-					} catch (MalformedURLException e) {
-						// Not a Freenet key: shown as a link.
-					}
+				final String title = t.mAttributes.get(MarkdownParser.TITLE);
+				final FreenetURI uri = imageURI(t, viewer);
+				if(uri != null) {
+					final HTMLNode image = parent.addChild(new HTMLNode("img", new String[] { "src", "alt" },
+						new String[] { "/" + uri.toString(), alt != null && !alt.isEmpty() ? alt : uri.toString() }));
+					if(title != null)
+						image.addAttribute("title", title);
+					break;
 				}
 				// Shown as a link, whose text is the alternative text.
 				final List<Quoting.TextElement> label = new ArrayList<Quoting.TextElement>(1);
-				if(alt != null && !alt.isEmpty()) {
-					final Quoting.TextElement altText = new Quoting.TextElement(Quoting.TextElementType.PlainText);
-					altText.mContent = alt;
-					label.add(altText);
-				}
-				addLink(parent, uriText, label, viewer, identityManager);
+				if(alt != null && !alt.isEmpty())
+					label.add(plainText(alt));
+				addLink(parent, uriText, title, label, viewer, identityManager);
 				break;
 			}
 
 			case Link: {
-				addLink(parent, t.mAttributes.get(MarkdownParser.URI), t.mChildren, viewer, identityManager);
+				addLink(parent, t.mAttributes.get(MarkdownParser.URI), t.mAttributes.get(MarkdownParser.TITLE), t.mChildren, viewer,
+					identityManager);
 				break;
 			}
 
@@ -635,12 +632,60 @@ public final class ThreadPage extends WebPageImpl {
 	private static final Pattern FREETALK_ADDRESS = Pattern.compile(".*@([^@]+)\\." + Pattern.quote(Freetalk.WOT_CONTEXT.toLowerCase()));
 
 	/**
+	 * @return The Freenet key from which the image is inserted, or null if it is not inserted: The viewer does not want images, or its URI
+	 *     is not a Freenet key. An image is never inserted from outside Freenet, which would tell the site who reads the message.
+	 */
+	private static FreenetURI imageURI(Quoting.TextElement image, OwnIdentity viewer) {
+		final String uriText = image.mAttributes.get(MarkdownParser.URI);
+		if(viewer == null || !viewer.wantsImageDisplay() || uriText == null)
+			return null;
+		try {
+			return new FreenetURI(uriText);
+		} catch (MalformedURLException e) {
+			return null;
+		}
+	}
+
+	private static Quoting.TextElement plainText(String content) {
+		final Quoting.TextElement text = new Quoting.TextElement(Quoting.TextElementType.PlainText);
+		text.mContent = content;
+		return text;
+	}
+
+	/**
+	 * @return The text of a link without links: an image which is not inserted is its alternative text, not a link in the link, and a link
+	 *     is its text, which only a tree that the parser did not make has.
+	 */
+	private static List<Quoting.TextElement> withoutLinks(List<Quoting.TextElement> label, OwnIdentity viewer) {
+		final List<Quoting.TextElement> result = new ArrayList<Quoting.TextElement>(label.size());
+		for(final Quoting.TextElement element : label) {
+			if(element.mType == Quoting.TextElementType.Image && imageURI(element, viewer) == null) {
+				final String alt = element.mAttributes.get(MarkdownParser.ALT);
+				result.add(plainText(alt != null && !alt.isEmpty() ? alt : String.valueOf(element.mAttributes.get(MarkdownParser.URI))));
+			} else if(element.mType == Quoting.TextElementType.Link) {
+				if(element.mChildren.isEmpty())
+					result.add(plainText(String.valueOf(element.mAttributes.get(MarkdownParser.URI))));
+				else
+					result.addAll(withoutLinks(element.mChildren, viewer));
+			} else if(!element.mChildren.isEmpty()) {
+				final Quoting.TextElement copy = new Quoting.TextElement(element.mType, element.mAttributes);
+				copy.mContent = element.mContent;
+				copy.mChildren.addAll(withoutLinks(element.mChildren, viewer));
+				result.add(copy);
+			} else
+				result.add(element);
+		}
+		return result;
+	}
+
+	/**
 	 * Adds a link to the URI: a Freenet key through FProxy, an http(s) URI through the confirmation page of fred. Any other URI is
 	 * added as text.
 	 *
+	 * @param title The title of the link, may be null.
 	 * @param label The text of the link. If empty, the URI is the text.
 	 */
-	private static void addLink(HTMLNode parent, String uriText, List<Quoting.TextElement> label, OwnIdentity viewer,
+	private static void addLink(HTMLNode parent, String uriText, String title, List<Quoting.TextElement> label, OwnIdentity viewer,
 			WoTIdentityManager identityManager) {
 		if(uriText == null) {
 			elementsToHTML(parent, label, viewer, identityManager);
@@ -662,6 +707,8 @@ public final class ThreadPage extends WebPageImpl {
 			try {
 				final FreenetURI uri = new FreenetURI(uriText);
 				linkNode = new HTMLNode("a", "href", "/" + uri.toString());
+				if(title != null)
+					linkNode.addAttribute("title", title);
 				if(label.isEmpty()) {
 					linkNode.addChild("abbr", "title", uri.toString(), uri.toShortString());
 					parent.addChild(linkNode);
@@ -682,11 +729,13 @@ public final class ThreadPage extends WebPageImpl {
 			return;
 		}
 
+		if(title != null && linkNode.getAttribute("title") == null)
+			linkNode.addAttribute("title", title);
 		parent.addChild(linkNode);
 		if(label.isEmpty())
 			linkNode.addChild("#", uriText);
 		else
-			elementsToHTML(linkNode, label, viewer, identityManager);
+			elementsToHTML(linkNode, withoutLinks(label, viewer), viewer, identityManager);
 	}
 
 	private static void addTextToNode(HTMLNode parent, String text) {

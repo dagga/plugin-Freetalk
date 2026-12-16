@@ -17,7 +17,7 @@ public final class MarkdownParserTest {
 	private static final String USK = "USK@nU16TNCS7~isPTa9gw6nF8c3lQpJGFHA2KwTToMJuNk,FjCiOUGSl6ipOE9glNai9WCp1vPM8k181Gjw62HhYSo,AQACAAE/site/3/";
 
 	/**
-	 * A compact form of the tree: text in quotes, B(…) bold, I(…) italic, S(…) strikethrough, C(…) code block, c(…) inline code, L&lt;uri&gt;(…) link,
+	 * A compact form of the tree, with T{title} after a link or image which has a title: text in quotes, B(…) bold, I(…) italic, S(…) strikethrough, C(…) code block, c(…) inline code, L&lt;uri&gt;(…) link,
 	 * L&lt;uri&gt; link without text,
 	 * M&lt;uri|alt&gt; image, Q{author|message}(…) quote, H1(…) to H6(…) heading, R rule,
 	 * U(…) bullet list, O&lt;start&gt;(…) ordered list, li(…) item, li[x](…) and li[ ](…) task.
@@ -57,6 +57,8 @@ public final class MarkdownParserTest {
 				}
 				break;
 		}
+		if(element.mAttributes.containsKey(MarkdownParser.TITLE))
+			result.append("T{").append(element.mAttributes.get(MarkdownParser.TITLE)).append('}');
 		final boolean autolink = element.mType == TextElementType.Link && element.mChildren.isEmpty();
 		if(element.mType != TextElementType.PlainText && element.mType != TextElementType.Image && element.mType != TextElementType.Rule
 				&& !autolink) {
@@ -279,11 +281,44 @@ public final class MarkdownParserTest {
 	@Test public void testLinks() {
 		assertEquals("\"See \" L<" + USK + ">(\"my \" I(\"site\")) \".\"", parse("See [my *site*](" + USK + ")."));
 		assertEquals("L<http://example.org/a_(b)>(\"x\")", parse("[x](http://example.org/a_(b))"));
-		assertEquals("L<https://example.org/>(\"x\")", parse("[x](<https://example.org/> \"Title\")"));
+		assertEquals("L<https://example.org/>T{Title}(\"x\")", parse("[x](<https://example.org/> \"Title\")"));
+		assertEquals("L<KSK@a>T{a \"b\" & c}(\"x\")", parse("[x](KSK@a 'a \"b\" &amp; c')"));
+		assertEquals("L<KSK@a>T{t}(\"x\") \" \" M<KSK@b|y>T{u}", parse("[x](KSK@a (t)) ![y](KSK@b \"u\")"));
 		assertEquals("L<freenet:" + USK + ">(\"x\")", parse("[x](freenet:" + USK + ")"));
 		assertEquals("L<KSK@a>(\"x\")", parse("[x](KSK@a)"));
-		// No link inside a link.
+		// No link inside a link, but an image.
 		assertEquals("L<KSK@a>(\"[b](KSK@c) CHK@d\")", parse("[[b](KSK@c) CHK@d](KSK@a)"));
+		assertEquals("L<" + USK + ">T{Open}(M<KSK@i.png|Go *there*>)", parse("[![Go *there*](KSK@i.png)](" + USK + " \"Open\")"));
+	}
+
+	@Test public void testReferences() {
+		final String definitions = "\n\n[Ref]: KSK@a \"T\"\n[img]: <" + CHK + ">\n[web]: https://example.org/ 'W'\n[ref]: KSK@second";
+		assertEquals("L<KSK@a>T{T}(\"x\") \" \" L<KSK@a>T{T}(\"ref\") \" \" L<KSK@a>T{T}(\"REF\") \" \" L<https://example.org/>T{W}(\"web\")",
+			parse("[x][ref] [ref][] [REF] [web]" + definitions));
+		assertEquals("M<" + CHK + "|a> \" \" M<" + CHK + "|img> \" \" M<" + CHK + "|img>", parse("![a][img] ![img][] ![img]" + definitions));
+		assertEquals("L<KSK@a>T{T}(M<" + CHK + "|i>)", parse("[![i][img]][ref]" + definitions));
+		// Before the definition, in quotes and lists; the definition is not shown, nor the blank line after it.
+		assertEquals("Q(L<KSK@a>(\"a\")) \"b\" U(li(L<KSK@a>(\"c\")))", parse("> [a][r]\n\n[r]: KSK@a\n\nb\n* [c][r]"));
+		assertEquals("\"a\n\nb\"", parse("a\n\n[r]: KSK@a\n\nb"));
+		// Labels: case and blanks do not matter; unknown labels, and footnotes, are text.
+		assertEquals("L<KSK@a>(\"x\") \" [y][nope] [nope]\"", parse("[x][ a   B ] [y][nope] [nope]\n\n[A b]: KSK@a"));
+		assertEquals("\"[^1] [x][^1]\n\n[^1]: \" L<KSK@a>", parse("[^1] [x][^1]\n\n[^1]: KSK@a"));
+		// Not a definition: in a paragraph, in code, indented by 4, without URI, with text after the title.
+		assertEquals("\"a\n[r]: \" L<KSK@a>", parse("a\n[r]: KSK@a"));
+		assertEquals("C(\"[r]: KSK@a\")", parse("```\n[r]: KSK@a\n```"));
+		assertEquals("\"[r]:\"", parse("[r]:"));
+		assertEquals("\"[r]: \" L<KSK@a> \" \"t\" x\"", parse("[r]: KSK@a \"t\" x"));
+	}
+
+	/** A definition with a URI which may not be linked is no definition: it stays text, and so do its references. */
+	@Test public void testBadReferences() {
+		for(String uri : Arrays.asList("javascript:alert(1)", "data:text/html,x", "mailto:a@b.c", "/relative", "#", "ftp://example.org/")) {
+			final String dump = parse("[x][r] ![y][r]\n\n[r]: " + uri);
+			assertFalse(uri + " => " + dump, dump.contains("L<") || dump.contains("M<"));
+			assertTrue(uri + " => " + dump, dump.contains("[r]: "));
+		}
+		assertEquals("\"[x][r]\n\n[r]: <javascript:alert(1)>\"", parse("[x][r]\n\n[r]: <javascript:alert(1)>"));
+		assertEquals("M<http://example.org/a.png|x>", parse("![x][r]\n\n[r]: http://example.org/a.png"));
 	}
 
 	@Test public void testAutolinks() {
@@ -387,6 +422,19 @@ public final class MarkdownParserTest {
 	}
 
 	/** Deep nesting is cut at {@link MarkdownParser#MAX_DEPTH}: the rest is text. */
+	@Test(timeout = 10000) public void testManyReferences() {
+		final StringBuilder text = new StringBuilder();
+		for(int i = 0; i < 5000; ++i)
+			text.append("[").append(i).append("] ");
+		text.append("\n\n");
+		for(int i = 0; i < 5000; ++i)
+			text.append("[").append(i).append("]: KSK@").append(i).append('\n');
+		final TextElement root = MarkdownParser.parse(text.toString());
+		assertEquals(TextElementType.Link, root.mChildren.get(0).mType);
+		assertEquals("KSK@4999", root.mChildren.get(2 * 4999).mAttributes.get(MarkdownParser.URI));
+		assertEquals(2 * 5000, root.mChildren.size());
+	}
+
 	@Test(timeout = 10000) public void testDeepNesting() {
 		final StringBuilder quotes = new StringBuilder();
 		for(int i = 0; i < 10000; ++i)
@@ -442,7 +490,7 @@ public final class MarkdownParserTest {
 		for(String unit : Arrays.asList("*", "_", "**", "*a", "a*", "_a", "a_", "`", "``a", "[", "]", "[a](", "[a](b", "![", "<",
 				"<a", ">", "\\", "CHK@", "*a **b ", "[]((((", "``` ", "~", "\n> ", "\n    ", "\n```\n", "a\n", "\n#", "\n# #", "a\n---\n",
 				"\n===", "\n***", "\n- -", "~~", "~~a", "a~~", "~~a ", "&", "&#", "&#1", "&a", "&amp", "http://", "www.", "http://a.b",
-				"http://a.b)", "www.a.b(", "https://a", " www.a.b.", "\n* ", "* ", "1. ", "\n1. ", "\n- [ ] ", "- a\n  ", "\n  * a", "\n\n- a", "\t- ")) {
+				"http://a.b)", "www.a.b(", "https://a", " www.a.b.", "[a][b]", "[a][]", "![a][", "\n[a]: KSK@a\n", "\n[a]:", "[[a]]", "\n* ", "* ", "1. ", "\n1. ", "\n- [ ] ", "- a\n  ", "\n  * a", "\n\n- a", "\t- ")) {
 			final StringBuilder text = new StringBuilder(size + 10);
 			while(text.length() < size)
 				text.append(unit);

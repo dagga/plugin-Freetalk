@@ -179,7 +179,7 @@ public abstract class WebPageImpl implements WebPage {
 	 */
 	static final int BOX_HEADING_LEVEL = 2;
 
-	/** The level of the heading of a box inside a box, see {@link #getContentBox(String)}. */
+	/** The level of the heading of a box inside a box, see {@link #addContentBox(HTMLNode, String)}. */
 	static final int INNER_BOX_HEADING_LEVEL = BOX_HEADING_LEVEL + 1;
 
 	/**
@@ -222,51 +222,62 @@ public abstract class WebPageImpl implements WebPage {
 	}
 
 	/**
+	 * Adds the box to the parent.
+	 *
+	 * @return The content of the box: What is added to it is inside the div.infobox-content which the FProxy themes style, e.g. with a
+	 *         padding.
+	 */
+	static HTMLNode addInfobox(HTMLNode parent, InfoboxNode box) {
+		parent.addChild(box.outer);
+		return box.content;
+	}
+
+	/**
 	 * Adds a new InfoBox to the WebPage. Its header is a heading of level 2, see {@link #boxHeading(String, int)}.
 	 * 
 	 * @param title The title of the desired InfoBox
 	 * @return the contentNode of the newly created InfoBox
 	 */
 	protected final HTMLNode addContentBox(String title) {
-		InfoboxNode infobox = getInfobox(mPM, title, BOX_HEADING_LEVEL);
-		HTMLNode box = infobox.outer;
-		mContentNode.addChild(box);
-		return infobox.content;
+		return addInfobox(mContentNode, getInfobox(mPM, title, BOX_HEADING_LEVEL));
 	}
 	
 	/**
-	 * Get a new Infobox but do not add it to the page. Can be used for putting Infoboxes inside Infoboxes: Its header is a heading of
-	 * level 3, see {@link #boxHeading(String, int)}.
+	 * Adds a new Infobox to the given node, e.g. inside another Infobox: Its header is a heading of level 3, see
+	 * {@link #boxHeading(String, int)}.
 	 * @param title The title of the desired Infobox
 	 * @return the contentNode of the newly created Infobox
 	 */
-	protected final HTMLNode getContentBox(String title) {
-		return getContentBox(title, INNER_BOX_HEADING_LEVEL);
+	protected final HTMLNode addContentBox(HTMLNode parent, String title) {
+		return addContentBox(parent, title, INNER_BOX_HEADING_LEVEL);
 	}
 
 	/**
-	 * Get a new Infobox but do not add it to the page, whose header is a heading of the given level, see
-	 * {@link #boxHeading(String, int)}: 2 for a box on the page, 4 for a box in a box in a box.
+	 * Adds a new Infobox to the given node, whose header is a heading of the given level, see {@link #boxHeading(String, int)}: 2 for a
+	 * box on the page, 4 for a box in a box in a box.
+	 * @return the contentNode of the newly created Infobox
 	 */
-	protected final HTMLNode getContentBox(String title, int headingLevel) {
-		return getInfobox(mPM, title, headingLevel).outer;
+	protected final HTMLNode addContentBox(HTMLNode parent, String title, int headingLevel) {
+		return addInfobox(parent, getInfobox(mPM, title, headingLevel));
 	}
 	
 	/**
-	 * Get a new Infobox but do not add it to the page, whose heading, of level 3, has the given ID: The heading can name a group of
-	 * controls of the box, see {@link #addRadioGroup(HTMLNode, String)}.
+	 * Adds a new Infobox to the given node, whose heading, of level 3, has the given ID: The heading can name a group of controls of the
+	 * box, see {@link #addRadioGroup(HTMLNode, String)}.
+	 * @return the contentNode of the newly created Infobox
 	 */
-	protected final HTMLNode getContentBoxWithHeadingID(String title, String headingID) {
-		return getInfobox(mPM, title, INNER_BOX_HEADING_LEVEL, headingID).outer;
+	protected final HTMLNode addContentBoxWithHeadingID(HTMLNode parent, String title, String headingID) {
+		return addInfobox(parent, getInfobox(mPM, title, INNER_BOX_HEADING_LEVEL, headingID));
 	}
 	
 	/**
-	 * Get a new Infobox whose header is the label of the form control with the given ID: A click on the header focuses the control,
-	 * and a screen reader reads the header with it. The header is a heading of level 3, the box is inside the box of the form. Do not
-	 * add it to the page, see {@link #getContentBox(String)}.
+	 * Adds a new Infobox to the given node, whose header is the label of the form control with the given ID: A click on the header
+	 * focuses the control, and a screen reader reads the header with it. The header is a heading of level 3, the box is inside the box
+	 * of the form, see {@link #addContentBox(HTMLNode, String)}.
+	 * @return the contentNode of the newly created Infobox
 	 */
-	protected final HTMLNode getLabelledContentBox(String title, String controlID) {
-		return getLabelledInfobox(mPM, title, controlID, INNER_BOX_HEADING_LEVEL).outer;
+	protected final HTMLNode addLabelledContentBox(HTMLNode parent, String title, String controlID) {
+		return addInfobox(parent, getLabelledInfobox(mPM, title, controlID, INNER_BOX_HEADING_LEVEL));
 	}
 
 	/**
@@ -315,17 +326,17 @@ public abstract class WebPageImpl implements WebPage {
 		return parent.addChild("input", new String[] { "type", "name", "id", "size", "value" }, new String[] { "text", name, name, size, value });
 	}
 
-	/** Gets an alert box to put inside a box: Its header is a heading of level 3, see {@link #boxHeading(String, int)}. */
-	protected final HTMLNode getAlertBox(String title) {
-		InfoboxNode infobox = getAlertInfobox(mPM, title, INNER_BOX_HEADING_LEVEL);
-		return infobox.outer;
+	/**
+	 * Adds an alert box to the given node, e.g. inside a box: Its header is a heading of level 3, see {@link #boxHeading(String, int)}.
+	 * @return The content of the box.
+	 */
+	protected final HTMLNode addAlertBox(HTMLNode parent, String title) {
+		return addInfobox(parent, getAlertInfobox(mPM, title, INNER_BOX_HEADING_LEVEL));
 	}
 	
 	/** Adds an alert box to the page: Its header is a heading of level 2, see {@link #boxHeading(String, int)}. */
 	protected final HTMLNode addAlertBox(String title) {
-		final InfoboxNode infobox = getAlertInfobox(mPM, title, BOX_HEADING_LEVEL);
-		mContentNode.addChild(infobox.outer);
-		return infobox.content;
+		return addInfobox(mContentNode, getAlertInfobox(mPM, title, BOX_HEADING_LEVEL));
 	}
 	
 	protected HTMLNode addFormChild(HTMLNode parentNode, String target, String name) {

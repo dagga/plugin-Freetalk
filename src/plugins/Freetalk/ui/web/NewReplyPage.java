@@ -174,15 +174,15 @@ public class NewReplyPage extends WebPageImpl {
 		newReplyForm.addChild("input", new String[] { "type", "name", "value"}, new String[] {"hidden", "ParentThreadID", mParentThread.getThreadID()});
 		newReplyForm.addChild("input", new String[] { "type", "name", "value"}, new String[] {"hidden", "ParentMessageID", mParentMessage.getID()});
 
-		HTMLNode authorBox = newReplyForm.addChild(getContentBox(l10n().getString("NewReplyPage.ReplyBox.Author")));
+		HTMLNode authorBox = addContentBox(newReplyForm, l10n().getString("NewReplyPage.ReplyBox.Author"));
 		authorBox.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
 		authorBox.addChild("b", mOwnIdentity.getFreetalkAddress());
 
-		HTMLNode subjectBox = newReplyForm.addChild(getLabelledContentBox(l10n().getString("NewReplyPage.ReplyBox.Subject"), "ReplySubject"));
+		HTMLNode subjectBox = addLabelledContentBox(newReplyForm, l10n().getString("NewReplyPage.ReplyBox.Subject"), "ReplySubject");
 		subjectBox.addChild("input", new String[] {"type", "name", "id", "class", "size", "maxlength", "value"},
 									new String[] {"text", "ReplySubject", "ReplySubject", "message-subject", "100", Integer.toString(Message.MAX_MESSAGE_TITLE_TEXT_LENGTH), replySubject});
 
-		HTMLNode textBox = newReplyForm.addChild(getLabelledContentBox(l10n().getString("NewReplyPage.ReplyBox.Text"), "ReplyText"));
+		HTMLNode textBox = addLabelledContentBox(newReplyForm, l10n().getString("NewReplyPage.ReplyBox.Text"), "ReplyText");
 		textBox.addChild("textarea", new String[] { "name", "id", "class", "cols", "rows", "wrap" },
 				new String[] { "ReplyText", "ReplyText", "message-text", "80", "30", "soft" }, replyText);
 
@@ -191,9 +191,8 @@ public class NewReplyPage extends WebPageImpl {
 		newReplyForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "CreateReply", l10n().getString("NewReplyPage.ReplyBox.SubmitButton")});
 		newReplyForm.addChild(PreviewPane.createPreviewButton(l10n(), "CreatePreview"));
 
-		HTMLNode markdownBox = getContentBox(l10n().getString("NewReplyPage.MarkdownHelp.Header"));
+		HTMLNode markdownBox = addContentBox(newReplyForm, l10n().getString("NewReplyPage.MarkdownHelp.Header"));
 		addMarkdownHelp(markdownBox, l10n());
-		newReplyForm.addChild(markdownBox);
 	}
 	
 	/**
@@ -237,12 +236,10 @@ public class NewReplyPage extends WebPageImpl {
 		if(identity == mOwnIdentity)
 			return;
 
-		HTMLNode rateMessageBox = getContentBoxWithHeadingID(l10n().getString(
+		HTMLNode rateMessageBox = addContentBoxWithHeadingID(parent, l10n().getString(
 				"NewReplyPage.RateMessageBox.Header",
 				new String[] { "identityname" },
 				new String[] { identity.getShortestUniqueName() }), RATE_MESSAGE_HEADING_ID);
-
-		parent.addChild(rateMessageBox);
 
 		try {
 			mFreetalk.getMessageManager().getMessageRating(mOwnIdentity, mParentMessage);

@@ -14,7 +14,6 @@ import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.WoT.WoTIdentityManager;
 import plugins.Freetalk.WoT.WoTOwnIdentities;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
-import freenet.clients.http.InfoboxNode;
 import freenet.clients.http.RedirectException;
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
@@ -190,9 +189,8 @@ public final class LogInPage extends WebPageImpl {
 
 	private final void makeLoginBox(final Collection<WoTOwnIdentity> ownIdentities) {
 		// The header of the box, a heading of a box on the page, is the label of the list of identities
-		final InfoboxNode box = getLabelledInfobox(mPM, l10n().getString("LoginPage.LogIn.Header"), "OwnIdentityID", BOX_HEADING_LEVEL);
-		mContentNode.addChild(box.outer);
-		HTMLNode loginBox = box.content;
+		HTMLNode loginBox = addInfobox(mContentNode,
+			getLabelledInfobox(mPM, l10n().getString("LoginPage.LogIn.Header"), "OwnIdentityID", BOX_HEADING_LEVEL));
 
 		HTMLNode selectForm = addFormChild(loginBox, Freetalk.PLUGIN_URI + "/LogIn", "LogIn");
 		HTMLNode selectBox = selectForm.addChild("select", new String[] { "name", "id" }, new String[] { "OwnIdentityID", "OwnIdentityID" });

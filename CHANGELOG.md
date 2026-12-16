@@ -2,6 +2,84 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## 0.2 (version 25)
+
+Messages are written in Markdown instead of BBCode (#121), and the pages of the web interface work on
+small screens, with the dark FProxy themes and with screen readers (#83).
+
+### Change of behaviour
+
+- **The text of messages is Markdown.** BBCode is no longer parsed: a message written in BBCode by an
+  older version shows its tags as text. Older versions show the Markdown of a message as plain text,
+  which stays readable. The message format on the network does not change.
+- Quoting a message writes a Markdown quote whose first line names the author and the message:
+  `> **nickname@ID.freetalk** wrote (message <ID>):`. The author of a quote is now linked to the
+  identity; it never was before because of a bug.
+
+### Markdown
+
+- Supported: headings, emphasis, strong, strikethrough, inline code, fenced and indented code blocks,
+  quotes (nested), lists (bulleted, numbered, nested, task lists), tables with column alignment,
+  horizontal rules, links, reference links and images, link and image titles, images inside links,
+  footnotes, web addresses written as text, HTML entities, backslash escapes and line breaks.
+- The help under the post forms lists the syntax.
+- Rules which protect the readers:
+  - **raw HTML is never rendered**: any HTML in the text is shown as text;
+  - **an image is only inserted from a Freenet key** (CHK@, SSK@, USK@, KSK@), and only for an
+    identity which enabled "Display images"; an image from any other address is shown as a link;
+  - links are made only to Freenet keys, through FProxy, and to http(s) addresses, through the
+    confirmation page of fred; any other address (`javascript:`, `data:`, `mailto:`, …) stays text;
+  - the parser bounds nesting, table width and the number of footnotes and references, and its time
+    grows linearly with the text.
+- Headings of a message are below the title of the message in the outline of the page, and the
+  anchors of footnotes are unique for each message of a thread.
+- NNTP: the `>` quotes of an article are kept as posted. They were converted to and from BBCode.
+
+### Web interface
+
+- The styles are in `freetalk.css` instead of inline, and the colours of the thread page come from the
+  FProxy theme: it is readable on `sky-dark-static`.
+- The thread page is no longer a table: on a small screen the author is above the title. Message
+  titles and the headers of the boxes are headings.
+- On a small screen the lists of threads and boards show one block per row, and the other tables
+  scroll sideways. Rows of buttons wrap.
+- Forms have labels tied to their fields, and the radio buttons of the rating and of the identity
+  wizard are grouped and named by their box.
+- The content of the boxes inside a box is inside their content element: no empty gap under the
+  header, and the theme's padding applies.
+
+### Fixes
+
+- FCP: the data of a `PutMessage` sent by a client is freed once the request is handled. fred logged
+  "TempBucket not freed" for each message when Freetalk was unloaded (#103).
+- A message list fetch which failed because of the network (route not found, overload, transfer
+  failure) is logged at NORMAL level without a stack trace: Freetalk fetches it again later (#111).
+- On the "Delete empty boards" page the buttons were outside their box.
+
+### Compatibility
+
+- The database format stays version 4 and the message XML format stays version 1: 0.1.2 can still
+  open the database of 0.2.
+- Only FCP messages which WoT 0.4.5 build0021 has are used.
+
+### Tested
+
+- Unit tests: 325 (CI on Linux and Windows, Java 8 to 25), 111 of them new. A test renders a complete
+  Markdown test message, posted on a real node, and checks that no Markdown is left as text.
+- Builds of these changes ran on a real node with fred 1507: messages were posted, inserted and
+  fetched back.
+- The pages were checked in a headless browser at 1100 and 380 pixels with the `clean` and
+  `sky-dark-static` themes.
+
+### Known limitations
+
+- The Markdown help is in English only.
+- No syntax highlighting of code blocks, e-mail addresses are not linked.
+- Differences from CommonMark: a setext underline needs at least 3 characters, so that a signature's
+  `--` does not make a heading; lists and quotes have no lazy continuation lines; a reference
+  definition must fit on one line; only `~~` makes strikethrough.
+- The known limitations of 0.1.2 remain.
+
 ## 0.1.2 (version 24)
 
 The first message of a new author is no longer delayed by hours or days (#117).

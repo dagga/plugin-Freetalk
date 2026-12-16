@@ -175,38 +175,117 @@ public abstract class WebPageImpl implements WebPage {
 	}
 
 	/**
-	 * Adds a new InfoBox to the WebPage.
+	 * The level of the heading of a box on the page, below the title of the page, the h1 of FProxy. See {@link #boxHeading(String, int)}.
+	 */
+	static final int BOX_HEADING_LEVEL = 2;
+
+	/** The level of the heading of a box inside a box, see {@link #addContentBox(HTMLNode, String)}. */
+	static final int INNER_BOX_HEADING_LEVEL = BOX_HEADING_LEVEL + 1;
+
+	/**
+	 * Gets the header of a box: A heading of the given level, so a screen reader can list the boxes of a page and jump to them.
+	 * freetalk.css shows it like the text of the header which the FProxy theme styles.
+	 *
+	 * @param level 2 for a box on the page, 3 for a box inside it, etc.
+	 */
+	static HTMLNode boxHeading(String title, int level) {
+		return boxHeading(new HTMLNode("#", title), level);
+	}
+
+	/** Gets the header of a box whose content is the given node, e.g. a label. See {@link #boxHeading(String, int)}. */
+	static HTMLNode boxHeading(HTMLNode content, int level) {
+		if(level < 1 || level > 6)
+			throw new IllegalArgumentException("Invalid heading level: " + level);
+		final HTMLNode heading = new HTMLNode("h" + level, "class", "box-title");
+		heading.addChild(content);
+		return heading;
+	}
+
+	/** Gets a box whose header is a heading of the given level, see {@link #boxHeading(String, int)}. */
+	static InfoboxNode getInfobox(PageMaker pageMaker, String title, int level) {
+		return pageMaker.getInfobox(boxHeading(title, level));
+	}
+
+	/**
+	 * Gets a box whose header is a heading of the given level with the given ID: The heading can name a group of controls of the box, see
+	 * {@link #addRadioGroup(HTMLNode, String)}.
+	 */
+	static InfoboxNode getInfobox(PageMaker pageMaker, String title, int level, String headingID) {
+		final HTMLNode heading = boxHeading(title, level);
+		heading.addAttribute("id", headingID);
+		return pageMaker.getInfobox(heading);
+	}
+
+	/** Gets an alert box whose header is a heading of the given level, see {@link #boxHeading(String, int)}. */
+	static InfoboxNode getAlertInfobox(PageMaker pageMaker, String title, int level) {
+		return pageMaker.getInfobox("infobox-alert", boxHeading(title, level));
+	}
+
+	/**
+	 * Adds the box to the parent.
+	 *
+	 * @return The content of the box: What is added to it is inside the div.infobox-content which the FProxy themes style, e.g. with a
+	 *         padding.
+	 */
+	static HTMLNode addInfobox(HTMLNode parent, InfoboxNode box) {
+		parent.addChild(box.outer);
+		return box.content;
+	}
+
+	/**
+	 * Adds a new InfoBox to the WebPage. Its header is a heading of level 2, see {@link #boxHeading(String, int)}.
 	 * 
 	 * @param title The title of the desired InfoBox
 	 * @return the contentNode of the newly created InfoBox
 	 */
 	protected final HTMLNode addContentBox(String title) {
-		InfoboxNode infobox = mPM.getInfobox(title);
-		HTMLNode box = infobox.outer;
-		mContentNode.addChild(box);
-		return infobox.content;
+		return addInfobox(mContentNode, getInfobox(mPM, title, BOX_HEADING_LEVEL));
 	}
 	
 	/**
-	 * Get a new Infobox but do not add it to the page. Can be used for putting Infoboxes inside Infoboxes.
+	 * Adds a new Infobox to the given node, e.g. inside another Infobox: Its header is a heading of level 3, see
+	 * {@link #boxHeading(String, int)}.
 	 * @param title The title of the desired Infobox
 	 * @return the contentNode of the newly created Infobox
 	 */
-	protected final HTMLNode getContentBox(String title) {
-		InfoboxNode infobox = mPM.getInfobox(title);
-		return infobox.outer;
+	protected final HTMLNode addContentBox(HTMLNode parent, String title) {
+		return addContentBox(parent, title, INNER_BOX_HEADING_LEVEL);
+	}
+
+	/**
+	 * Adds a new Infobox to the given node, whose header is a heading of the given level, see {@link #boxHeading(String, int)}: 2 for a
+	 * box on the page, 4 for a box in a box in a box.
+	 * @return the contentNode of the newly created Infobox
+	 */
+	protected final HTMLNode addContentBox(HTMLNode parent, String title, int headingLevel) {
+		return addInfobox(parent, getInfobox(mPM, title, headingLevel));
 	}
 	
 	/**
-	 * Get a new Infobox whose header is the label of the form control with the given ID: A click on the header focuses the control,
-	 * and a screen reader reads the header with it. Do not add it to the page, see {@link #getContentBox(String)}.
+	 * Adds a new Infobox to the given node, whose heading, of level 3, has the given ID: The heading can name a group of controls of the
+	 * box, see {@link #addRadioGroup(HTMLNode, String)}.
+	 * @return the contentNode of the newly created Infobox
 	 */
-	protected final HTMLNode getLabelledContentBox(String title, String controlID) {
-		return getLabelledInfobox(mPM, title, controlID).outer;
+	protected final HTMLNode addContentBoxWithHeadingID(HTMLNode parent, String title, String headingID) {
+		return addInfobox(parent, getInfobox(mPM, title, INNER_BOX_HEADING_LEVEL, headingID));
+	}
+	
+	/**
+	 * Adds a new Infobox to the given node, whose header is the label of the form control with the given ID: A click on the header
+	 * focuses the control, and a screen reader reads the header with it. The header is a heading of level 3, the box is inside the box
+	 * of the form, see {@link #addContentBox(HTMLNode, String)}.
+	 * @return the contentNode of the newly created Infobox
+	 */
+	protected final HTMLNode addLabelledContentBox(HTMLNode parent, String title, String controlID) {
+		return addInfobox(parent, getLabelledInfobox(mPM, title, controlID, INNER_BOX_HEADING_LEVEL));
 	}
 
-	static InfoboxNode getLabelledInfobox(PageMaker pageMaker, String title, String controlID) {
-		return pageMaker.getInfobox(new HTMLNode("label", "for", controlID, title));
+	/**
+	 * Gets a box whose header is a heading of the given level, see {@link #boxHeading(String, int)}, which holds the label of the form
+	 * control with the given ID.
+	 */
+	static InfoboxNode getLabelledInfobox(PageMaker pageMaker, String title, String controlID, int level) {
+		return pageMaker.getInfobox(boxHeading(new HTMLNode("label", "for", controlID, title), level));
 	}
 
 	/**
@@ -226,6 +305,17 @@ public abstract class WebPageImpl implements WebPage {
 	}
 
 	/**
+	 * Adds a group for radio buttons, named by the element with the given ID, e.g. the heading of their box: A screen reader announces
+	 * the name of the group with the radio button which gets the focus. Unlike a fieldset, it does not repeat the heading with a legend.
+	 *
+	 * @return The group, to which the radio buttons are added, see {@link #addLabelledInput(HTMLNode, String, String, String, boolean,
+	 *         String)}.
+	 */
+	static HTMLNode addRadioGroup(HTMLNode parent, String labelID) {
+		return parent.addChild("div", new String[] { "role", "aria-labelledby" }, new String[] { "radiogroup", labelID });
+	}
+
+	/**
 	 * Adds a label and the text input which it names: A click on the label focuses the input, and a screen reader reads the label with
 	 * it. The ID of the input is its name.
 	 *
@@ -236,13 +326,17 @@ public abstract class WebPageImpl implements WebPage {
 		return parent.addChild("input", new String[] { "type", "name", "id", "size", "value" }, new String[] { "text", name, name, size, value });
 	}
 
-	protected final HTMLNode getAlertBox(String title) {
-		InfoboxNode infobox = mPM.getInfobox("infobox-alert", title);
-		return infobox.outer;
+	/**
+	 * Adds an alert box to the given node, e.g. inside a box: Its header is a heading of level 3, see {@link #boxHeading(String, int)}.
+	 * @return The content of the box.
+	 */
+	protected final HTMLNode addAlertBox(HTMLNode parent, String title) {
+		return addInfobox(parent, getAlertInfobox(mPM, title, INNER_BOX_HEADING_LEVEL));
 	}
 	
+	/** Adds an alert box to the page: Its header is a heading of level 2, see {@link #boxHeading(String, int)}. */
 	protected final HTMLNode addAlertBox(String title) {
-		return mPM.getInfobox("infobox-alert", title, mContentNode);
+		return addInfobox(mContentNode, getAlertInfobox(mPM, title, BOX_HEADING_LEVEL));
 	}
 	
 	protected HTMLNode addFormChild(HTMLNode parentNode, String target, String name) {

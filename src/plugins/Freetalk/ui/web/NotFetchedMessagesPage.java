@@ -47,11 +47,9 @@ public class NotFetchedMessagesPage extends WebPageImpl {
 		// Messages table
 		HTMLNode messagesTable = messagesBox.addChild("div", "class", "table-scroll").addChild("table", "class", "messages-table");
 		
-		// TODO: The CSS file does not contain any code for this page yet. Implement it (copypaste from BoardPage CSS)
-		
-		// Tell the browser the table columns and their sizes. 
+		// Tell the browser the table columns, freetalk.css sets their sizes
 		HTMLNode colgroup = messagesTable.addChild("colgroup");
-			colgroup.addChild("col", "width", "100%"); // URI, specifying the size only in CSS does not work.
+			colgroup.addChild("col", "class", "wide-column"); // URI, as wide as the other columns allow, see freetalk.css
 			colgroup.addChild("col"); // Author
 			colgroup.addChild("col"); // Trust
 			colgroup.addChild("col"); // Date

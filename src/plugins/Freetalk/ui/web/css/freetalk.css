@@ -2,24 +2,48 @@
 
 /* General stuff */
 
-.freetalk * .button-row {
-	float: left;
-	margin-right: 1ex;
+/*
+ * A row of buttons, each in its own form: BoardPage, SelectBoardsPage, DeleteEmptyBoardsPage, the rating buttons of ThreadPage. A flex
+ * row which wraps on a small screen and stays inside its box, in the order of the HTML, which is also the order of the keyboard focus.
+ */
+.freetalk .button-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5ex 1ex;
+	margin-bottom: 0.5em;
 }
 
-.freetalk * .button-row-button {
-	float: left;
-	display: inline;
+.freetalk .button-row form {
+	margin: 0;
 }
 
-/* After a row of floating buttons */
-.freetalk .clear {
-	clear: both;
+/* The text of a button wraps if the button is wider than a small screen */
+.freetalk .button-row > * {
+	max-width: 100%;
+}
+
+.freetalk .button-row input[type="submit"] {
+	max-width: 100%;
+	white-space: normal;
 }
 
 /* What the user entered in a form is wrong */
 .freetalk .form-error {
 	color: red;
+}
+
+/*
+ * The header of a box is a heading, see WebPageImpl.boxHeading(): It looks like the text of the header, which the FProxy theme styles,
+ * instead of the size and margins of a heading.
+ */
+.freetalk .infobox-header .box-title {
+	font: inherit;
+	margin: 0;
+	padding: 0;
+	border-style: none;
+	background: transparent;
+	color: inherit;
 }
 
 /* The text of a new thread or reply: as wide as the page allows, cols="80" is the maximum */
@@ -51,6 +75,14 @@
 	display: inline-block;
 	text-align: center;
 	margin: 0 1ex 1ex 0;
+}
+
+/*
+ * BoardPage: the title, OutboxPage: the title, NotFetchedMessagesPage: the URI. The column takes the width which the other columns,
+ * whose content does not wrap, leave.
+ */
+.freetalk col.wide-column {
+	width: 100%;
 }
 
 /* Not fetched messages page */ 
@@ -136,19 +168,9 @@
 
 /* Threads page */
 
-.freetalk * .threads .button-row .new-thread-button {
-	float: left;
-}
-.freetalk * .threads .button-row .mark-all-read-button {
-	float: right;
-}
-
-.freetalk * .threads .button-row .mark-all-unread-button {
-	float: right;
-}
-
-.freetalk * .threads .button-row .show-not-fetched-button {
-	float: right;
+/* The button for a new thread on the left, the others on the right, or below it if there is no room */
+.freetalk .threads .button-row .new-thread-button {
+	margin-right: auto;
 }
 
 .freetalk * .threads .threads-table {
@@ -311,6 +333,13 @@
 	float: right;
 }
 
+/* The rating buttons: on the left of the title, beside the date */
+.freetalk .message .title .button-row {
+	float: left;
+	margin-right: 1ex;
+	margin-bottom: 0;
+}
+
 .freetalk .post .body {
 	padding: 0.4em;
 	overflow-wrap: break-word;
@@ -371,6 +400,89 @@
 	background-color: rgba(128, 128, 128, 0.15);
 	border-radius: 0.2em;
 	padding: 0 0.2em;
+}
+
+/*
+ * Headings of the text, spans with role="heading", see ThreadPage.addHeading(). heading-1 is "#" in the text, below the title of the
+ * message: smaller than the headings of the page.
+ */
+.freetalk .message .body .content .heading {
+	display: block;
+	font-weight: bold;
+	line-height: 1.25;
+	margin-top: 0.6em;
+	margin-bottom: 0.3em;
+}
+
+.freetalk .message .body .content .heading-1 {
+	font-size: 1.5em;
+	border-bottom: 1px solid rgba(128, 128, 128, 0.4);
+}
+
+.freetalk .message .body .content .heading-2 {
+	font-size: 1.3em;
+	border-bottom: 1px solid rgba(128, 128, 128, 0.4);
+}
+
+.freetalk .message .body .content .heading-3 {
+	font-size: 1.15em;
+}
+
+.freetalk .message .body .content .heading-4 {
+	font-size: 1.05em;
+}
+
+.freetalk .message .body .content .heading-5 {
+	font-size: 1em;
+}
+
+.freetalk .message .body .content .heading-6 {
+	font-size: 0.95em;
+	opacity: 0.85;
+}
+
+/* Horizontal rule of the text: a span with role="separator" */
+.freetalk .message .body .content .rule {
+	display: block;
+	border-top: 1px solid rgba(128, 128, 128, 0.6);
+	margin-top: 0.8em;
+	margin-bottom: 0.8em;
+}
+
+/*
+ * Lists of the text: spans with role="list" and role="listitem", see ThreadPage.addList(). The marker, a bullet or the number, is
+ * left of the content of the item, which nested lists indent further.
+ */
+.freetalk .message .body .content .list {
+	display: block;
+	margin-top: 0.3em;
+	margin-bottom: 0.3em;
+}
+
+.freetalk .message .body .content .list .list {
+	margin-top: 0;
+	margin-bottom: 0;
+}
+
+.freetalk .message .body .content .list-item {
+	display: flex;
+}
+
+.freetalk .message .body .content .list-item .marker {
+	flex: none;
+	min-width: 1.5em;
+	padding-right: 0.4em;
+	text-align: right;
+}
+
+.freetalk .message .body .content .list-item .item {
+	display: block;
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.freetalk .message .body .content .list-item .task {
+	margin-right: 0.3em;
 }
 
 .freetalk .message .body .error {

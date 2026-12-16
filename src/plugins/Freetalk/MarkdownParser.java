@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 import plugins.Freetalk.Quoting.TextElement;
 import plugins.Freetalk.Quoting.TextElementType;
 import freenet.keys.FreenetURI;
+import freenet.support.HTMLEntities;
 import freenet.support.URLEncoder;
 
 /**
@@ -25,6 +26,7 @@ import freenet.support.URLEncoder;
  * <li>{@code *emphasis*} and {@code _emphasis_}: {@link TextElementType#Italic}. An {@code _} inside a word, as in
  * {@code snake_case}, is text.</li>
  * <li>{@code **strong**} and {@code __strong__}: {@link TextElementType#Bold}.</li>
+ * <li>{@code ~~strikethrough~~} (GFM): {@link TextElementType#Strikethrough}. A single {@code ~}, or three, is text.</li>
  * <li>{@code `code`}: {@link TextElementType#InlineCode}. Fenced blocks (lines of three or more {@code `} or
  * {@code ~}) and indented blocks (four spaces or a tab, after a blank line): {@link TextElementType#Code}. The content
  * of code is not parsed.</li>
@@ -32,13 +34,32 @@ import freenet.support.URLEncoder;
  * without {@code >} ends the quote: unlike CommonMark there are no "lazy" continuation lines, as in the quotes of
  * e-mail and NNTP.</li>
  * <li>{@code [text](URI)}: {@link TextElementType#Link}, {@code ![alt](URI)}: {@link TextElementType#Image},
- * {@code <URI>} and Freenet keys written as text ({@code CHK@}, {@code SSK@}, {@code USK@}, {@code KSK@}):
- * {@link TextElementType#Link}. The URI is in the attribute {@value #URI}, the alternative text of an image in
+ * {@code <URI>}, Freenet keys written as text ({@code CHK@}, {@code SSK@}, {@code USK@}, {@code KSK@}) and, as
+ * in GFM, web addresses written as text ({@code http://}, {@code https://}, {@code www.}): {@link TextElementType#Link}.
+ * E-mail addresses are text: there are no {@code mailto:} links. The URI is in the attribute {@value #URI}, the alternative text of an image in
  * {@value #ALT}, the text of a link in the children of the element. Only Freenet keys and {@code http(s)} URIs make
  * links: any other URI, such as {@code javascript:}, leaves the whole construct as text.</li>
- * <li>A backslash before an ASCII punctuation character makes it text: {@code \*} is a {@code *}.</li>
+ * <li>A backslash before an ASCII punctuation character makes it text: {@code \*} is a {@code *}. A backslash at the end
+ * of a line, which CommonMark makes a line break, is removed: every line break is kept anyway.</li>
+ * <li>HTML entities, named ({@code &amp;copy;}, those of HTML 4) or numeric ({@code &amp;#169;},
+ * {@code &amp;#xA9;}), are decoded into the character, which stays text.</li>
+ * <li>Headings: a line which starts with 1 to 6 {@code #} and a space, or a line of text followed by a line of at least
+ * three {@code =} (level 1) or {@code -} (level 2): {@link TextElementType#Heading}, with its level in
+ * {@value #LEVEL}. A closing sequence of {@code #} is removed. Unlike CommonMark, an underline of one or two
+ * characters is text, so that the "--" of a signature does not make a heading of the line before it.</li>
+ * <li>A line of three or more {@code -}, {@code *} or {@code _}, maybe separated by spaces:
+ * {@link TextElementType#Rule}.</li>
+ * <li>Lists: lines which start with {@code *}, {@code -} or {@code +} and a space, or with a number of up to 9 digits
+ * and {@code .} or {@code )}: {@link TextElementType#List} of {@link TextElementType#ListItem}s. A list is ordered if
+ * it has the attribute {@value #START}, the number of its first item: the next items are numbered from it, whatever
+ * their number in the text, as in CommonMark. A line indented as far as the text after the marker continues the item,
+ * a nested list included. A line which is less indented and is not an item of the same kind ends the list: as in
+ * quotes there are no "lazy" continuation lines. A list only interrupts a paragraph if its first item is not empty and
+ * is a bullet or starts at 1, so that "In
+1986. we" stays text. An item which starts with {@code [ ]} or
+ * {@code [x]} is a task: the attribute {@value #CHECKED} is "false" or "true".</li>
  * </ul>
- * Everything else, among which headings, lists, rules and tables, is text, and stays as typed. Each line break of the
+ * Everything else, among which tables, is text, and stays as typed. Each line break of the
  * text is kept: the renderer shows it. Raw HTML is never interpreted: it is text, which the renderer escapes.
  *
  * <h3>Quotes of messages</h3>
@@ -65,6 +86,15 @@ public final class MarkdownParser {
 
 	/** Attribute of {@link TextElementType#Image}: the alternative text. */
 	public static final String ALT = "alt";
+
+	/** Attribute of {@link TextElementType#Heading}: its level, from "1" ({@code #}) to "6" ({@code ######}). */
+	public static final String LEVEL = "level";
+
+	/** Attribute of an ordered {@link TextElementType#List}: the number of its first item. A bullet list has none. */
+	public static final String START = "start";
+
+	/** Attribute of a {@link TextElementType#ListItem} which is a task: "true" if it is done, else "false". */
+	public static final String CHECKED = "checked";
 
 	/** Attribute of {@link TextElementType#Quote}: the Freetalk address, or name, of the author of the quoted text. */
 	public static final String AUTHOR = "author";
@@ -209,6 +239,47 @@ public final class MarkdownParser {
 				continue;
 			}
 
+			final int level = atxHeadingLevel(line);
+			if(level > 0) {
+				flushText(result, textLines, depth, true);
+				result.add(heading(level, atxHeadingContent(line, level), depth));
+				++i;
+				continue;
+			}
+
+			final int underline = setextUnderlineLevel(line);
+			if(underline > 0 && !textLines.isEmpty() && !isBlank(textLines.get(textLines.size() - 1))) {
+				// The heading is the paragraph before the underline: the lines after the last blank line.
+				int start = textLines.size();
+				while(start > 0 && !isBlank(textLines.get(start - 1)))
+					--start;
+				final StringBuilder content = new StringBuilder();
+				for(int j = start; j < textLines.size(); ++j) {
+					if(j > start)
+						content.append('\n');
+					content.append(textLines.get(j).trim());
+				}
+				textLines.subList(start, textLines.size()).clear();
+				flushText(result, textLines, depth, true);
+				result.add(heading(underline, content.toString(), depth));
+				++i;
+				continue;
+			}
+
+			if(isRule(line)) {
+				flushText(result, textLines, depth, true);
+				result.add(new TextElement(TextElementType.Rule));
+				++i;
+				continue;
+			}
+
+			final ListMarker marker = depth < MAX_DEPTH ? ListMarker.parse(expandIndentation(line)) : null;
+			if(marker != null && (!endsWithParagraph(textLines) || marker.canInterruptParagraph())) {
+				flushText(result, textLines, depth, true);
+				i = parseList(lines, i, marker, depth, result);
+				continue;
+			}
+
 			textLines.add(line);
 			++i;
 		}
@@ -260,6 +331,252 @@ public final class MarkdownParser {
 			result.addAll(new InlineParser(text.toString()).parse(depth));
 		}
 		lines.clear();
+	}
+
+	/**
+	 * Parses the list whose first item starts at line i, and adds it to the result.
+	 * @return The index of the first line after the list.
+	 */
+	private static int parseList(List<String> lines, int i, ListMarker first, int depth, List<TextElement> result) {
+		final TextElement list = new TextElement(TextElementType.List);
+		if(first.start >= 0)
+			list.mAttributes.put(START, Long.toString(first.start));
+
+		ListMarker item = first;
+		List<String> itemLines = new ArrayList<String>();
+		itemLines.add(first.content);
+		int j = i + 1;
+		while(j < lines.size()) {
+			final String line = expandIndentation(lines.get(j));
+			if(isBlank(line)) {
+				// Blank lines belong to the list if it goes on after them.
+				int next = j;
+				while(next < lines.size() && isBlank(lines.get(next)))
+					++next;
+				if(next >= lines.size() || continuesList(expandIndentation(lines.get(next)), item, first) == null)
+					break;
+				for(; j < next; ++j)
+					itemLines.add("");
+				continue;
+			}
+
+			final ListMarker next = continuesList(line, item, first);
+			if(next == null)
+				break;
+			if(next == item)
+				itemLines.add(line.substring(item.contentOffset));
+			else {
+				list.mChildren.add(listItem(itemLines, depth));
+				item = next;
+				itemLines = new ArrayList<String>();
+				itemLines.add(next.content);
+			}
+			++j;
+		}
+		list.mChildren.add(listItem(itemLines, depth));
+		result.add(list);
+		return j;
+	}
+
+	/**
+	 * @param line A line which is not blank, after the given item of the list which starts with the given first item.
+	 * @return The given item if the line continues it, the marker of the next item if the line starts it, or null if the line
+	 *     ends the list.
+	 */
+	private static ListMarker continuesList(String line, ListMarker item, ListMarker first) {
+		int indentation = 0;
+		while(indentation < line.length() && line.charAt(indentation) == ' ')
+			++indentation;
+		if(indentation >= item.contentOffset)
+			return item;
+		if(isRule(line))
+			return null;
+		final ListMarker next = ListMarker.parse(line);
+		return next != null && next.isSameKind(first) ? next : null;
+	}
+
+	private static TextElement listItem(List<String> lines, int depth) {
+		final TextElement item = new TextElement(TextElementType.ListItem);
+		int end = lines.size();
+		while(end > 0 && isBlank(lines.get(end - 1)))
+			--end;
+		final List<String> content = new ArrayList<String>(lines.subList(0, end));
+		if(!content.isEmpty()) {
+			final String first = content.get(0);
+			if(first.length() >= 3 && first.charAt(0) == '[' && first.charAt(2) == ']' && "xX ".indexOf(first.charAt(1)) >= 0
+					&& (first.length() == 3 || first.charAt(3) == ' ' || first.charAt(3) == '\t')) {
+				item.mAttributes.put(CHECKED, Boolean.toString(first.charAt(1) != ' '));
+				content.set(0, first.substring(Math.min(4, first.length())));
+			}
+		}
+		item.mChildren.addAll(parseBlocks(content, depth + 1));
+		return item;
+	}
+
+	/** @return True if the last line is the line of a paragraph, which is not blank. */
+	private static boolean endsWithParagraph(List<String> textLines) {
+		return !textLines.isEmpty() && !isBlank(textLines.get(textLines.size() - 1));
+	}
+
+	/** @return The line with each tab of its indentation replaced by the spaces up to the next multiple of 4 columns. */
+	private static String expandIndentation(String line) {
+		if(line.indexOf('\t') < 0)
+			return line;
+		final StringBuilder expanded = new StringBuilder(line.length() + 8);
+		int i = 0;
+		for(; i < line.length() && (line.charAt(i) == ' ' || line.charAt(i) == '\t'); ++i) {
+			if(line.charAt(i) == ' ')
+				expanded.append(' ');
+			else {
+				do
+					expanded.append(' ');
+				while(expanded.length() % 4 != 0);
+			}
+		}
+		return expanded.append(line, i, line.length()).toString();
+	}
+
+	/** The marker at the start of the first line of an item of a list: "* ", "- ", "+ ", "1. " or "1) ". */
+	private static final class ListMarker {
+
+		/** The bullet character, or the "." or ")" after the number. */
+		final char kind;
+
+		/** The number of an item of an ordered list, else -1. */
+		final long start;
+
+		/** The column of the text of the item: the lines which continue the item are indented as far. */
+		final int contentOffset;
+
+		/** The text of the item on the line of the marker. */
+		final String content;
+
+		private ListMarker(char kind, long start, int contentOffset, String content) {
+			this.kind = kind;
+			this.start = start;
+			this.contentOffset = contentOffset;
+			this.content = content;
+		}
+
+		/** @param line A line whose indentation has no tab, see {@link MarkdownParser#expandIndentation(String)}. */
+		static ListMarker parse(String line) {
+			final int indentation = indentation(line);
+			if(indentation < 0 || indentation >= line.length())
+				return null;
+			int i = indentation;
+			final char c = line.charAt(i);
+			final char kind;
+			long start = -1;
+			if(c == '*' || c == '-' || c == '+') {
+				kind = c;
+				++i;
+			} else {
+				while(i < line.length() && i - indentation < 9 && line.charAt(i) >= '0' && line.charAt(i) <= '9')
+					++i;
+				if(i == indentation || i >= line.length() || (line.charAt(i) != '.' && line.charAt(i) != ')'))
+					return null;
+				start = Long.parseLong(line.substring(indentation, i));
+				kind = line.charAt(i);
+				++i;
+			}
+			if(i < line.length() && line.charAt(i) != ' ' && line.charAt(i) != '\t')
+				return null;
+
+			int text = i;
+			while(text < line.length() && line.charAt(text) == ' ')
+				++text;
+			// After a tab, or more than 4 spaces (the item starts with indented code), the text starts after one blank.
+			if(text >= line.length() || line.charAt(i) == '\t' || text - i > 4)
+				return new ListMarker(kind, start, i + 1, line.substring(Math.min(i + 1, line.length())));
+			return new ListMarker(kind, start, text, line.substring(text));
+		}
+
+		/** @return True if this item continues the list which starts with the other one: the same bullet, or "." or ")". */
+		boolean isSameKind(ListMarker other) {
+			return kind == other.kind;
+		}
+
+		/** As in CommonMark: so that "In\n1986. we" stays a paragraph, only an item which is not empty, and is a bullet or "1", can. */
+		boolean canInterruptParagraph() {
+			return !isBlank(content) && (start < 0 || start == 1);
+		}
+	}
+
+	private static TextElement heading(int level, String content, int depth) {
+		final TextElement heading = new TextElement(TextElementType.Heading);
+		heading.mAttributes.put(LEVEL, Integer.toString(level));
+		if(!content.isEmpty())
+			heading.mChildren.addAll(new InlineParser(content).parse(depth));
+		return heading;
+	}
+
+	/** @return The number of spaces at the start of the line, if it is at most 3, else -1. */
+	private static int indentation(String line) {
+		int i = 0;
+		while(i < line.length() && line.charAt(i) == ' ')
+			++i;
+		return i <= 3 ? i : -1;
+	}
+
+	/** @return The level of the heading which the line is, as "## Heading", or 0 if it is none. */
+	private static int atxHeadingLevel(String line) {
+		final int start = indentation(line);
+		if(start < 0)
+			return 0;
+		int i = start;
+		while(i < line.length() && line.charAt(i) == '#')
+			++i;
+		final int level = i - start;
+		if(level < 1 || level > 6)
+			return 0;
+		return i == line.length() || line.charAt(i) == ' ' || line.charAt(i) == '\t' ? level : 0;
+	}
+
+	/** @return The text of a heading "## Heading ##": without the "#" around it, and without the spaces around it. */
+	private static String atxHeadingContent(String line, int level) {
+		String content = line.substring(line.indexOf('#') + level).trim();
+		int end = content.length();
+		while(end > 0 && content.charAt(end - 1) == '#')
+			--end;
+		// The closing "#" must follow a space: in "# C#" it is part of the text.
+		if(end == 0 || content.charAt(end - 1) == ' ' || content.charAt(end - 1) == '\t')
+			content = content.substring(0, end).trim();
+		return content;
+	}
+
+	/** @return 1 if the line underlines a heading with "===", 2 with "---", else 0. At least 3 characters are needed. */
+	private static int setextUnderlineLevel(String line) {
+		final int start = indentation(line);
+		if(start < 0)
+			return 0;
+		final String underline = line.trim();
+		if(underline.length() < 3)
+			return 0;
+		final char c = underline.charAt(0);
+		if((c != '=' && c != '-') || !isRepeated(underline, c))
+			return 0;
+		return c == '=' ? 1 : 2;
+	}
+
+	/** @return True if the line is a horizontal rule: three or more "-", "*" or "_", maybe separated by spaces. */
+	private static boolean isRule(String line) {
+		if(indentation(line) < 0)
+			return false;
+		final String rule = line.trim();
+		if(rule.isEmpty())
+			return false;
+		final char c = rule.charAt(0);
+		if(c != '-' && c != '*' && c != '_')
+			return false;
+		int count = 0;
+		for(int i = 0; i < rule.length(); ++i) {
+			final char d = rule.charAt(i);
+			if(d == c)
+				++count;
+			else if(d != ' ' && d != '\t')
+				return false;
+		}
+		return count >= 3;
 	}
 
 	private static TextElement codeBlock(String code) {
@@ -331,7 +648,7 @@ public final class MarkdownParser {
 		 * For each kind of closing delimiter of emphasis ("*", "**", "_", "__") and each index i: the start of the first
 		 * run of the delimiter character, starting at or after i, which can close that kind, else -1.
 		 */
-		private final int[][] nextCloser = new int[4][];
+		private final int[][] nextCloser = new int[KINDS][];
 
 		/** For the start of a run of delimiter characters ("*" or "_"): the index after the run. */
 		private final int[] runEnd;
@@ -419,19 +736,24 @@ public final class MarkdownParser {
 			}
 		}
 
-		/** Kind of closing delimiter: 0 = "*", 1 = "**", 2 = "_", 3 = "__". */
+		/** Number of kinds of closing delimiters, see {@link #kind(char, int)}. */
+		private static final int KINDS = 5;
+
+		/** Kind of closing delimiter: 0 = "*", 1 = "**", 2 = "_", 3 = "__", 4 = "~~". */
 		private static int kind(char c, int length) {
+			if(c == '~')
+				return 4;
 			return (c == '*' ? 0 : 2) + (length == 2 ? 1 : 0);
 		}
 
 		private void findClosers() {
-			for(int k = 0; k < 4; ++k) {
+			for(int k = 0; k < KINDS; ++k) {
 				nextCloser[k] = new int[n + 1];
 				nextCloser[k][n] = -1;
 			}
 			// Runs from the end, so that each index gets the first closer after it.
 			int i = n;
-			final int[] next = { -1, -1, -1, -1 };
+			final int[] next = { -1, -1, -1, -1, -1 };
 			while(i > 0) {
 				final int end = i;
 				final char c = s.charAt(end - 1);
@@ -443,13 +765,17 @@ public final class MarkdownParser {
 					final int length = end - start;
 					// An index inside the run gets the closers after the run: the run starts before it.
 					for(int j = end - 1; j > start; --j) {
-						for(int k = 0; k < 4; ++k)
+						for(int k = 0; k < KINDS; ++k)
 							nextCloser[k][j] = next[k];
 					}
 					// Right-flanking: not after a blank. An "_" closer must not be followed by a letter or digit.
 					final boolean canClose = start > 0 && !Character.isWhitespace(s.charAt(start - 1))
-						&& (c == '*' || end >= n || !Character.isLetterOrDigit(s.charAt(end)));
-					if(canClose) {
+						&& (c != '_' || end >= n || !Character.isLetterOrDigit(s.charAt(end)));
+					if(canClose && c == '~') {
+						// Only a run of exactly 2 is strikethrough.
+						if(length == 2)
+							next[kind(c, 2)] = start;
+					} else if(canClose) {
 						// A run of exactly 2 only closes strong emphasis: "*a **b** c*" is emphasis around strong.
 						if(length != 2)
 							next[kind(c, 1)] = start;
@@ -457,7 +783,7 @@ public final class MarkdownParser {
 							next[kind(c, 2)] = start;
 					}
 				}
-				for(int k = 0; k < 4; ++k)
+				for(int k = 0; k < KINDS; ++k)
 					nextCloser[k][start] = next[k];
 				i = start;
 			}
@@ -465,7 +791,7 @@ public final class MarkdownParser {
 
 		private boolean isDelimiter(int i) {
 			final char c = s.charAt(i);
-			return (c == '*' || c == '_') && !escaped[i] && !inCodeSpan[i];
+			return (c == '*' || c == '_' || c == '~') && !escaped[i] && !inCodeSpan[i];
 		}
 
 		List<TextElement> parse(int depth) {
@@ -489,6 +815,20 @@ public final class MarkdownParser {
 					text.append(s.charAt(i + 1));
 					i += 2;
 					continue;
+				}
+
+				// A line break, which the line break after it shows.
+				if(c == '\\' && i + 1 < end && s.charAt(i + 1) == '\n' && !inCodeSpan[i]) {
+					++i;
+					continue;
+				}
+
+				if(c == '&' && !inCodeSpan[i]) {
+					final int after = decodeEntity(text, i, end);
+					if(after >= 0) {
+						i = after;
+						continue;
+					}
 				}
 
 				if(c == '`') {
@@ -531,9 +871,17 @@ public final class MarkdownParser {
 					}
 				}
 
-				if((c == '*' || c == '_') && !escaped[i] && !inCodeSpan[i]) {
+				if((c == '*' || c == '_' || c == '~') && !escaped[i] && !inCodeSpan[i]) {
 					i = parseEmphasis(result, text, i, end, depth, inLink);
 					continue;
+				}
+
+				if(!inLink && (c == 'h' || c == 'H' || c == 'w' || c == 'W')) {
+					final int after = parseWebAddress(result, text, i, end);
+					if(after >= 0) {
+						i = after;
+						continue;
+					}
 				}
 
 				if(!inLink && (c == 'C' || c == 'S' || c == 'U' || c == 'K')) {
@@ -562,9 +910,18 @@ public final class MarkdownParser {
 
 			// Left-flanking: followed by a non-blank. An "_" opener must not follow a letter or digit.
 			final boolean canOpen = run < end && !Character.isWhitespace(s.charAt(run))
-				&& (c == '*' || i == 0 || !Character.isLetterOrDigit(s.charAt(i - 1)));
+				&& (c != '_' || i == 0 || !Character.isLetterOrDigit(s.charAt(i - 1)));
 
-			if(canOpen) {
+			if(canOpen && c == '~') {
+				final int closerStart = length == 2 ? nextCloser[kind(c, 2)][run] : -1;
+				if(closerStart > run && closerStart + 2 <= end) {
+					flush(result, text);
+					final TextElement element = new TextElement(TextElementType.Strikethrough);
+					element.mChildren.addAll(parse(run, closerStart, depth + 1, inLink));
+					result.add(element);
+					return closerStart + 2;
+				}
+			} else if(canOpen) {
 				for(int delimiter = Math.min(length, 2); delimiter >= 1; --delimiter) {
 					final int closerStart = nextCloser[kind(c, delimiter)][i + delimiter];
 					if(closerStart < 0 || closerStart >= end)
@@ -642,8 +999,10 @@ public final class MarkdownParser {
 			link.mAttributes.put(URI, uri);
 			if(image) {
 				final StringBuilder alt = new StringBuilder();
-				for(int j = open + 1; j < close; )
-					j = appendUnescaped(alt, j);
+				for(int j = open + 1; j < close; ) {
+					final int after = s.charAt(j) == '&' ? decodeEntity(alt, j, close) : -1;
+					j = after >= 0 ? after : appendUnescaped(alt, j);
+				}
 				link.mAttributes.put(ALT, alt.toString());
 			} else
 				link.mChildren.addAll(parse(open + 1, close, depth + 1, true));
@@ -686,6 +1045,119 @@ public final class MarkdownParser {
 			flush(result, text);
 			result.add(link(s.substring(i, keyEnd)));
 			return keyEnd;
+		}
+
+		/**
+		 * Parses a web address written as text, as the extended autolinks of GFM: "http://", "https://" or "www.", after a blank, "(",
+		 * or a delimiter of emphasis, then a domain with a dot, then anything up to a blank or a "&lt;". The punctuation at the end,
+		 * and a ")" which does not close a "(" of the address, are not part of it.
+		 * @return The index after it, or -1 if there is none at i.
+		 */
+		private int parseWebAddress(List<TextElement> result, StringBuilder text, int i, int end) {
+			if(i > 0 && !Character.isWhitespace(s.charAt(i - 1)) && "(*_~".indexOf(s.charAt(i - 1)) < 0)
+				return -1;
+			final boolean www = regionMatchesIgnoreCase(i, end, "www.");
+			final int domainStart;
+			if(www)
+				domainStart = i + 4;
+			else if(regionMatchesIgnoreCase(i, end, "http://"))
+				domainStart = i + 7;
+			else if(regionMatchesIgnoreCase(i, end, "https://"))
+				domainStart = i + 8;
+			else
+				return -1;
+
+			final int limit = Math.min(end, i + MAX_URI_LENGTH);
+			int domainEnd = domainStart;
+			while(domainEnd < limit && (Character.isLetterOrDigit(s.charAt(domainEnd)) || "-_.".indexOf(s.charAt(domainEnd)) >= 0))
+				++domainEnd;
+			int addressEnd = domainEnd;
+			// The dots at the end of the domain may end the sentence.
+			while(domainEnd > domainStart && s.charAt(domainEnd - 1) == '.')
+				--domainEnd;
+			if(domainEnd == domainStart || s.charAt(domainStart) == '.' || s.substring(domainStart, domainEnd).indexOf('.') < 0)
+				return -1;
+
+			while(addressEnd < limit && !Character.isWhitespace(s.charAt(addressEnd)) && s.charAt(addressEnd) != '<'
+					&& !inCodeSpan[addressEnd])
+				++addressEnd;
+			if(addressEnd < end && addressEnd == limit)
+				return -1; // Too long
+			// Without the punctuation at the end, which ends the sentence, nor an unbalanced ")".
+			int open = count(i, addressEnd, '(');
+			int close = count(i, addressEnd, ')');
+			while(addressEnd > domainEnd) {
+				final char last = s.charAt(addressEnd - 1);
+				if("?!.,:*_~'\"".indexOf(last) >= 0)
+					--addressEnd;
+				else if(last == ')' && close > open) {
+					--addressEnd;
+					--close;
+				} else
+					break;
+			}
+			final String address = s.substring(i, addressEnd);
+			final String uri = www ? "http://" + address : address;
+			if(!isLinkable(uri))
+				return -1;
+
+			flush(result, text);
+			final TextElement link = link(uri);
+			if(www)
+				link.mChildren.add(text(address));
+			result.add(link);
+			return addressEnd;
+		}
+
+		private boolean regionMatchesIgnoreCase(int i, int end, String prefix) {
+			return end - i >= prefix.length() && s.regionMatches(true, i, prefix, 0, prefix.length());
+		}
+
+		private int count(int start, int end, char c) {
+			int count = 0;
+			for(int i = start; i < end; ++i) {
+				if(s.charAt(i) == c)
+					++count;
+			}
+			return count;
+		}
+
+		/**
+		 * Decodes the HTML entity at i, "&amp;name;", "&amp;#123;" or "&amp;#x7B;", and appends its character. A numeric entity of no
+		 * valid character, or of a control character, is U+FFFD, as in CommonMark.
+		 * @return The index after the entity, or -1 if there is none at i: the "&amp;" is text.
+		 */
+		private int decodeEntity(StringBuilder to, int i, int end) {
+			int j = i + 1;
+			if(j < end && s.charAt(j) == '#') {
+				++j;
+				final boolean hex = j < end && (s.charAt(j) == 'x' || s.charAt(j) == 'X');
+				if(hex)
+					++j;
+				final int digits = j;
+				while(j < end && j - digits < (hex ? 6 : 7) && Character.digit(s.charAt(j), hex ? 16 : 10) >= 0 && s.charAt(j) < 128)
+					++j;
+				if(j == digits || j >= end || s.charAt(j) != ';')
+					return -1;
+				final int codePoint = Integer.parseInt(s.substring(digits, j), hex ? 16 : 10);
+				if(codePoint == 0 || codePoint > Character.MAX_CODE_POINT || (codePoint >= 0xD800 && codePoint <= 0xDFFF)
+						|| Character.isISOControl(codePoint))
+					to.append('\uFFFD');
+				else
+					to.appendCodePoint(codePoint);
+				return j + 1;
+			}
+
+			while(j < end && j - i <= 32 && ((s.charAt(j) >= 'a' && s.charAt(j) <= 'z') || (s.charAt(j) >= 'A' && s.charAt(j) <= 'Z')
+					|| (j > i + 1 && s.charAt(j) >= '0' && s.charAt(j) <= '9')))
+				++j;
+			if(j == i + 1 || j >= end || s.charAt(j) != ';')
+				return -1;
+			final Character character = HTMLEntities.decodeMap.get(s.substring(i + 1, j));
+			if(character == null)
+				return -1;
+			to.append(character.charValue());
+			return j + 1;
 		}
 
 		/** Appends the character at i, or the one which it escapes. @return The index of the next character. */

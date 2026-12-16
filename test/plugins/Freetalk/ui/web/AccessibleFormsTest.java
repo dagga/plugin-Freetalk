@@ -22,10 +22,10 @@ public final class AccessibleFormsTest {
 
 	/** The subject and the text of a new thread or reply: The header of their box is their label. */
 	@Test public void testLabelledInfobox() {
-		final InfoboxNode box = WebPageImpl.getLabelledInfobox(PAGE_MAKER, "Subject", "ThreadSubject");
+		final InfoboxNode box = WebPageImpl.getLabelledInfobox(PAGE_MAKER, "Subject", "ThreadSubject", WebPageImpl.INNER_BOX_HEADING_LEVEL);
 		final HTMLNode header = box.outer.getChildren().get(0);
 		assertEquals("infobox-header", header.getAttribute("class"));
-		final HTMLNode label = header.getChildren().get(0);
+		final HTMLNode label = header.getChildren().get(0).getChildren().get(0); // In the heading of the box, see BoxHeadingsTest
 		assertEquals("label", label.getFirstTag());
 		assertEquals("ThreadSubject", label.getAttribute("for"));
 		assertTrue(label.generate(), label.generate().contains("Subject"));
@@ -46,6 +46,17 @@ public final class AccessibleFormsTest {
 
 		final HTMLNode unchecked = WebPageImpl.addLabelledInput(div, "radio", "RateMessage", "0", false, "Keep");
 		assertFalse(unchecked.getChildren().get(0).getAttributes().containsKey("checked"));
+	}
+
+	/** The settings: The title of a section is a heading for screen readers, it keeps the class which the themes style. */
+	@Test public void testSettingsSectionHeading() {
+		final HTMLNode form = new HTMLNode("form");
+		final HTMLNode heading = SettingsPage.addSectionHeading(form, "Global settings");
+		assertEquals("div", heading.getFirstTag());
+		assertEquals("configprefix", heading.getAttribute("class"));
+		assertEquals("heading", heading.getAttribute("role"));
+		assertEquals("3", heading.getAttribute("aria-level"));
+		assertTrue(heading.generate(), heading.generate().contains("Global settings"));
 	}
 
 	/** The settings: The short description is the label of the control, it keeps the class and title which the themes style. */

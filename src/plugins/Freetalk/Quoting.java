@@ -15,12 +15,22 @@ public class Quoting {
 		Quote,
 		Bold,
 		Italic,
+		/** Struck-through text: {@code ~~text~~}. */
+		Strikethrough,
 		/** A block of code: shown as a block, in a monospaced font. */
 		Code,
 		/** Code within a line of text. */
 		InlineCode,
 		Link,
-		Image;
+		Image,
+		/** A heading, whose level is in the attribute {@link MarkdownParser#LEVEL}. */
+		Heading,
+		/** A horizontal rule, without children. */
+		Rule,
+		/** A list, whose children are {@link #ListItem}s. Ordered if it has the attribute {@link MarkdownParser#START}. */
+		List,
+		/** An item of a list, whose children are blocks. A task if it has the attribute {@link MarkdownParser#CHECKED}. */
+		ListItem;
 	}
 
 	public final static class TextElement {

@@ -17,9 +17,10 @@ public final class MarkdownParserTest {
 	private static final String USK = "USK@nU16TNCS7~isPTa9gw6nF8c3lQpJGFHA2KwTToMJuNk,FjCiOUGSl6ipOE9glNai9WCp1vPM8k181Gjw62HhYSo,AQACAAE/site/3/";
 
 	/**
-	 * A compact form of the tree: text in quotes, B(…) bold, I(…) italic, C(…) code block, c(…) inline code, L&lt;uri&gt;(…) link,
+	 * A compact form of the tree: text in quotes, B(…) bold, I(…) italic, S(…) strikethrough, C(…) code block, c(…) inline code, L&lt;uri&gt;(…) link,
 	 * L&lt;uri&gt; link without text,
-	 * M&lt;uri|alt&gt; image, Q{author|message}(…) quote.
+	 * M&lt;uri|alt&gt; image, Q{author|message}(…) quote, H1(…) to H6(…) heading, R rule,
+	 * U(…) bullet list, O&lt;start&gt;(…) ordered list, li(…) item, li[x](…) and li[ ](…) task.
 	 */
 	private static String dump(TextElement element) {
 		final StringBuilder result = new StringBuilder();
@@ -29,12 +30,24 @@ public final class MarkdownParserTest {
 				break;
 			case Bold: result.append('B'); break;
 			case Italic: result.append('I'); break;
+			case Strikethrough: result.append('S'); break;
 			case Code: result.append('C'); break;
 			case InlineCode: result.append('c'); break;
 			case Link: result.append("L<").append(element.mAttributes.get(MarkdownParser.URI)).append('>'); break;
 			case Image:
 				result.append("M<").append(element.mAttributes.get(MarkdownParser.URI)).append('|')
 					.append(element.mAttributes.get(MarkdownParser.ALT)).append('>');
+				break;
+			case Heading: result.append('H').append(element.mAttributes.get(MarkdownParser.LEVEL)); break;
+			case Rule: result.append('R'); break;
+			case List:
+				result.append(element.mAttributes.containsKey(MarkdownParser.START)
+					? "O<" + element.mAttributes.get(MarkdownParser.START) + ">" : "U");
+				break;
+			case ListItem:
+				result.append("li");
+				if(element.mAttributes.containsKey(MarkdownParser.CHECKED))
+					result.append("true".equals(element.mAttributes.get(MarkdownParser.CHECKED)) ? "[x]" : "[ ]");
 				break;
 			case Quote:
 				result.append('Q');
@@ -45,7 +58,8 @@ public final class MarkdownParserTest {
 				break;
 		}
 		final boolean autolink = element.mType == TextElementType.Link && element.mChildren.isEmpty();
-		if(element.mType != TextElementType.PlainText && element.mType != TextElementType.Image && !autolink) {
+		if(element.mType != TextElementType.PlainText && element.mType != TextElementType.Image && element.mType != TextElementType.Rule
+				&& !autolink) {
 			result.append('(');
 			boolean first = true;
 			for(TextElement child : element.mChildren) {
@@ -74,8 +88,8 @@ public final class MarkdownParserTest {
 		assertEquals("", parse(""));
 		assertEquals("", parse(null));
 		assertEquals("\"Hello world\"", parse("Hello world"));
-		// Line breaks, lists, headings and rules stay as typed.
-		assertEquals("\"# Title\n- one\n- two\n1. three\n***\n\nEnd\"", parse("# Title\n- one\n- two\n1. three\n***\n\nEnd"));
+		// Line breaks stay as typed.
+		assertEquals("\"Title\none\n  two\n\nEnd\"", parse("Title\none\n  two\n\nEnd"));
 		assertEquals("\"a\nb\"", parse("a\r\nb"));
 	}
 
@@ -95,11 +109,11 @@ public final class MarkdownParserTest {
 	@Test public void testDelimitersWhichAreText() {
 		assertEquals("\"snake_case_name\"", parse("snake_case_name"));
 		assertEquals("\"2 * 3 * 4\"", parse("2 * 3 * 4"));
-		assertEquals("\"* item\"", parse("* item"));
+		assertEquals("\"*item\"", parse("*item"));
 		assertEquals("\"*a\"", parse("*a"));
 		assertEquals("\"a*\"", parse("a*"));
 		assertEquals("\"**\"", parse("**"));
-		assertEquals("\"****\"", parse("****"));
+		assertEquals("\"a ****\"", parse("a ****"));
 		assertEquals("\"a ** b\"", parse("a ** b"));
 		assertEquals("\"*a **\"", parse("*a **"));
 	}
@@ -134,8 +148,9 @@ public final class MarkdownParserTest {
 		assertEquals("C(\"a\n> b\")", parse("```\na\n> b"));
 		// Indented, after a blank line.
 		assertEquals("\"Text\" C(\"code *x*\n\n\tmore\") \"Text\"", parse("Text\n\n    code *x*\n\n    \tmore\n\nText"));
-		// An indented line continues a paragraph, as the second line of a list item.
-		assertEquals("\"- item\n    continued\"", parse("- item\n    continued"));
+		// An indented line continues a paragraph, or a list item.
+		assertEquals("\"item\n    continued\"", parse("item\n    continued"));
+		assertEquals("U(li(\"item\n  continued\"))", parse("- item\n    continued"));
 	}
 
 	@Test public void testQuotes() {
@@ -147,6 +162,106 @@ public final class MarkdownParserTest {
 		assertEquals("\"a\" Q(\"b\") \"c\"", parse("a\n\n> b\n\nc"));
 		// A line without ">" ends the quote.
 		assertEquals("Q(\"a\") \"b\"", parse("> a\nb"));
+	}
+
+	@Test public void testHeadings() {
+		assertEquals("H1(\"Title\") \"Text\"", parse("# Title\nText"));
+		assertEquals("H1(\"1\") H2(\"2\") H3(\"3\") H4(\"4\") H5(\"5\") H6(\"6\") \"####### 7\"",
+			parse("# 1\n## 2\n### 3\n#### 4\n##### 5\n###### 6\n####### 7"));
+		assertEquals("\"Before\" H2(\"a \" B(\"b\") \" \" c(\"#c\")) \"After\"", parse("Before\n\n   ##   a **b** `#c`  ##  \n\nAfter"));
+		// The closing sequence must follow a space, and may be escaped.
+		assertEquals("H1(\"C#\")", parse("# C#"));
+		assertEquals("H1(\"a #\")", parse("# a \\#"));
+		assertEquals("H1() H2()", parse("#\n## ##"));
+		// Not a heading: no space after "#", indented by 4 spaces (code), escaped.
+		assertEquals("\"#hashtag\"", parse("#hashtag"));
+		assertEquals("C(\"# code\")", parse("    # code"));
+		assertEquals("\"# text\"", parse("\\# text"));
+		// In a quote.
+		assertEquals("Q(H1(\"a\") \"b\")", parse("> # a\n> b"));
+		// Underlined headings: the paragraph before the underline, at least 3 characters.
+		assertEquals("\"a\" H1(\"b\nc\") \"d\"", parse("a\n\nb\n  c\n===\nd"));
+		assertEquals("H2(I(\"Title\"))", parse("*Title*\n---"));
+		assertEquals("\"Regards\n--\nBob\"", parse("Regards\n--\nBob"));
+		assertEquals("\"a\n=\"", parse("a\n="));
+		assertEquals("\"===\"", parse("==="));
+	}
+
+	/** Raw HTML in a heading is text. */
+	@Test public void testHeadingWithHTML() {
+		assertEquals("H1(\"<script>alert(1)</script>\")", parse("# <script>alert(1)</script>"));
+		assertEquals("H3(\"[x](javascript:alert(1))\")", parse("### [x](javascript:alert(1))"));
+	}
+
+	@Test public void testRules() {
+		assertEquals("R R R R", parse("---\n***\n___\n - - - "));
+		// Not a rule: the characters differ. These are nested lists.
+		assertEquals("U(li(U(li(U(li())))))", parse("- * -"));
+		assertEquals("\"a\" R \"b\"", parse("a\n\n* * *\n\nb"));
+		assertEquals("R", parse("   ------   "));
+		assertEquals("\"--\" C(\"---\")", parse("--\n\n    ---"));
+		// After a paragraph, "---" underlines a heading; "***" and "- - -" are rules.
+		assertEquals("\"a\" R", parse("a\n***"));
+		assertEquals("\"a\" R", parse("a\n- - -"));
+		assertEquals("Q(R)", parse("> ---"));
+	}
+
+	@Test public void testLists() {
+		assertEquals("U(li(\"a\") li(\"b\")) \"c\"", parse("* a\n* b\nc"));
+		// Another bullet starts another list.
+		assertEquals("U(li(\"a\")) U(li(\"b\")) U(li(\"c\"))", parse("* a\n- b\n+ c"));
+		assertEquals("U(li(\"a \" B(\"b\")))", parse("-   a **b**"));
+		// Nested by indentation, as far as the text of the item.
+		assertEquals("U(li(\"1\") li(\"2\" U(li(\"2.1\") li(\"2.2\" U(li(\"2.2.1\"))))) li(\"3\"))",
+			parse("* 1\n* 2\n  * 2.1\n  * 2.2\n    * 2.2.1\n* 3"));
+		assertEquals("U(li(\"a\")) U(li(\"b\"))", parse("* a\n - b"));
+		assertEquals("U(li(\"a\") li(\"b\"))", parse("* a\n * b"));
+		// Ordered: from the number of the first item.
+		assertEquals("O<1>(li(\"a\") li(\"b\" O<1>(li(\"b1\") li(\"b2\"))) li(\"c\") li(\"d\"))",
+			parse("1. a\n2. b\n   1. b1\n   2. b2\n9. c\n4. d"));
+		assertEquals("O<7>(li(\"a\"))", parse("007) a"));
+		assertEquals("O<1>(li(\"a\")) O<2>(li(\"b\"))", parse("1. a\n2) b"));
+		assertEquals("\"1234567890. a\"", parse("1234567890. a"));
+		// Blank lines between items, and in an item.
+		assertEquals("U(li(\"a\") li(\"b\n\nc\")) \"d\"", parse("* a\n\n* b\n\n  c\n\nd"));
+		// Blocks in items, and items in blocks.
+		assertEquals("U(li(\"a\" Q(\"q\") C(\"code\")))", parse("- a\n  > q\n  ```\n  code\n  ```"));
+		assertEquals("Q(\"a\" Q(U(li(\"b\") li(B(\"c\")))))", parse("> a\n>\n> > * b\n> > * **c**"));
+		assertEquals("U(li(H1(\"t\")))", parse("* # t"));
+		assertEquals("U(li(C(\"code\")))", parse("-     code"));
+		// A rule is not an item.
+		assertEquals("U(li(\"a\")) R", parse("* a\n* * *"));
+		// Empty items.
+		assertEquals("U(li() li(\"b\"))", parse("-\n- b"));
+	}
+
+	@Test public void testListsInParagraphs() {
+		assertEquals("\"Items:\" U(li(\"a\"))", parse("Items:\n- a"));
+		assertEquals("\"Items:\" O<1>(li(\"a\"))", parse("Items:\n1. a"));
+		// Only a bullet or 1, which is not empty, interrupts a paragraph.
+		assertEquals("\"In\n1986. we\"", parse("In\n1986. we"));
+		assertEquals("\"a\n-\"", parse("a\n-"));
+		assertEquals("\"a\" O<1986>(li(\"we\"))", parse("a\n\n1986. we"));
+		// Not a list: no space after the marker, or indented code.
+		assertEquals("\"-a\n1.a\n+\"", parse("-a\n1.a\n+"));
+		assertEquals("C(\"* a\")", parse("    * a"));
+		// A line which is not indented ends the list: there are no lazy continuation lines.
+		assertEquals("U(li(\"a\")) \"b\"", parse("* a\nb"));
+		assertEquals("\"-- \nBob\"", parse("-- \nBob"));
+	}
+
+	@Test public void testTaskLists() {
+		assertEquals("U(li[x](\"done\") li[ ](\"to do\" U(li[x](\"sub\") li[ ]())) li(\"[y] no\") li(\"[x]no\"))",
+			parse("* [x] done\n* [ ] to do\n  * [X] sub\n  * [ ]\n* [y] no\n* [x]no"));
+		assertEquals("O<1>(li[x](I(\"a\")))", parse("1. [x] *a*"));
+		// HTML in a task is text.
+		assertEquals("U(li[ ](\"<input type=checkbox checked>\"))", parse("- [ ] <input type=checkbox checked>"));
+	}
+
+	/** HTML and bad links in a list are text. */
+	@Test public void testListWithHTML() {
+		assertEquals("U(li(\"<script>alert(1)</script>\") li(\"[x](javascript:alert(1))\"))",
+			parse("* <script>alert(1)</script>\n* [x](javascript:alert(1))"));
 	}
 
 	@Test public void testQuoteHeader() {
@@ -180,8 +295,56 @@ public final class MarkdownParserTest {
 		assertEquals("B(L<KSK@a>)", parse("**KSK@a**"));
 		// Part of a word: not a key.
 		assertEquals("\"XCHK@a\"", parse("XCHK@a"));
-		// A bare http URI is text, as in CommonMark.
-		assertEquals("\"http://example.org/\"", parse("http://example.org/"));
+	}
+
+	/** Web addresses written as text, as the extended autolinks of GFM. */
+	@Test public void testWebAddresses() {
+		assertEquals("L<http://example.org/>", parse("http://example.org/"));
+		assertEquals("\"See \" L<https://www.example.com> \".\"", parse("See https://www.example.com."));
+		assertEquals("L<http://www.example.com/a?b=c>(\"www.example.com/a?b=c\") \"!\"", parse("www.example.com/a?b=c!"));
+		assertEquals("\"(\" L<https://example.org/a_(b)> \")\"", parse("(https://example.org/a_(b))"));
+		assertEquals("I(L<https://example.org/>)", parse("*https://example.org/*"));
+		assertEquals("L<https://example.org/> \"<b>\"", parse("https://example.org/<b>"));
+		assertEquals("c(\"https://example.org/\")", parse("`https://example.org/`"));
+		// Not a web address: no dot in the domain, part of a word, another scheme, an e-mail address.
+		for(String text : Arrays.asList("http://localhost/", "www.", "www.a", "xhttp://example.org/", "awww.example.org", "https://.org",
+				"ftp://example.org/", "test@example.com", "mailto:test@example.com", "javascript://example.org/%0aalert(1)")) {
+			assertEquals(text, "\"" + text + "\"", parse(text));
+		}
+		// In a link, the text is not another link.
+		assertEquals("L<KSK@a>(\"www.example.org\")", parse("[www.example.org](KSK@a)"));
+	}
+
+	@Test public void testStrikethrough() {
+		assertEquals("\"a \" S(\"b \" B(\"c\")) \" d\"", parse("a ~~b **c**~~ d"));
+		assertEquals("\"a\" S(\"b\") \"c\"", parse("a~~b~~c"));
+		assertEquals("B(S(\"a\"))", parse("**~~a~~**"));
+		// Text: one or three tildes, unclosed, after or before a blank, escaped, in code.
+		for(String text : Arrays.asList("~a~", "a ~~~b~~~", "~~a", "a~~", "~~ a~~", "~~a ~~", "a ~~~~", "~ ~~ ~")) {
+			assertEquals(text, "\"" + text + "\"", parse(text));
+		}
+		assertEquals("\"~~a~~\"", parse("\\~~a\\~~"));
+		assertEquals("c(\"~~a~~\")", parse("`~~a~~`"));
+		assertEquals("S(\"<script>\")", parse("~~<script>~~"));
+	}
+
+	@Test public void testEntities() {
+		assertEquals("\"© & < > © © \u00e9 \u2014 \uD83D\uDE00\"", parse("&copy; &amp; &lt; &gt; &#169; &#xA9; &eacute; &mdash; &#x1F600;"));
+		// Decoded into text: never into markup.
+		assertEquals("\"<script>*a*\"", parse("&lt;script&gt;&#42;a&#42;"));
+		// Unknown, unterminated, out of range, control characters, in code, escaped.
+		assertEquals("\"&unknown; &amp &#; &#x; &#12345678; \uFFFD \uFFFD \uFFFD\"", parse("&unknown; &amp &#; &#x; &#12345678; &#0; &#xD800; &#7;"));
+		assertEquals("c(\"&amp;\")", parse("`&amp;`"));
+		assertEquals("\"&amp;\"", parse("\\&amp;"));
+		assertEquals("M<KSK@a|a & b>", parse("![a &amp; b](KSK@a)"));
+	}
+
+	/** A backslash at the end of a line, a line break in CommonMark, is removed: the line break is kept anyway. */
+	@Test public void testHardLineBreaks() {
+		assertEquals("\"a\nb\"", parse("a\\\nb"));
+		assertEquals("\"a  \nb\"", parse("a  \nb"));
+		assertEquals("\"a\\\"", parse("a\\"));
+		assertEquals("c(\"a\\\nb\")", parse("`a\\\nb`"));
 	}
 
 	@Test public void testImages() {
@@ -245,6 +408,18 @@ public final class MarkdownParserTest {
 			emphasis.append(i % 2 == 0 ? "a* " : "a_ ");
 		assertTrue(maxDepth(MarkdownParser.parse(emphasis.toString())) <= MarkdownParser.MAX_DEPTH + 1);
 
+		final StringBuilder lists = new StringBuilder();
+		for(int i = 0; i < 1000; ++i) {
+			for(int j = 0; j < i; ++j)
+				lists.append("  ");
+			lists.append("* a\n");
+		}
+		assertTrue(maxDepth(MarkdownParser.parse(lists.toString())) <= 2 * MarkdownParser.MAX_DEPTH + 2);
+		final StringBuilder markers = new StringBuilder();
+		for(int i = 0; i < 10000; ++i)
+			markers.append(i % 2 == 0 ? "- " : "1. ");
+		assertTrue(maxDepth(MarkdownParser.parse(markers.toString())) <= 2 * MarkdownParser.MAX_DEPTH + 2);
+
 		final StringBuilder links = new StringBuilder();
 		for(int i = 0; i < 10000; ++i)
 			links.append('[');
@@ -265,7 +440,9 @@ public final class MarkdownParserTest {
 	@Test(timeout = 20000) public void testPathologicalInput() {
 		final int size = Message.MAX_MESSAGE_TEXT_LENGTH * 2;
 		for(String unit : Arrays.asList("*", "_", "**", "*a", "a*", "_a", "a_", "`", "``a", "[", "]", "[a](", "[a](b", "![", "<",
-				"<a", ">", "\\", "CHK@", "*a **b ", "[]((((", "``` ", "~", "\n> ", "\n    ", "\n```\n", "a\n")) {
+				"<a", ">", "\\", "CHK@", "*a **b ", "[]((((", "``` ", "~", "\n> ", "\n    ", "\n```\n", "a\n", "\n#", "\n# #", "a\n---\n",
+				"\n===", "\n***", "\n- -", "~~", "~~a", "a~~", "~~a ", "&", "&#", "&#1", "&a", "&amp", "http://", "www.", "http://a.b",
+				"http://a.b)", "www.a.b(", "https://a", " www.a.b.", "\n* ", "* ", "1. ", "\n1. ", "\n- [ ] ", "- a\n  ", "\n  * a", "\n\n- a", "\t- ")) {
 			final StringBuilder text = new StringBuilder(size + 10);
 			while(text.length() < size)
 				text.append(unit);

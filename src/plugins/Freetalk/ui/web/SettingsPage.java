@@ -101,7 +101,7 @@ public class SettingsPage extends WebPageImpl {
 
     private final void makeOwnSettingsBox(HTMLNode formNode) {
 
-        formNode.addChild("div", "class", "configprefix", l10n().getString("SettingsPage.UserSettings.Header"));
+        addSectionHeading(formNode, l10n().getString("SettingsPage.UserSettings.Header"));
         
         HTMLNode list = formNode.addChild("ul", "class", "config");
         HTMLNode item = list.addChild("li");
@@ -137,7 +137,7 @@ public class SettingsPage extends WebPageImpl {
 
     private final void makeGlobalSettingsBox(HTMLNode formNode) {
 
-        formNode.addChild("div", "class", "configprefix", l10n().getString("SettingsPage.GlobalSettings.Header"));
+        addSectionHeading(formNode, l10n().getString("SettingsPage.GlobalSettings.Header"));
         
         HTMLNode list = formNode.addChild("ul", "class", "config");
         HTMLNode item = list.addChild("li");
@@ -176,6 +176,15 @@ public class SettingsPage extends WebPageImpl {
 			new String[] { "text", "nntpServerPort", "nntpServerPort", Integer.toString(mFreetalk.getConfig().getInt(Configuration.NNTP_SERVER_PORT)) });
 		item.addChild("span", "class", "configlongdesc", l10n().getString("SettingsPage.GlobalSettings.NNTPPort.Long"));
     }
+
+	/**
+	 * Adds the title of a section of the settings, styled like on the configuration pages of the node (div.configprefix). It is a
+	 * heading for screen readers, of level 3 in the box of the settings, whose header is a heading of level 2: A div, because the themes
+	 * of FProxy style div.configprefix.
+	 */
+	static HTMLNode addSectionHeading(HTMLNode formNode, String title) {
+		return formNode.addChild("div", new String[] { "class", "role", "aria-level" }, new String[] { "configprefix", "heading", "3" }, title);
+	}
 
 	/**
 	 * Adds the short description of a setting, as on the configuration pages of the node. It is the label of the form control with the

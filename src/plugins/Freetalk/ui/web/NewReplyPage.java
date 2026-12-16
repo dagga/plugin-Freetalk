@@ -174,15 +174,15 @@ public class NewReplyPage extends WebPageImpl {
 		newReplyForm.addChild("input", new String[] { "type", "name", "value"}, new String[] {"hidden", "ParentThreadID", mParentThread.getThreadID()});
 		newReplyForm.addChild("input", new String[] { "type", "name", "value"}, new String[] {"hidden", "ParentMessageID", mParentMessage.getID()});
 
-		HTMLNode authorBox = newReplyForm.addChild(getContentBox(l10n().getString("NewReplyPage.ReplyBox.Author")));
+		HTMLNode authorBox = addContentBox(newReplyForm, l10n().getString("NewReplyPage.ReplyBox.Author"));
 		authorBox.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
 		authorBox.addChild("b", mOwnIdentity.getFreetalkAddress());
 
-		HTMLNode subjectBox = newReplyForm.addChild(getLabelledContentBox(l10n().getString("NewReplyPage.ReplyBox.Subject"), "ReplySubject"));
+		HTMLNode subjectBox = addLabelledContentBox(newReplyForm, l10n().getString("NewReplyPage.ReplyBox.Subject"), "ReplySubject");
 		subjectBox.addChild("input", new String[] {"type", "name", "id", "class", "size", "maxlength", "value"},
 									new String[] {"text", "ReplySubject", "ReplySubject", "message-subject", "100", Integer.toString(Message.MAX_MESSAGE_TITLE_TEXT_LENGTH), replySubject});
 
-		HTMLNode textBox = newReplyForm.addChild(getLabelledContentBox(l10n().getString("NewReplyPage.ReplyBox.Text"), "ReplyText"));
+		HTMLNode textBox = addLabelledContentBox(newReplyForm, l10n().getString("NewReplyPage.ReplyBox.Text"), "ReplyText");
 		textBox.addChild("textarea", new String[] { "name", "id", "class", "cols", "rows", "wrap" },
 				new String[] { "ReplyText", "ReplyText", "message-text", "80", "30", "soft" }, replyText);
 
@@ -191,9 +191,8 @@ public class NewReplyPage extends WebPageImpl {
 		newReplyForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "CreateReply", l10n().getString("NewReplyPage.ReplyBox.SubmitButton")});
 		newReplyForm.addChild(PreviewPane.createPreviewButton(l10n(), "CreatePreview"));
 
-		HTMLNode markdownBox = getContentBox(l10n().getString("NewReplyPage.MarkdownHelp.Header"));
+		HTMLNode markdownBox = addContentBox(newReplyForm, l10n().getString("NewReplyPage.MarkdownHelp.Header"));
 		addMarkdownHelp(markdownBox, l10n());
-		newReplyForm.addChild(markdownBox);
 	}
 	
 	/**
@@ -228,18 +227,19 @@ public class NewReplyPage extends WebPageImpl {
 		}
 	}
 
+	/** The ID of the heading of the box which rates the parent message: It names the group of radio buttons. */
+	static final String RATE_MESSAGE_HEADING_ID = "RateMessageHeader";
+
 	private void addRateMessageBox(HTMLNode parent, Byte selectedMessageRating) {
 		Identity identity = mParentMessage.getAuthor();
 
 		if(identity == mOwnIdentity)
 			return;
 
-		HTMLNode rateMessageBox = getContentBox(l10n().getString(
+		HTMLNode rateMessageBox = addContentBoxWithHeadingID(parent, l10n().getString(
 				"NewReplyPage.RateMessageBox.Header",
 				new String[] { "identityname" },
-				new String[] { identity.getShortestUniqueName() }));
-
-		parent.addChild(rateMessageBox);
+				new String[] { identity.getShortestUniqueName() }), RATE_MESSAGE_HEADING_ID);
 
 		try {
 			mFreetalk.getMessageManager().getMessageRating(mOwnIdentity, mParentMessage);
@@ -267,9 +267,11 @@ public class NewReplyPage extends WebPageImpl {
 		rateMessageBox.addChild("p", l10n().getString("NewReplyPage.RateMessageBox.CurrentTrust", "value",
 				(currentTrust!= null ? currentTrust.toString() : l10n().getString("Common.WebOfTrust.Trust.None"))));
 
-		HTMLNode increaseTrustDiv = rateMessageBox.addChild("div");
-		HTMLNode keepTrustDiv = rateMessageBox.addChild("div");
-		HTMLNode decreaseTrustDiv = rateMessageBox.addChild("div");
+		// Named by the heading of the box
+		final HTMLNode radioGroup = addRadioGroup(rateMessageBox, RATE_MESSAGE_HEADING_ID);
+		HTMLNode increaseTrustDiv = radioGroup.addChild("div");
+		HTMLNode keepTrustDiv = radioGroup.addChild("div");
+		HTMLNode decreaseTrustDiv = radioGroup.addChild("div");
 
 		HTMLNode selectedRadio;
 

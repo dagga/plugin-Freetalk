@@ -432,7 +432,7 @@ public final class ThreadPage extends WebPageImpl {
 	 * Adds the element which holds the text of a message. The text is shown with "white-space: pre-wrap" to keep the spaces of its author, so
 	 * the HTML in it must not get the indentation which {@link HTMLNode#generate()} adds into div, td and other block elements: the text is
 	 * put into a span, and {@link #elementsToHTML(HTMLNode, List, OwnIdentity, WoTIdentityManager)} only adds inline elements, which the CSS
-	 * shows as blocks where needed.
+	 * shows as blocks where needed, with ARIA roles where the element has a meaning, as headings.
 	 */
 	public static HTMLNode addContentNode(HTMLNode parent) {
 		return parent.addChild("span", "class", "content");
@@ -489,6 +489,12 @@ public final class ThreadPage extends WebPageImpl {
 				break;
 			}
 
+			case Strikethrough: {
+				HTMLNode child = parent.addChild("del", "");
+				elementsToHTML(child, t.mChildren, viewer, identityManager);
+				break;
+			}
+
 			case Italic: {
 				HTMLNode child = parent.addChild("i", "");
 				elementsToHTML(child, t.mChildren, viewer, identityManager);
@@ -504,6 +510,27 @@ public final class ThreadPage extends WebPageImpl {
 			case InlineCode: {
 				HTMLNode child = parent.addChild("code", "");
 				elementsToHTML(child, t.mChildren, viewer, identityManager);
+				break;
+			}
+
+			case Heading: {
+				addHeading(parent, t, viewer, identityManager);
+				break;
+			}
+
+			case Rule: {
+				parent.addChild("span", new String[] { "class", "role" }, new String[] { "rule", "separator" });
+				break;
+			}
+
+			case List: {
+				addList(parent, t, viewer, identityManager);
+				break;
+			}
+
+			case ListItem: {
+				// Only in a list, which adds it.
+				elementsToHTML(parent, t.mChildren, viewer, identityManager);
 				break;
 			}
 
@@ -545,6 +572,62 @@ public final class ThreadPage extends WebPageImpl {
 				break;
 			}
 			}
+		}
+	}
+
+	/**
+	 * Adds a heading of the text. It is a span with the role "heading", not an h3 to h6, after which {@link HTMLNode#generate()} adds a line
+	 * break and indentation, which "white-space: pre-wrap" would show. The headings of the text are below the title of the message, an h2:
+	 * "#" is at level 3, "##" at level 4, and so on, up to 6. The class "heading-N" has the level of the Markdown, which the CSS shows.
+	 */
+	private static void addHeading(HTMLNode parent, Quoting.TextElement heading, OwnIdentity viewer, WoTIdentityManager identityManager) {
+		int level;
+		try {
+			level = Integer.parseInt(heading.mAttributes.get(MarkdownParser.LEVEL));
+		} catch(NumberFormatException e) {
+			level = 1;
+		}
+		level = Math.max(1, Math.min(6, level));
+		final HTMLNode node = parent.addChild("span", new String[] { "class", "role", "aria-level" },
+			new String[] { "heading heading-" + level, "heading", Integer.toString(Math.min(level + 2, 6)) });
+		elementsToHTML(node, heading.mChildren, viewer, identityManager);
+	}
+
+	/**
+	 * Adds a list of the text: spans with the roles "list" and "listitem", not ul, ol and li, into which {@link HTMLNode#generate()} adds
+	 * line breaks and indentation, which "white-space: pre-wrap" would show. Each item has a marker, its number in an ordered list, a
+	 * bullet which screen readers skip in other lists, then its content. A task starts with a read-only checkbox: ☑ or ☐ with the role
+	 * "checkbox".
+	 */
+	private static void addList(HTMLNode parent, Quoting.TextElement list, OwnIdentity viewer, WoTIdentityManager identityManager) {
+		final String start = list.mAttributes.get(MarkdownParser.START);
+		long number = -1;
+		if(start != null) {
+			try {
+				number = Math.max(0, Long.parseLong(start));
+			} catch(NumberFormatException e) {
+				number = 1;
+			}
+		}
+
+		final HTMLNode listNode = parent.addChild("span", new String[] { "class", "role" },
+			new String[] { number >= 0 ? "list ordered" : "list", "list" });
+		for(final Quoting.TextElement item : list.mChildren) {
+			final HTMLNode itemNode = listNode.addChild("span", new String[] { "class", "role" }, new String[] { "list-item", "listitem" });
+			if(number >= 0)
+				itemNode.addChild("span", "class", "marker", (number++) + ".");
+			else
+				itemNode.addChild("span", new String[] { "class", "aria-hidden" }, new String[] { "marker", "true" }, "\u2022");
+
+			final HTMLNode content = itemNode.addChild("span", "class", "item");
+			final String checked = item.mAttributes.get(MarkdownParser.CHECKED);
+			if(checked != null) {
+				final boolean done = "true".equals(checked);
+				content.addChild("span", new String[] { "class", "role", "aria-checked", "aria-readonly" },
+					new String[] { "task", "checkbox", Boolean.toString(done), "true" }, done ? "\u2611" : "\u2610");
+			}
+			elementsToHTML(content, item.mType == Quoting.TextElementType.ListItem ? item.mChildren : Arrays.asList(item), viewer,
+				identityManager);
 		}
 	}
 

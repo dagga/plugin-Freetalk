@@ -206,6 +206,12 @@
 
 /* Thread page */
 
+/*
+ * Colours: The text and background colours come from the theme of FProxy, which may be dark, see the theme sky-dark-static of fred.
+ * So the backgrounds and borders are translucent grey, which darkens a light theme and lightens a dark one, instead of fixed light
+ * colours which made the text of a dark theme unreadable.
+ */
+
 .freetalk .message {
 	table-layout: fixed;
 	width: 100%;
@@ -216,12 +222,13 @@
 	font-style: italic;
 }
 
+/* Mid tones: readable on light and on dark themes */
 .freetalk .message .author .trust-count {
-	color: #0c0;
+	color: #2a2;
 }
 
 .freetalk .message .author .distrust-count {
-	color: #c00;
+	color: #d33;
 }
 
 .freetalk .message .title {
@@ -229,7 +236,7 @@
 }
 
 .freetalk .message .title.unread {
-	background-color: #ddd;
+	background-color: rgba(128, 128, 128, 0.25);
 }
 
 .freetalk .message .title .date {
@@ -257,10 +264,10 @@
 
 .freetalk .message .body .quote {
 	display: block;
-	background-color: #eaeaea;
+	background-color: rgba(128, 128, 128, 0.15);
 	border-style: dashed;
 	border-width: 1px;
-	border-color: #000;
+	border-color: rgba(128, 128, 128, 0.8);
 	margin-top: 0.5em;
 	margin-bottom: 0.5em;
 	margin-left: 1em;
@@ -276,10 +283,10 @@
 .freetalk .message .body .code {
 	display: block;
 	font-family: monospace;
-	background-color: #fff;
+	background-color: rgba(128, 128, 128, 0.08);
 	border-style: dashed;
 	border-width: 1px;
-	border-color: #000;
+	border-color: rgba(128, 128, 128, 0.8);
 	margin-top: 0.5em;
 	margin-bottom: 0.5em;
 	padding: 0.5em;

@@ -1014,6 +1014,21 @@ public final class MarkdownParser {
 		private final int[] bracketClose;
 
 		/**
+		 * For each index i: the index of the first ")" which is not escaped, at or after i, else n. A link whose destination starts at i
+		 * needs one before the limit of its length: without it, parseLink() fails at once instead of reading up to the limit, which a
+		 * text of many "[a](" would make it do for each of them.
+		 */
+		private final int[] nextCloseParenthesis;
+
+		/**
+		 * How many more characters parseLink() may read for the destinations and titles of links, for all links of the text together. A
+		 * link reads at most {@link MarkdownParser#MAX_URI_LENGTH} characters, and a text can make it fail after reading them for each
+		 * of its "[", as "[a](" repeated with a ")" every 2000 characters: the budget keeps the time linear in the length of the text.
+		 * The links of a normal text read their own characters, far less than the budget. Once it is spent, a link is shown as text.
+		 */
+		private long linkReadBudget;
+
+		/**
 		 * For each kind of closing delimiter of emphasis ("*", "**", "_", "__") and each index i: the start of the first
 		 * run of the delimiter character, starting at or after i, which can close that kind, else -1.
 		 */
@@ -1036,6 +1051,11 @@ public final class MarkdownParser {
 			Arrays.fill(codeSpanClose, -1);
 			Arrays.fill(bracketClose, -1);
 			findEscapesAndCodeSpans();
+			linkReadBudget = 4L * n + 4L * MAX_URI_LENGTH;
+			nextCloseParenthesis = new int[n + 1];
+			nextCloseParenthesis[n] = n;
+			for(int i = n - 1; i >= 0; --i)
+				nextCloseParenthesis[i] = s.charAt(i) == ')' && !escaped[i] ? i : nextCloseParenthesis[i + 1];
 			matchBrackets();
 			findClosers();
 		}
@@ -1343,53 +1363,68 @@ public final class MarkdownParser {
 				return -1;
 
 			// Destination: <...> or text without blanks, with balanced parentheses. Then an optional title.
-			int i = close + 2;
+			final int destinationOpen = close + 2;
+			int i = destinationOpen;
 			final int limit = Math.min(end, i + MAX_URI_LENGTH + 2);
-			while(i < limit && s.charAt(i) == ' ')
-				++i;
-			final StringBuilder destination = new StringBuilder();
-			if(i < limit && s.charAt(i) == '<') {
-				++i;
-				while(i < limit && s.charAt(i) != '>' && s.charAt(i) != '\n' && s.charAt(i) != '<')
-					i = appendUnescaped(destination, i);
-				if(i >= limit || s.charAt(i) != '>')
-					return -1;
-				++i;
-			} else {
-				int parentheses = 0;
-				while(i < limit && !Character.isWhitespace(s.charAt(i))) {
-					final char c = s.charAt(i);
-					if(c == '(' && !escaped[i])
-						++parentheses;
-					else if(c == ')' && !escaped[i] && parentheses-- == 0)
-						break;
-					i = appendUnescaped(destination, i);
+			// The link ends with a ")" before the limit: without one, it is not a link.
+			if(nextCloseParenthesis[i] >= limit || linkReadBudget <= 0)
+				return -1;
+			try {
+				while(i < limit && s.charAt(i) == ' ')
+					++i;
+				// The destination is s[destinationStart, destinationEnd), it is unescaped only once the link is complete.
+				final int destinationStart;
+				final int destinationEnd;
+				if(i < limit && s.charAt(i) == '<') {
+					destinationStart = ++i;
+					while(i < limit && s.charAt(i) != '>' && s.charAt(i) != '\n' && s.charAt(i) != '<')
+						i = nextUnescaped(i);
+					if(i >= limit || s.charAt(i) != '>')
+						return -1;
+					destinationEnd = i++;
+				} else {
+					destinationStart = i;
+					int parentheses = 0;
+					while(i < limit && !Character.isWhitespace(s.charAt(i))) {
+						final char c = s.charAt(i);
+						if(c == '(' && !escaped[i])
+							++parentheses;
+						else if(c == ')' && !escaped[i] && parentheses-- == 0)
+							break;
+						i = nextUnescaped(i);
+					}
+					destinationEnd = Math.min(i, limit);
 				}
-			}
-			final int afterDestination = i;
-			while(i < limit && Character.isWhitespace(s.charAt(i)))
-				++i;
-			String title = null;
-			if(i > afterDestination && i < limit && (s.charAt(i) == '"' || s.charAt(i) == '\'' || s.charAt(i) == '(')) {
-				final char quote = s.charAt(i) == '(' ? ')' : s.charAt(i);
-				final int titleStart = i + 1;
-				for(++i; i < limit && !(s.charAt(i) == quote && !escaped[i]); ++i) { }
-				if(i >= limit)
-					return -1;
-				title = unescape(titleStart, i);
-				++i;
+				final int afterDestination = i;
 				while(i < limit && Character.isWhitespace(s.charAt(i)))
 					++i;
+				String title = null;
+				if(i > afterDestination && i < limit && (s.charAt(i) == '"' || s.charAt(i) == '\'' || s.charAt(i) == '(')) {
+					final char quote = s.charAt(i) == '(' ? ')' : s.charAt(i);
+					final int titleStart = i + 1;
+					for(++i; i < limit && !(s.charAt(i) == quote && !escaped[i]); ++i) { }
+					if(i >= limit)
+						return -1;
+					title = unescape(titleStart, i);
+					++i;
+					while(i < limit && Character.isWhitespace(s.charAt(i)))
+						++i;
+				}
+				if(i >= limit || s.charAt(i) != ')')
+					return -1;
+
+				final StringBuilder destination = new StringBuilder(destinationEnd - destinationStart);
+				for(int d = destinationStart; d < destinationEnd; )
+					d = appendUnescaped(destination, d);
+				final String uri = destination.toString();
+				if(!isLinkable(uri))
+					return -1;
+
+				addLink(result, text, open, close, uri, title, depth, image);
+				return i + 1;
+			} finally {
+				linkReadBudget -= Math.min(i, n) - destinationOpen;
 			}
-			if(i >= limit || s.charAt(i) != ')')
-				return -1;
-
-			final String uri = destination.toString();
-			if(!isLinkable(uri))
-				return -1;
-
-			addLink(result, text, open, close, uri, title, depth, image);
-			return i + 1;
 		}
 
 		/**
@@ -1600,6 +1635,11 @@ public final class MarkdownParser {
 		}
 
 		/** Appends the character at i, or the one which it escapes. @return The index of the next character. */
+		/** @return The index after the character at i, and after the character which it escapes if it is a backslash which escapes one. */
+		private int nextUnescaped(int i) {
+			return s.charAt(i) == '\\' && i + 1 < n && escaped[i + 1] ? i + 2 : i + 1;
+		}
+
 		private int appendUnescaped(StringBuilder to, int i) {
 			if(s.charAt(i) == '\\' && i + 1 < n && escaped[i + 1]) {
 				to.append(s.charAt(i + 1));

@@ -596,6 +596,39 @@ public final class MarkdownParserTest {
 		}
 	}
 
+	/**
+	 * A text where each "[a](" reads up to the limit of a destination before failing, because a ")" comes only every 2000 characters:
+	 * the time stays linear, the budget of {@link MarkdownParser} stops the reading.
+	 */
+	@Test(timeout = 20000) public void testLinkDestinationsAreReadInLinearTime() {
+		final StringBuilder unit = new StringBuilder();
+		for(int i = 0; i < 500; ++i)
+			unit.append("[a](");
+		unit.append(')');
+		final StringBuilder text = new StringBuilder();
+		while(text.length() < Message.MAX_MESSAGE_TEXT_LENGTH * 2)
+			text.append(unit);
+		final long start = System.nanoTime();
+		assertNotNull(MarkdownParser.parse(text.toString()));
+		final long millis = (System.nanoTime() - start) / 1000000;
+		assertTrue("took " + millis + " ms", millis < 2000);
+	}
+
+	/** The budget of the reading of links does not limit the links of a normal text, even many of them. */
+	@Test public void testManyLinksAreAllLinked() {
+		final StringBuilder text = new StringBuilder();
+		for(int i = 0; i < 3000; ++i)
+			text.append("[x](KSK@a").append(i).append(" \"title\") ");
+		assertEquals(3000, countLinks(MarkdownParser.parse(text.toString())));
+	}
+
+	private static int countLinks(TextElement element) {
+		int count = element.mType == TextElementType.Link ? 1 : 0;
+		for(TextElement child : element.mChildren)
+			count += countLinks(child);
+		return count;
+	}
+
 	/** The content of the tree, without the markup, is the content of the text, for text without markup. */
 	@Test public void testNothingIsLost() {
 		final String text = "Line 1\n\n  Line 3 with  spaces  \n\tTab\n";

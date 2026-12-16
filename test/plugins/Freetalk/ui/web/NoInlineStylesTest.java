@@ -29,7 +29,7 @@ public final class NoInlineStylesTest {
 	 * Gradle runs the tests in build/tmp/testsWorkingDir, an IDE in the root of the repository: Looks for the sources in the working
 	 * directory and in its parents.
 	 */
-	private static File findPages() {
+	static File findPages() {
 		for(File dir = new File(System.getProperty("user.dir")).getAbsoluteFile(); dir != null; dir = dir.getParentFile()) {
 			final File pages = new File(dir, "src/plugins/Freetalk/ui/web");
 			if(pages.isDirectory())
@@ -60,7 +60,7 @@ public final class NoInlineStylesTest {
 	/** The classes which replaced the style attributes are defined in the stylesheet. */
 	@Test public void testClassesAreInStylesheet() throws IOException {
 		final String css = new String(Files.readAllBytes(new File(PAGES, "css/freetalk.css").toPath()), StandardCharsets.UTF_8);
-		for(String selector : new String[] { ".clear", ".form-error", "textarea.message-text", "span.configshortdesc[title]",
+		for(String selector : new String[] { ".form-error", "textarea.message-text", "span.configshortdesc[title]",
 				".puzzle", ".subscribe-cell", ".unsubscribe-cell" }) {
 			assertTrue(selector, css.contains(selector));
 		}

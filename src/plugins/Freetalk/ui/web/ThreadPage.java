@@ -22,6 +22,7 @@ import plugins.Freetalk.Board;
 import plugins.Freetalk.Configuration;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.Identity;
+import plugins.Freetalk.MarkdownParser;
 import plugins.Freetalk.Message;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.Quoting;
@@ -420,6 +421,14 @@ public final class ThreadPage extends WebPageImpl {
 		return parent.addChild("span", "class", "content");
 	}
 
+	/**
+	 * Adds the HTML of the elements which {@link MarkdownParser} parsed. Only links to Freenet keys, through FProxy, and to http(s) URIs,
+	 * through the confirmation page of fred, are made; images are shown only if the viewer wants it, and only from Freenet keys. The
+	 * text is escaped by {@link HTMLNode}.
+	 *
+	 * @param viewer The identity which views the text, may be null: then images are shown as links.
+	 * @param identityManager Used to link the author of a quote to his identity, may be null: then the author is shown as text.
+	 */
 	public static void elementsToHTML(HTMLNode parent, List<Quoting.TextElement> elements, OwnIdentity viewer, WoTIdentityManager identityManager) {
 		for (final Quoting.TextElement t : elements) {
 			switch(t.mType) {
@@ -434,45 +443,32 @@ public final class ThreadPage extends WebPageImpl {
 			   	break;
 			}
 			
-			case Image:
-				if(viewer.wantsImageDisplay()) {
-					String uriText = t.getContentText().replaceAll("\n","").trim();
+			case Image: {
+				final String uriText = t.mAttributes.get(MarkdownParser.URI);
+				final String alt = t.mAttributes.get(MarkdownParser.ALT);
+				if(viewer != null && viewer.wantsImageDisplay() && uriText != null) {
 					try {
-						FreenetURI uri = new FreenetURI(uriText);
-						parent.addChild(new HTMLNode("img", new String[] { "src", "alt" }, new String[] { "/" + uri.toString(), uri.toString() }));
+						final FreenetURI uri = new FreenetURI(uriText);
+						parent.addChild(new HTMLNode("img", new String[] { "src", "alt" },
+							new String[] { "/" + uri.toString(), alt != null && !alt.isEmpty() ? alt : uri.toString() }));
+						break;
 					} catch (MalformedURLException e) {
-						parent.addChild("span", "class", "error", uriText);
+						// Not a Freenet key: shown as a link.
 					}
-					
-					break;
 				}
-				// Fall through and display as link.
+				// Shown as a link, whose text is the alternative text.
+				final List<Quoting.TextElement> label = new ArrayList<Quoting.TextElement>(1);
+				if(alt != null && !alt.isEmpty()) {
+					final Quoting.TextElement altText = new Quoting.TextElement(Quoting.TextElementType.PlainText);
+					altText.mContent = alt;
+					label.add(altText);
+				}
+				addLink(parent, uriText, label, viewer, identityManager);
+				break;
+			}
 
 			case Link: {
-				String uriText = t.getContentText().replaceAll("\n","").trim();
-				try {
-					FreenetURI uri = new FreenetURI(uriText);
-					HTMLNode linkNode = new HTMLNode("a", "href", "/" + uri.toString());
-					HTMLNode linkText = new HTMLNode("abbr", "title", uri.toString(), uri.toShortString());
-					linkNode.addChild(linkText);
-					parent.addChild(linkNode);
-				} catch (MalformedURLException e) {
-					if (uriText.toLowerCase().startsWith("http")) {
-						try {
-							final URI uri = new URI(uriText);
-							if(!uri.getScheme().equalsIgnoreCase("http"))
-								throw new URISyntaxException(uriText, "Does not have http protocol");
-							
-							HTMLNode linkNode = new HTMLNode("a", "href", "/?_CHECKED_HTTP_="+ uri.toString(), uriText);
-							parent.addChild(linkNode);
-						} catch(URISyntaxException syntaxError) {
-							parent.addChild("span", "class", "error", uriText);
-						}
-					}
-					else
-						parent.addChild("#", uriText);
-				}
-				
+				addLink(parent, t.mAttributes.get(MarkdownParser.URI), t.mChildren, viewer, identityManager);
 				break;
 			}
 
@@ -488,13 +484,19 @@ public final class ThreadPage extends WebPageImpl {
 				break;
 			}
 
+			case InlineCode: {
+				HTMLNode child = parent.addChild("code", "");
+				elementsToHTML(child, t.mChildren, viewer, identityManager);
+				break;
+			}
+
 			case Quote: {
 				HTMLNode child = parent.addChild("span", "class", "quote");
 				HTMLNode authorNode = child.addChild("span", "class", "author");
 
-				final String specifiedAuthor = t.mAttributes.get("author");
+				final String specifiedAuthor = t.mAttributes.get(MarkdownParser.AUTHOR);
 				// TODO: Put a link to the message
-				// final String messageID = t.mAttributes.get("message"); 
+				// final String messageID = t.mAttributes.get(MarkdownParser.MESSAGE);
 
 				if(specifiedAuthor == null) {
 					authorNode.addChild("b", "Quote");
@@ -503,14 +505,13 @@ public final class ThreadPage extends WebPageImpl {
 					
 					// TODO: Move to proper class
 					// mNickname + "@" + mID + "." + Freetalk.WOT_CONTEXT.toLowerCase();
-					final Pattern pattern = Pattern.compile(".*?@(.*)."+ Freetalk.WOT_CONTEXT.toLowerCase());
-					final Matcher matcher = pattern.matcher(t.mContent);
+					final Matcher matcher = FREETALK_ADDRESS.matcher(specifiedAuthor);
 					
-					if (!matcher.matches()) {
+					if (identityManager == null || !matcher.matches()) {
 						authorNode.addChild("b", specifiedAuthor);
 					} else {
 						try {
-							final WoTIdentity author = (WoTIdentity)identityManager.getIdentity(matcher.group(1));
+							final WoTIdentity author = identityManager.getIdentity(matcher.group(1));
 							authorNode.addChild("a", new String[] { "class", "href", "title" },
 									new String[] { "identity-link", Freetalk.WOT_PLUGIN_URI + "/ShowIdentity?id=" + author.getID(), "Web of Trust Page" })
 									.addChild("abbr", new String[] { "title" }, new String[] { author.getID() })
@@ -526,13 +527,66 @@ public final class ThreadPage extends WebPageImpl {
 				elementsToHTML(child, t.mChildren, viewer, identityManager);
 				break;
 			}
-
-			case Error: {
-				addTextToNode(parent.addChild("span", "class", "error"), t.mContent);
-				break;
-			}
 			}
 		}
+	}
+
+	/** A Freetalk address, "nickname@identityID.freetalk": its group 1 is the ID of the identity. */
+	private static final Pattern FREETALK_ADDRESS = Pattern.compile(".*@([^@]+)\\." + Pattern.quote(Freetalk.WOT_CONTEXT.toLowerCase()));
+
+	/**
+	 * Adds a link to the URI: a Freenet key through FProxy, an http(s) URI through the confirmation page of fred. Any other URI is
+	 * added as text.
+	 *
+	 * @param label The text of the link. If empty, the URI is the text.
+	 */
+	private static void addLink(HTMLNode parent, String uriText, List<Quoting.TextElement> label, OwnIdentity viewer,
+			WoTIdentityManager identityManager) {
+		if(uriText == null) {
+			elementsToHTML(parent, label, viewer, identityManager);
+			return;
+		}
+
+		HTMLNode linkNode = null;
+		final String lower = uriText.toLowerCase();
+		if(lower.startsWith("http://") || lower.startsWith("https://")) {
+			try {
+				final URI uri = new URI(uriText);
+				if(uri.getHost() != null)
+					linkNode = new HTMLNode("a", "href", "/?_CHECKED_HTTP_=" + uri.toString());
+			} catch(URISyntaxException e) {
+				// Shown as text.
+			}
+		}
+		if(linkNode == null && MarkdownParser.isLinkable(uriText)) {
+			try {
+				final FreenetURI uri = new FreenetURI(uriText);
+				linkNode = new HTMLNode("a", "href", "/" + uri.toString());
+				if(label.isEmpty()) {
+					linkNode.addChild("abbr", "title", uri.toString(), uri.toShortString());
+					parent.addChild(linkNode);
+					return;
+				}
+			} catch(MalformedURLException e) {
+				// Shown as text.
+			}
+		}
+
+		if(linkNode == null) {
+			// Not a link which may be shown: the text, then the URI, as text.
+			if(!label.isEmpty()) {
+				elementsToHTML(parent, label, viewer, identityManager);
+				parent.addChild("#", " (" + uriText + ")");
+			} else
+				parent.addChild("#", uriText);
+			return;
+		}
+
+		parent.addChild(linkNode);
+		if(label.isEmpty())
+			linkNode.addChild("#", uriText);
+		else
+			elementsToHTML(linkNode, label, viewer, identityManager);
 	}
 
 	private static void addTextToNode(HTMLNode parent, String text) {

@@ -2,11 +2,15 @@ package plugins.Freetalk.ui.web;
 
 import static org.junit.Assert.*;
 
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.List;
 
 import org.junit.Test;
 
+import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.Quoting;
 import freenet.support.HTMLNode;
 
@@ -47,12 +51,35 @@ public final class ThreadPageTest {
 			order(Arrays.asList("a", "b"), Arrays.asList("b", "a")));
 	}
 
-	/** Renders a message text like the thread page does, in a td as there. */
+	/** Renders a message text like the thread page does, in a td as there, for a viewer who does not want images. */
 	private static String render(String text) {
+		return render(text, null);
+	}
+
+	private static String render(String text, OwnIdentity viewer) {
 		final HTMLNode td = new HTMLNode("table").addChild("tr").addChild("td");
 		final HTMLNode content = ThreadPage.addContentNode(td);
-		ThreadPage.elementsToHTML(content, Quoting.parseText(text).mChildren, null, null);
+		ThreadPage.elementsToHTML(content, Quoting.parseText(text).mChildren, viewer, null);
 		return content.generate();
+	}
+
+	/** @return The body of the content node. */
+	private static String body(String html) {
+		final String start = "<span class=\"content\">";
+		assertTrue(html, html.startsWith(start) && html.endsWith("</span>"));
+		return html.substring(start.length(), html.length() - "</span>".length());
+	}
+
+	/** An own identity which only answers {@link OwnIdentity#wantsImageDisplay()}. */
+	private static OwnIdentity viewer(final boolean wantsImageDisplay) {
+		return (OwnIdentity)Proxy.newProxyInstance(OwnIdentity.class.getClassLoader(), new Class<?>[] { OwnIdentity.class },
+			new InvocationHandler() {
+				@Override public Object invoke(Object proxy, Method method, Object[] args) {
+					if(method.getName().equals("wantsImageDisplay"))
+						return wantsImageDisplay;
+					throw new UnsupportedOperationException(method.getName());
+				}
+			});
 	}
 
 	/**
@@ -62,10 +89,62 @@ public final class ThreadPageTest {
 	@Test public void testContentIsNotIndented() {
 		assertEquals("<span class=\"content\">First line<br />Second line</span>", render("First line\nSecond line"));
 
-		final String html = render("Before\n[quote]Quoted [b]text[/b][/quote]\n[code]x = 1;[/code]\nAfter");
+		final String html = render("Before\n> Quoted **text**\n```\nx = 1;\n```\nAfter");
 		assertFalse(html, html.contains("\t"));
 		assertFalse(html, html.contains("\n"));
 		assertTrue(html, html.contains("<span class=\"quote\"><span class=\"author\"><b>Quote</b>:</span>Quoted <b>text</b></span>"));
 		assertTrue(html, html.contains("<span class=\"code\">x = 1;</span>"));
+	}
+
+	@Test public void testElements() {
+		assertEquals("a <i>b</i> <b>c</b> <code>d &lt; e</code>", body(render("a *b* **c** `d < e`")));
+		assertEquals("a<br /><br />b", body(render("a\n\nb")));
+		assertEquals("<span class=\"code\">x<br />  y</span>", body(render("```\nx\n  y\n```")));
+	}
+
+	/** A quote with author: the renderer finds the identity from the Freetalk address, without identity manager it shows the address. */
+	@Test public void testQuoteWithAuthor() {
+		assertEquals("<span class=\"quote\"><span class=\"author\"><b>Unvalidated quote of </b><b>nick@ID.freetalk</b>:</span>quoted</span>",
+			body(render(Quoting.getFullQuote("nick@ID.freetalk", "m@ID", "quoted"))));
+		assertEquals("<span class=\"quote\"><span class=\"author\"><b>Quote</b>:</span>a<span class=\"quote\"><span class=\"author\">"
+			+ "<b>Quote</b>:</span>b</span></span>", body(render("> a\n>> b")));
+	}
+
+	@Test public void testLinks() {
+		assertEquals("<a href=\"/KSK@a\">my <i>site</i></a>", body(render("[my *site*](KSK@a)")));
+		assertEquals("<a href=\"/KSK@a\"><abbr title=\"KSK@a\">KSK@a</abbr></a>", body(render("KSK@a")));
+		assertEquals("<a href=\"/?_CHECKED_HTTP_=http://example.org/?a=1&amp;b=%22\">x</a>",
+			body(render("[x](http://example.org/?a=1&b=%22)")));
+		assertEquals("<a href=\"/?_CHECKED_HTTP_=https://example.org/\">https://example.org/</a>", body(render("<https://example.org/>")));
+	}
+
+	/** No HTML of the text, and no link to an unknown scheme, gets into the page. */
+	@Test public void testSafety() {
+		assertEquals("&lt;script&gt;alert(1)&lt;/script&gt;", body(render("<script>alert(1)</script>")));
+		assertEquals("[x](javascript:alert(1))", body(render("[x](javascript:alert(1))")));
+		assertEquals("&lt;javascript:alert(1)&gt;", body(render("<javascript:alert(1)>")));
+		assertEquals("![x](javascript:alert(1))", body(render("![x](javascript:alert(1))", viewer(true))));
+		assertEquals("<a href=\"/KSK@a%22%3e\">&quot;&gt;&lt;b&gt;</a>", body(render("[\"><b>](KSK@a\">)")));
+		final String html = render("[\"><img src=x>](http://example.org/\"onmouseover=\"x)");
+		assertFalse(html, html.contains("<img"));
+		assertFalse(html, html.contains("\"onmouseover"));
+	}
+
+	/** An element which the parser would not make, as a link to another scheme, is shown as text. */
+	@Test public void testRendererChecksTheURI() {
+		final Quoting.TextElement link = new Quoting.TextElement(Quoting.TextElementType.Link);
+		link.mAttributes.put("uri", "javascript:alert(1)");
+		final HTMLNode content = new HTMLNode("span");
+		ThreadPage.elementsToHTML(content, Arrays.asList(link), null, null);
+		assertEquals("<span>javascript:alert(1)</span>", content.generate());
+	}
+
+	@Test public void testImages() {
+		assertEquals("<img src=\"/KSK@cat.png\" alt=\"A cat\" />", body(render("![A cat](KSK@cat.png)", viewer(true))));
+		assertEquals("<a href=\"/KSK@cat.png\">A cat</a>", body(render("![A cat](KSK@cat.png)", viewer(false))));
+		assertEquals("<a href=\"/KSK@cat.png\"><abbr title=\"KSK@cat.png\">KSK@cat.png</abbr></a>", body(render("![](KSK@cat.png)")));
+		// Never an image from the web, which would tell the site who reads the message.
+		assertEquals("<a href=\"/?_CHECKED_HTTP_=http://example.org/a.png\">x</a>",
+			body(render("![x](http://example.org/a.png)", viewer(true))));
 	}
 }

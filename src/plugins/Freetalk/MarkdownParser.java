@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -38,7 +39,12 @@ import freenet.support.URLEncoder;
  * in GFM, web addresses written as text ({@code http://}, {@code https://}, {@code www.}): {@link TextElementType#Link}.
  * E-mail addresses are text: there are no {@code mailto:} links. The URI is in the attribute {@value #URI}, the alternative text of an image in
  * {@value #ALT}, the text of a link in the children of the element. Only Freenet keys and {@code http(s)} URIs make
- * links: any other URI, such as {@code javascript:}, leaves the whole construct as text.</li>
+ * links: any other URI, such as {@code javascript:}, leaves the whole construct as text. A title,
+ * {@code [text](URI "title")}, is in the attribute {@value #TITLE}. An image may be the text of a link:
+ * {@code [![alt](image)](URI)}.</li>
+ * <li>References: {@code [text][label]}, {@code [label][]} and {@code [label]}, and {@code ![alt][label]} for an image,
+ * with the definition {@code [label]: URI "title"} on its own line, anywhere in the text, which is not shown. Labels are
+ * compared without case. A definition whose URI may not be linked is no definition, and stays text.</li>
  * <li>A backslash before an ASCII punctuation character makes it text: {@code \*} is a {@code *}. A backslash at the end
  * of a line, which CommonMark makes a line break, is removed: every line break is kept anyway.</li>
  * <li>HTML entities, named ({@code &amp;copy;}, those of HTML 4) or numeric ({@code &amp;#169;},
@@ -83,6 +89,9 @@ public final class MarkdownParser {
 
 	/** Attribute of {@link TextElementType#Link} and {@link TextElementType#Image}: the URI. */
 	public static final String URI = "uri";
+
+	/** Attribute of {@link TextElementType#Link} and {@link TextElementType#Image}: the title, if any. */
+	public static final String TITLE = "title";
 
 	/** Attribute of {@link TextElementType#Image}: the alternative text. */
 	public static final String ALT = "alt";
@@ -130,7 +139,12 @@ public final class MarkdownParser {
 			return root;
 
 		final String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
-		root.mChildren.addAll(parseBlocks(Arrays.asList(normalized.split("\n", -1)), 0));
+		final List<String> lines = Arrays.asList(normalized.split("\n", -1));
+		// The definitions of references may come after the references: a first pass collects them.
+		final Context context = new Context();
+		parseBlocks(lines, 0, context);
+		context.collecting = false;
+		root.mChildren.addAll(parseBlocks(lines, 0, context));
 		return root;
 	}
 
@@ -178,9 +192,119 @@ public final class MarkdownParser {
 		}
 	}
 
+	/** What the parser knows about the whole text: the definitions of references. */
+	private static final class Context {
+
+		/** The definitions of references, by normalised label: the URI and the title, which may be null. */
+		final HashMap<String, String[]> references = new HashMap<String, String[]>();
+
+		/** True during the first pass, which only collects definitions: then inline elements are not parsed. */
+		boolean collecting = true;
+
+		List<TextElement> parseInline(String text, int depth) {
+			if(collecting)
+				return Collections.emptyList();
+			return new InlineParser(text, this).parse(depth);
+		}
+
+		/** @return The URI and the title of the reference, which may be null, or null if it is not defined. */
+		String[] reference(String label) {
+			return references.get(normalizeLabel(label));
+		}
+	}
+
+	/** Maximal length of the label of a reference, as in CommonMark. */
+	private static final int MAX_LABEL_LENGTH = 999;
+
+	/** @return The label, in lower case and with its blanks collapsed, as CommonMark compares labels. */
+	private static String normalizeLabel(String label) {
+		final StringBuilder normalized = new StringBuilder(label.length());
+		boolean blank = false;
+		for(int i = 0; i < label.length(); ++i) {
+			final char c = label.charAt(i);
+			if(Character.isWhitespace(c))
+				blank = normalized.length() > 0;
+			else {
+				if(blank)
+					normalized.append(' ');
+				blank = false;
+				normalized.append(c);
+			}
+		}
+		return normalized.toString().toLowerCase(Locale.ROOT);
+	}
+
+	/**
+	 * Parses the definition of a reference, {@code [label]: URI "title"}, on one line. The URI must be one which may be linked: else the
+	 * line is no definition, and stays text. The first definition of a label counts.
+	 * @return True if the line is a definition. It is added to the context in the first pass.
+	 */
+	private static boolean parseDefinition(String line, Context context) {
+		final int start = indentation(line);
+		if(start < 0 || start >= line.length() || line.charAt(start) != '[')
+			return false;
+		int i = start + 1;
+		while(i < line.length() && line.charAt(i) != ']' && line.charAt(i) != '[') {
+			if(line.charAt(i) == '\\' && i + 1 < line.length())
+				++i;
+			++i;
+		}
+		if(i >= line.length() || line.charAt(i) != ']' || i + 1 >= line.length() || line.charAt(i + 1) != ':')
+			return false;
+		final String label = line.substring(start + 1, i);
+		// "[^label]:" defines a footnote.
+		if(isBlank(label) || label.length() > MAX_LABEL_LENGTH || label.charAt(0) == '^')
+			return false;
+
+		i += 2;
+		while(i < line.length() && (line.charAt(i) == ' ' || line.charAt(i) == '\t'))
+			++i;
+		final StringBuilder uri = new StringBuilder();
+		if(i < line.length() && line.charAt(i) == '<') {
+			final int close = line.indexOf('>', i);
+			if(close < 0)
+				return false;
+			uri.append(line, i + 1, close);
+			i = close + 1;
+		} else {
+			while(i < line.length() && line.charAt(i) != ' ' && line.charAt(i) != '\t')
+				uri.append(line.charAt(i++));
+		}
+		if(!isLinkable(uri.toString()))
+			return false;
+
+		final int afterURI = i;
+		while(i < line.length() && (line.charAt(i) == ' ' || line.charAt(i) == '\t'))
+			++i;
+		String title = null;
+		if(i < line.length()) {
+			if(i == afterURI)
+				return false;
+			final char open = line.charAt(i);
+			final char close = open == '(' ? ')' : open;
+			final String rest = line.trim();
+			if((open != '"' && open != '\'' && open != '(') || rest.length() < 2 || rest.charAt(rest.length() - 1) != close
+					|| line.lastIndexOf(close) <= i)
+				return false;
+			title = unescapeTitle(line.substring(i + 1, line.lastIndexOf(close)));
+		}
+
+		if(context.collecting) {
+			final String normalized = normalizeLabel(label);
+			if(!context.references.containsKey(normalized))
+				context.references.put(normalized, new String[] { uri.toString(), title });
+		}
+		return true;
+	}
+
+	/** @return The title with the backslash of each escaped punctuation character removed and its entities decoded. */
+	private static String unescapeTitle(String title) {
+		return new InlineParser(title, null).unescape(0, title.length());
+	}
+
 	// Blocks: quotes, code blocks and lines of text.
 
-	private static List<TextElement> parseBlocks(List<String> lines, int depth) {
+	private static List<TextElement> parseBlocks(List<String> lines, int depth, Context context) {
 		final List<TextElement> result = new ArrayList<TextElement>();
 		final List<String> textLines = new ArrayList<String>();
 		int i = 0;
@@ -197,8 +321,8 @@ public final class MarkdownParser {
 						++start;
 					quoted.add(quotedLine.substring(start));
 				}
-				flushText(result, textLines, depth, true);
-				result.add(parseQuote(quoted, depth + 1));
+				flushText(result, textLines, depth, true, context);
+				result.add(parseQuote(quoted, depth + 1, context));
 				continue;
 			}
 
@@ -215,7 +339,7 @@ public final class MarkdownParser {
 						code.append('\n');
 					code.append(lines.get(j));
 				}
-				flushText(result, textLines, depth, true);
+				flushText(result, textLines, depth, true, context);
 				result.add(codeBlock(code.toString()));
 				i = Math.min(j + 1, lines.size());
 				continue;
@@ -233,7 +357,7 @@ public final class MarkdownParser {
 						code.append('\n');
 					code.append(removeIndentation(lines.get(j)));
 				}
-				flushText(result, textLines, depth, true);
+				flushText(result, textLines, depth, true, context);
 				result.add(codeBlock(code.toString()));
 				i = last + 1;
 				continue;
@@ -241,8 +365,8 @@ public final class MarkdownParser {
 
 			final int level = atxHeadingLevel(line);
 			if(level > 0) {
-				flushText(result, textLines, depth, true);
-				result.add(heading(level, atxHeadingContent(line, level), depth));
+				flushText(result, textLines, depth, true, context);
+				result.add(heading(level, atxHeadingContent(line, level), depth, context));
 				++i;
 				continue;
 			}
@@ -260,23 +384,36 @@ public final class MarkdownParser {
 					content.append(textLines.get(j).trim());
 				}
 				textLines.subList(start, textLines.size()).clear();
-				flushText(result, textLines, depth, true);
-				result.add(heading(underline, content.toString(), depth));
+				flushText(result, textLines, depth, true, context);
+				result.add(heading(underline, content.toString(), depth, context));
 				++i;
 				continue;
 			}
 
 			if(isRule(line)) {
-				flushText(result, textLines, depth, true);
+				flushText(result, textLines, depth, true, context);
 				result.add(new TextElement(TextElementType.Rule));
 				++i;
 				continue;
 			}
 
+			if(!endsWithParagraph(textLines) && parseDefinition(line, context)) {
+				// Not shown: with the blank lines after it, if a blank line or nothing is before it.
+				++i;
+				while(i < lines.size() && isBlank(lines.get(i)) && (textLines.isEmpty() || isBlank(textLines.get(textLines.size() - 1))))
+					++i;
+				// At the end, the blank lines before it end nothing.
+				if(i == lines.size()) {
+					while(!textLines.isEmpty() && isBlank(textLines.get(textLines.size() - 1)))
+						textLines.remove(textLines.size() - 1);
+				}
+				continue;
+			}
+
 			final ListMarker marker = depth < MAX_DEPTH ? ListMarker.parse(expandIndentation(line)) : null;
 			if(marker != null && (!endsWithParagraph(textLines) || marker.canInterruptParagraph())) {
-				flushText(result, textLines, depth, true);
-				i = parseList(lines, i, marker, depth, result);
+				flushText(result, textLines, depth, true, context);
+				i = parseList(lines, i, marker, depth, result, context);
 				continue;
 			}
 
@@ -284,11 +421,11 @@ public final class MarkdownParser {
 			++i;
 		}
 
-		flushText(result, textLines, depth, false);
+		flushText(result, textLines, depth, false, context);
 		return result;
 	}
 
-	private static TextElement parseQuote(List<String> lines, int depth) {
+	private static TextElement parseQuote(List<String> lines, int depth, Context context) {
 		final TextElement quote = new TextElement(TextElementType.Quote);
 		List<String> content = lines;
 
@@ -300,7 +437,7 @@ public final class MarkdownParser {
 			content = lines.subList(1, lines.size());
 		}
 
-		quote.mChildren.addAll(parseBlocks(content, depth));
+		quote.mChildren.addAll(parseBlocks(content, depth, context));
 		return quote;
 	}
 
@@ -309,7 +446,7 @@ public final class MarkdownParser {
 	 * @param beforeBlock True if a block follows: the blank lines at the end are removed, the margins of the block
 	 *     separate it from the text. The blank lines at the start are removed if a block comes before.
 	 */
-	private static void flushText(List<TextElement> result, List<String> lines, int depth, boolean beforeBlock) {
+	private static void flushText(List<TextElement> result, List<String> lines, int depth, boolean beforeBlock, Context context) {
 		int start = 0;
 		int end = lines.size();
 		if(!result.isEmpty()) {
@@ -328,7 +465,7 @@ public final class MarkdownParser {
 					text.append('\n');
 				text.append(lines.get(i));
 			}
-			result.addAll(new InlineParser(text.toString()).parse(depth));
+			result.addAll(context.parseInline(text.toString(), depth));
 		}
 		lines.clear();
 	}
@@ -337,7 +474,7 @@ public final class MarkdownParser {
 	 * Parses the list whose first item starts at line i, and adds it to the result.
 	 * @return The index of the first line after the list.
 	 */
-	private static int parseList(List<String> lines, int i, ListMarker first, int depth, List<TextElement> result) {
+	private static int parseList(List<String> lines, int i, ListMarker first, int depth, List<TextElement> result, Context context) {
 		final TextElement list = new TextElement(TextElementType.List);
 		if(first.start >= 0)
 			list.mAttributes.put(START, Long.toString(first.start));
@@ -366,14 +503,14 @@ public final class MarkdownParser {
 			if(next == item)
 				itemLines.add(line.substring(item.contentOffset));
 			else {
-				list.mChildren.add(listItem(itemLines, depth));
+				list.mChildren.add(listItem(itemLines, depth, context));
 				item = next;
 				itemLines = new ArrayList<String>();
 				itemLines.add(next.content);
 			}
 			++j;
 		}
-		list.mChildren.add(listItem(itemLines, depth));
+		list.mChildren.add(listItem(itemLines, depth, context));
 		result.add(list);
 		return j;
 	}
@@ -395,7 +532,7 @@ public final class MarkdownParser {
 		return next != null && next.isSameKind(first) ? next : null;
 	}
 
-	private static TextElement listItem(List<String> lines, int depth) {
+	private static TextElement listItem(List<String> lines, int depth, Context context) {
 		final TextElement item = new TextElement(TextElementType.ListItem);
 		int end = lines.size();
 		while(end > 0 && isBlank(lines.get(end - 1)))
@@ -409,7 +546,7 @@ public final class MarkdownParser {
 				content.set(0, first.substring(Math.min(4, first.length())));
 			}
 		}
-		item.mChildren.addAll(parseBlocks(content, depth + 1));
+		item.mChildren.addAll(parseBlocks(content, depth + 1, context));
 		return item;
 	}
 
@@ -502,11 +639,11 @@ public final class MarkdownParser {
 		}
 	}
 
-	private static TextElement heading(int level, String content, int depth) {
+	private static TextElement heading(int level, String content, int depth, Context context) {
 		final TextElement heading = new TextElement(TextElementType.Heading);
 		heading.mAttributes.put(LEVEL, Integer.toString(level));
 		if(!content.isEmpty())
-			heading.mChildren.addAll(new InlineParser(content).parse(depth));
+			heading.mChildren.addAll(context.parseInline(content, depth));
 		return heading;
 	}
 
@@ -653,7 +790,10 @@ public final class MarkdownParser {
 		/** For the start of a run of delimiter characters ("*" or "_"): the index after the run. */
 		private final int[] runEnd;
 
-		InlineParser(String text) {
+		private final Context context;
+
+		InlineParser(String text, Context context) {
+			this.context = context;
 			s = text;
 			n = s.length();
 			escaped = new boolean[n];
@@ -847,16 +987,21 @@ public final class MarkdownParser {
 					continue;
 				}
 
-				if(!inLink && c == '!' && i + 1 < end && s.charAt(i + 1) == '[') {
-					final int after = parseLink(result, text, i + 1, end, depth, true);
+				// An image may be in the text of a link, as [![alt](image)](target).
+				if(c == '!' && i + 1 < end && s.charAt(i + 1) == '[' && !escaped[i + 1] && !inCodeSpan[i + 1]) {
+					int after = parseLink(result, text, i + 1, end, depth, true);
+					if(after < 0)
+						after = parseReference(result, text, i + 1, end, depth, true);
 					if(after >= 0) {
 						i = after;
 						continue;
 					}
 				}
 
-				if(!inLink && c == '[') {
-					final int after = parseLink(result, text, i, end, depth, false);
+				if(!inLink && c == '[' && !escaped[i] && !inCodeSpan[i]) {
+					int after = parseLink(result, text, i, end, depth, false);
+					if(after < 0)
+						after = parseReference(result, text, i, end, depth, false);
 					if(after >= 0) {
 						i = after;
 						continue;
@@ -976,15 +1121,19 @@ public final class MarkdownParser {
 					i = appendUnescaped(destination, i);
 				}
 			}
-			while(i < limit && s.charAt(i) == ' ')
+			final int afterDestination = i;
+			while(i < limit && Character.isWhitespace(s.charAt(i)))
 				++i;
-			if(i < limit && (s.charAt(i) == '"' || s.charAt(i) == '\'')) {
-				final char quote = s.charAt(i);
+			String title = null;
+			if(i > afterDestination && i < limit && (s.charAt(i) == '"' || s.charAt(i) == '\'' || s.charAt(i) == '(')) {
+				final char quote = s.charAt(i) == '(' ? ')' : s.charAt(i);
+				final int titleStart = i + 1;
 				for(++i; i < limit && !(s.charAt(i) == quote && !escaped[i]); ++i) { }
 				if(i >= limit)
 					return -1;
+				title = unescape(titleStart, i);
 				++i;
-				while(i < limit && s.charAt(i) == ' ')
+				while(i < limit && Character.isWhitespace(s.charAt(i)))
 					++i;
 			}
 			if(i >= limit || s.charAt(i) != ')')
@@ -994,20 +1143,65 @@ public final class MarkdownParser {
 			if(!isLinkable(uri))
 				return -1;
 
+			addLink(result, text, open, close, uri, title, depth, image);
+			return i + 1;
+		}
+
+		/**
+		 * Parses a reference to a link, {@code [text][label]}, {@code [label][]} or {@code [label]}, or to an image if image is true,
+		 * starting at the "[". The label must be defined, with a URI which may be linked: see {@link MarkdownParser#parseDefinition(String,
+		 * Context)}.
+		 * @return The index after the reference, or -1 if there is none there.
+		 */
+		private int parseReference(List<TextElement> result, StringBuilder text, int open, int end, int depth, boolean image) {
+			if(context == null || context.references.isEmpty())
+				return -1;
+			final int close = bracketClose[open];
+			if(close < 0 || close >= end)
+				return -1;
+			int labelStart = open + 1;
+			int labelEnd = close;
+			int after = close + 1;
+			if(close + 1 < end && s.charAt(close + 1) == '[' && bracketClose[close + 1] >= 0 && bracketClose[close + 1] < end) {
+				if(bracketClose[close + 1] > close + 2) {
+					labelStart = close + 2;
+					labelEnd = bracketClose[close + 1];
+				}
+				after = bracketClose[close + 1] + 1;
+			}
+			if(labelEnd - labelStart > MAX_LABEL_LENGTH || s.charAt(labelStart) == '^')
+				return -1;
+			final String[] reference = context.reference(s.substring(labelStart, labelEnd));
+			if(reference == null || !isLinkable(reference[0]))
+				return -1;
+
+			addLink(result, text, open, close, reference[0], reference[1], depth, image);
+			return after;
+		}
+
+		/** Adds the link, or image, whose text is s[open + 1, close). */
+		private void addLink(List<TextElement> result, StringBuilder text, int open, int close, String uri, String title, int depth,
+				boolean image) {
 			flush(result, text);
 			final TextElement link = new TextElement(image ? TextElementType.Image : TextElementType.Link);
 			link.mAttributes.put(URI, uri);
+			if(title != null && !title.isEmpty())
+				link.mAttributes.put(TITLE, title);
 			if(image) {
-				final StringBuilder alt = new StringBuilder();
-				for(int j = open + 1; j < close; ) {
-					final int after = s.charAt(j) == '&' ? decodeEntity(alt, j, close) : -1;
-					j = after >= 0 ? after : appendUnescaped(alt, j);
-				}
-				link.mAttributes.put(ALT, alt.toString());
+				link.mAttributes.put(ALT, unescape(open + 1, close));
 			} else
 				link.mChildren.addAll(parse(open + 1, close, depth + 1, true));
 			result.add(link);
-			return i + 1;
+		}
+
+		/** @return s[start, end) with the backslash of each escaped character removed and its entities decoded. */
+		private String unescape(int start, int end) {
+			final StringBuilder unescaped = new StringBuilder(end - start);
+			for(int i = start; i < end; ) {
+				final int after = s.charAt(i) == '&' ? decodeEntity(unescaped, i, end) : -1;
+				i = after >= 0 ? after : appendUnescaped(unescaped, i);
+			}
+			return unescaped.toString();
 		}
 
 		/** Parses {@code <URI>}. @return The index after the "&gt;", or -1 if it is not a link which may be shown. */

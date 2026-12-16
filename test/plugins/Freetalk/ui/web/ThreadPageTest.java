@@ -201,6 +201,43 @@ public final class ThreadPageTest {
 		assertEquals("https://example.org/a.png&quot;onmouseover=&quot;alert(1)", html);
 	}
 
+	private static String link(String href, String title, String content) {
+		return new HTMLNode("a", new String[] { "href", "title" }, new String[] { href, title }, content).generate();
+	}
+
+	/** Titles are attributes, escaped by HTMLNode; an image may be in a link, a reference is a link. */
+	@Test public void testTitlesReferencesAndImagesInLinks() {
+		assertEquals(link("/KSK@a", "A \"title\" <b>", "x"), body(render("[x](KSK@a \"A \\\"title\\\" <b>\")")));
+		assertEquals(link("/?_CHECKED_HTTP_=https://example.org/", "T", "x"), body(render("[x][r]\n\n[r]: https://example.org/ \"T\"")));
+
+		final String image = "[![alt](KSK@i.png \"I\")](KSK@a \"A\")";
+		final HTMLNode expected = new HTMLNode("a", new String[] { "href", "title" }, new String[] { "/KSK@a", "A" });
+		expected.addChild("img", new String[] { "src", "alt", "title" }, new String[] { "/KSK@i.png", "alt", "I" });
+		assertEquals(expected.generate(), body(render(image, viewer(true))));
+		// Without images, the alternative text in the link: no link in a link.
+		assertEquals(link("/KSK@a", "A", "alt"), body(render(image, viewer(false))));
+		assertEquals(link("/KSK@a", "A", "alt"), body(render(image)));
+	}
+
+	/** References follow the rules of links and images: no image from outside Freenet, no link to another scheme. */
+	@Test public void testReferenceSafety() {
+		String html = body(render("![x][r] [![y][r]](KSK@a)\n\n[r]: http://example.org/a.png", viewer(true)));
+		assertFalse(html, html.contains("<img"));
+		assertTrue(html, html.startsWith("<a href=\"/?_CHECKED_HTTP_=http://example.org/a.png\">x</a>"));
+		assertTrue(html, html.endsWith("<a href=\"/KSK@a\">y</a>"));
+
+		html = body(render("[x][r]\n\n[r]: javascript:alert(1) \"<script>\"", viewer(true)));
+		assertEquals("[x][r]<br /><br />[r]: javascript:alert(1) &quot;&lt;script&gt;&quot;", html);
+
+		html = body(render("[x](KSK@a \"\\\"onmouseover=\\\"alert(1)\")"));
+		assertEquals(link("/KSK@a", "\"onmouseover=\"alert(1)", "x"), html);
+		assertFalse(html, html.contains("\"onmouseover"));
+
+		// An image from outside Freenet in a link is never inserted.
+		html = body(render("[![x](http://example.org/a.png)](KSK@a)", viewer(true)));
+		assertEquals("<a href=\"/KSK@a\">x</a>", html);
+	}
+
 	/** No HTML of the text, and no link to an unknown scheme, gets into the page. */
 	@Test public void testSafety() {
 		assertEquals("&lt;script&gt;alert(1)&lt;/script&gt;", body(render("<script>alert(1)</script>")));

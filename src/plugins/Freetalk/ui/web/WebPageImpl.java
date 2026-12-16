@@ -197,6 +197,34 @@ public abstract class WebPageImpl implements WebPage {
 		return infobox.outer;
 	}
 	
+	/**
+	 * Get a new Infobox whose header is the label of the form control with the given ID: A click on the header focuses the control,
+	 * and a screen reader reads the header with it. Do not add it to the page, see {@link #getContentBox(String)}.
+	 */
+	protected final HTMLNode getLabelledContentBox(String title, String controlID) {
+		return getLabelledInfobox(mPM, title, controlID).outer;
+	}
+
+	static InfoboxNode getLabelledInfobox(PageMaker pageMaker, String title, String controlID) {
+		return pageMaker.getInfobox(new HTMLNode("label", "for", controlID, title));
+	}
+
+	/**
+	 * Adds a radio button or a checkbox inside the label which holds its text: A click on the text selects it, and a screen reader reads
+	 * the text with it.
+	 *
+	 * @param type "radio" or "checkbox".
+	 * @return The label.
+	 */
+	static HTMLNode addLabelledInput(HTMLNode parent, String type, String name, String value, boolean checked, String text) {
+		final HTMLNode label = parent.addChild("label");
+		final HTMLNode input = label.addChild("input", new String[] { "type", "name", "value" }, new String[] { type, name, value });
+		if(checked)
+			input.addAttribute("checked", "checked");
+		label.addChild("#", text);
+		return label;
+	}
+
 	protected final HTMLNode getAlertBox(String title) {
 		InfoboxNode infobox = mPM.getInfobox("infobox-alert", title);
 		return infobox.outer;

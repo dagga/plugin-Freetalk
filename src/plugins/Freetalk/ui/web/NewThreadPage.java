@@ -82,13 +82,13 @@ public final class NewThreadPage extends WebPageImpl {
 		authorBox.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
 		authorBox.addChild("b", mOwnIdentity.getFreetalkAddress());
 		
-		HTMLNode subjectBox = newThreadForm.addChild(getContentBox(l10n().getString("NewThreadPage.ThreadBox.Subject")));
-		subjectBox.addChild("input", new String[] {"type", "name", "size", "maxlength", "value"},
-				new String[] {"text", "ThreadSubject", "100", Integer.toString(Message.MAX_MESSAGE_TITLE_TEXT_LENGTH), threadSubject});		
+		HTMLNode subjectBox = newThreadForm.addChild(getLabelledContentBox(l10n().getString("NewThreadPage.ThreadBox.Subject"), "ThreadSubject"));
+		subjectBox.addChild("input", new String[] {"type", "name", "id", "class", "size", "maxlength", "value"},
+				new String[] {"text", "ThreadSubject", "ThreadSubject", "message-subject", "100", Integer.toString(Message.MAX_MESSAGE_TITLE_TEXT_LENGTH), threadSubject});		
 		
-		HTMLNode textBox = newThreadForm.addChild(getContentBox(l10n().getString("NewThreadPage.ThreadBox.Text")));
-		textBox.addChild("textarea", new String[] { "name", "class", "cols", "rows" },
-				new String[] { "ThreadText", "message-text", "80", "30" }, threadText);
+		HTMLNode textBox = newThreadForm.addChild(getLabelledContentBox(l10n().getString("NewThreadPage.ThreadBox.Text"), "ThreadText"));
+		textBox.addChild("textarea", new String[] { "name", "id", "class", "cols", "rows" },
+				new String[] { "ThreadText", "ThreadText", "message-text", "80", "30" }, threadText);
 		
 		newThreadForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "CreateThread", l10n().getString("NewThreadPage.ThreadBox.SubmitButton")});
 		newThreadForm.addChild(PreviewPane.createPreviewButton(l10n(), "CreatePreview"));

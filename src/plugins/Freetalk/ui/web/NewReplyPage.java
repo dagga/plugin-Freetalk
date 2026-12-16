@@ -178,13 +178,13 @@ public class NewReplyPage extends WebPageImpl {
 		authorBox.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
 		authorBox.addChild("b", mOwnIdentity.getFreetalkAddress());
 
-		HTMLNode subjectBox = newReplyForm.addChild(getContentBox(l10n().getString("NewReplyPage.ReplyBox.Subject")));
-		subjectBox.addChild("input", new String[] {"type", "name", "size", "maxlength", "value"},
-									new String[] {"text", "ReplySubject", "100", Integer.toString(Message.MAX_MESSAGE_TITLE_TEXT_LENGTH), replySubject});
+		HTMLNode subjectBox = newReplyForm.addChild(getLabelledContentBox(l10n().getString("NewReplyPage.ReplyBox.Subject"), "ReplySubject"));
+		subjectBox.addChild("input", new String[] {"type", "name", "id", "class", "size", "maxlength", "value"},
+									new String[] {"text", "ReplySubject", "ReplySubject", "message-subject", "100", Integer.toString(Message.MAX_MESSAGE_TITLE_TEXT_LENGTH), replySubject});
 
-		HTMLNode textBox = newReplyForm.addChild(getContentBox(l10n().getString("NewReplyPage.ReplyBox.Text")));
-		textBox.addChild("textarea", new String[] { "name", "class", "cols", "rows", "wrap" },
-				new String[] { "ReplyText", "message-text", "80", "30", "soft" }, replyText);
+		HTMLNode textBox = newReplyForm.addChild(getLabelledContentBox(l10n().getString("NewReplyPage.ReplyBox.Text"), "ReplyText"));
+		textBox.addChild("textarea", new String[] { "name", "id", "class", "cols", "rows", "wrap" },
+				new String[] { "ReplyText", "ReplyText", "message-text", "80", "30", "soft" }, replyText);
 
 		addRateMessageBox(newReplyForm, selectedMessageRating);
 
@@ -291,44 +291,23 @@ public class NewReplyPage extends WebPageImpl {
 		final boolean decreaseWillIgnore = currentTrust == null || (currentTrust >=0 && (currentTrust+DECREASE_TRUST_VALUE) < 0);
 
 		if(increasePossible) {
-			HTMLNode increaseTrustRadio = increaseTrustDiv.addChild("input",
-				new String[] { "type", "name", "value"},
-				new String[] { "radio", "RateMessage" , Integer.toString(INCREASE_TRUST_VALUE)});
-
-			if(selectedRadio == increaseTrustDiv)
-				increaseTrustRadio.addAttribute("checked", "checked");
-
-			if(!increaseWillUnIgnore)
-				increaseTrustDiv.addChild("#", l10n().getString("NewReplyPage.RateMessageBox.IncreaseTrust", "value", Byte.toString(INCREASE_TRUST_VALUE)));
-			else
-				increaseTrustDiv.addChild("#", l10n().getString("NewReplyPage.RateMessageBox.IncreaseTrustToPositive", "value", Byte.toString(INCREASE_TRUST_VALUE)));
+			addLabelledInput(increaseTrustDiv, "radio", "RateMessage", Integer.toString(INCREASE_TRUST_VALUE), selectedRadio == increaseTrustDiv,
+				!increaseWillUnIgnore
+				? l10n().getString("NewReplyPage.RateMessageBox.IncreaseTrust", "value", Byte.toString(INCREASE_TRUST_VALUE))
+				: l10n().getString("NewReplyPage.RateMessageBox.IncreaseTrustToPositive", "value", Byte.toString(INCREASE_TRUST_VALUE)));
 		}
 
-		HTMLNode keepTrustRadio = keepTrustDiv.addChild("input",
-			new String[] { "type", "name", "value" },
-			new String[] { "radio", "RateMessage" , "0"});
-
-		if(selectedRadio == keepTrustDiv ||
+		addLabelledInput(keepTrustDiv, "radio", "RateMessage", "0",
+			selectedRadio == keepTrustDiv ||
 				(selectedRadio == increaseTrustDiv && !increasePossible) ||
-				(selectedRadio == decreaseTrustDiv && !decreasePossible))  {
-			keepTrustRadio.addAttribute("checked", "checked");
-		}
-
-		keepTrustDiv.addChild("#", l10n().getString("NewReplyPage.RateMessageBox.KeepTrust"));
-
+				(selectedRadio == decreaseTrustDiv && !decreasePossible),
+			l10n().getString("NewReplyPage.RateMessageBox.KeepTrust"));
 
 		if(decreasePossible) {
-			HTMLNode decreaseTrustRadio = decreaseTrustDiv.addChild("input",
-					new String[] { "type", "name", "value" },
-					new String[] { "radio", "RateMessage" , Integer.toString(DECREASE_TRUST_VALUE)});
-
-			if(selectedRadio == decreaseTrustDiv)
-				decreaseTrustRadio.addAttribute("checked", "checked");
-
-			if(!decreaseWillIgnore)
-				decreaseTrustDiv.addChild("#", l10n().getString("NewReplyPage.RateMessageBox.DecreaseTrust", "value", Byte.toString(DECREASE_TRUST_VALUE)));
-			else
-				decreaseTrustDiv.addChild("#", l10n().getString("NewReplyPage.RateMessageBox.DecreaseTrustToNegative", "value", Byte.toString(DECREASE_TRUST_VALUE)));
+			addLabelledInput(decreaseTrustDiv, "radio", "RateMessage", Integer.toString(DECREASE_TRUST_VALUE), selectedRadio == decreaseTrustDiv,
+				!decreaseWillIgnore
+				? l10n().getString("NewReplyPage.RateMessageBox.DecreaseTrust", "value", Byte.toString(DECREASE_TRUST_VALUE))
+				: l10n().getString("NewReplyPage.RateMessageBox.DecreaseTrustToNegative", "value", Byte.toString(DECREASE_TRUST_VALUE)));
 		}
 
 	}

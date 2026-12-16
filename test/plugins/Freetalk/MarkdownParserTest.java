@@ -17,7 +17,7 @@ public final class MarkdownParserTest {
 	private static final String USK = "USK@nU16TNCS7~isPTa9gw6nF8c3lQpJGFHA2KwTToMJuNk,FjCiOUGSl6ipOE9glNai9WCp1vPM8k181Gjw62HhYSo,AQACAAE/site/3/";
 
 	/**
-	 * A compact form of the tree: text in quotes, B(…) bold, I(…) italic, C(…) code block, c(…) inline code, L&lt;uri&gt;(…) link,
+	 * A compact form of the tree: text in quotes, B(…) bold, I(…) italic, S(…) strikethrough, C(…) code block, c(…) inline code, L&lt;uri&gt;(…) link,
 	 * L&lt;uri&gt; link without text,
 	 * M&lt;uri|alt&gt; image, Q{author|message}(…) quote, H1(…) to H6(…) heading, R rule,
 	 * U(…) bullet list, O&lt;start&gt;(…) ordered list, li(…) item, li[x](…) and li[ ](…) task.
@@ -30,6 +30,7 @@ public final class MarkdownParserTest {
 				break;
 			case Bold: result.append('B'); break;
 			case Italic: result.append('I'); break;
+			case Strikethrough: result.append('S'); break;
 			case Code: result.append('C'); break;
 			case InlineCode: result.append('c'); break;
 			case Link: result.append("L<").append(element.mAttributes.get(MarkdownParser.URI)).append('>'); break;
@@ -294,8 +295,56 @@ public final class MarkdownParserTest {
 		assertEquals("B(L<KSK@a>)", parse("**KSK@a**"));
 		// Part of a word: not a key.
 		assertEquals("\"XCHK@a\"", parse("XCHK@a"));
-		// A bare http URI is text, as in CommonMark.
-		assertEquals("\"http://example.org/\"", parse("http://example.org/"));
+	}
+
+	/** Web addresses written as text, as the extended autolinks of GFM. */
+	@Test public void testWebAddresses() {
+		assertEquals("L<http://example.org/>", parse("http://example.org/"));
+		assertEquals("\"See \" L<https://www.example.com> \".\"", parse("See https://www.example.com."));
+		assertEquals("L<http://www.example.com/a?b=c>(\"www.example.com/a?b=c\") \"!\"", parse("www.example.com/a?b=c!"));
+		assertEquals("\"(\" L<https://example.org/a_(b)> \")\"", parse("(https://example.org/a_(b))"));
+		assertEquals("I(L<https://example.org/>)", parse("*https://example.org/*"));
+		assertEquals("L<https://example.org/> \"<b>\"", parse("https://example.org/<b>"));
+		assertEquals("c(\"https://example.org/\")", parse("`https://example.org/`"));
+		// Not a web address: no dot in the domain, part of a word, another scheme, an e-mail address.
+		for(String text : Arrays.asList("http://localhost/", "www.", "www.a", "xhttp://example.org/", "awww.example.org", "https://.org",
+				"ftp://example.org/", "test@example.com", "mailto:test@example.com", "javascript://example.org/%0aalert(1)")) {
+			assertEquals(text, "\"" + text + "\"", parse(text));
+		}
+		// In a link, the text is not another link.
+		assertEquals("L<KSK@a>(\"www.example.org\")", parse("[www.example.org](KSK@a)"));
+	}
+
+	@Test public void testStrikethrough() {
+		assertEquals("\"a \" S(\"b \" B(\"c\")) \" d\"", parse("a ~~b **c**~~ d"));
+		assertEquals("\"a\" S(\"b\") \"c\"", parse("a~~b~~c"));
+		assertEquals("B(S(\"a\"))", parse("**~~a~~**"));
+		// Text: one or three tildes, unclosed, after or before a blank, escaped, in code.
+		for(String text : Arrays.asList("~a~", "a ~~~b~~~", "~~a", "a~~", "~~ a~~", "~~a ~~", "a ~~~~", "~ ~~ ~")) {
+			assertEquals(text, "\"" + text + "\"", parse(text));
+		}
+		assertEquals("\"~~a~~\"", parse("\\~~a\\~~"));
+		assertEquals("c(\"~~a~~\")", parse("`~~a~~`"));
+		assertEquals("S(\"<script>\")", parse("~~<script>~~"));
+	}
+
+	@Test public void testEntities() {
+		assertEquals("\"© & < > © © \u00e9 \u2014 \uD83D\uDE00\"", parse("&copy; &amp; &lt; &gt; &#169; &#xA9; &eacute; &mdash; &#x1F600;"));
+		// Decoded into text: never into markup.
+		assertEquals("\"<script>*a*\"", parse("&lt;script&gt;&#42;a&#42;"));
+		// Unknown, unterminated, out of range, control characters, in code, escaped.
+		assertEquals("\"&unknown; &amp &#; &#x; &#12345678; \uFFFD \uFFFD \uFFFD\"", parse("&unknown; &amp &#; &#x; &#12345678; &#0; &#xD800; &#7;"));
+		assertEquals("c(\"&amp;\")", parse("`&amp;`"));
+		assertEquals("\"&amp;\"", parse("\\&amp;"));
+		assertEquals("M<KSK@a|a & b>", parse("![a &amp; b](KSK@a)"));
+	}
+
+	/** A backslash at the end of a line, a line break in CommonMark, is removed: the line break is kept anyway. */
+	@Test public void testHardLineBreaks() {
+		assertEquals("\"a\nb\"", parse("a\\\nb"));
+		assertEquals("\"a  \nb\"", parse("a  \nb"));
+		assertEquals("\"a\\\"", parse("a\\"));
+		assertEquals("c(\"a\\\nb\")", parse("`a\\\nb`"));
 	}
 
 	@Test public void testImages() {
@@ -392,7 +441,8 @@ public final class MarkdownParserTest {
 		final int size = Message.MAX_MESSAGE_TEXT_LENGTH * 2;
 		for(String unit : Arrays.asList("*", "_", "**", "*a", "a*", "_a", "a_", "`", "``a", "[", "]", "[a](", "[a](b", "![", "<",
 				"<a", ">", "\\", "CHK@", "*a **b ", "[]((((", "``` ", "~", "\n> ", "\n    ", "\n```\n", "a\n", "\n#", "\n# #", "a\n---\n",
-				"\n===", "\n***", "\n- -", "\n* ", "* ", "1. ", "\n1. ", "\n- [ ] ", "- a\n  ", "\n  * a", "\n\n- a", "\t- ")) {
+				"\n===", "\n***", "\n- -", "~~", "~~a", "a~~", "~~a ", "&", "&#", "&#1", "&a", "&amp", "http://", "www.", "http://a.b",
+				"http://a.b)", "www.a.b(", "https://a", " www.a.b.", "\n* ", "* ", "1. ", "\n1. ", "\n- [ ] ", "- a\n  ", "\n  * a", "\n\n- a", "\t- ")) {
 			final StringBuilder text = new StringBuilder(size + 10);
 			while(text.length() < size)
 				text.append(unit);

@@ -489,6 +489,12 @@ public final class ThreadPage extends WebPageImpl {
 				break;
 			}
 
+			case Strikethrough: {
+				HTMLNode child = parent.addChild("del", "");
+				elementsToHTML(child, t.mChildren, viewer, identityManager);
+				break;
+			}
+
 			case Italic: {
 				HTMLNode child = parent.addChild("i", "");
 				elementsToHTML(child, t.mChildren, viewer, identityManager);

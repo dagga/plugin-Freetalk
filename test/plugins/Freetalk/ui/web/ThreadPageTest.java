@@ -189,6 +189,18 @@ public final class ThreadPageTest {
 		assertTrue(html, html.contains("<a href=\"/?_CHECKED_HTTP_=http://example.org/a.png\">x</a>"));
 	}
 
+	@Test public void testStrikethroughEntitiesAndWebAddresses() {
+		assertEquals("<del>a <b>b</b></del> &copy; &amp; &lt;script&gt;", body(render("~~a **b**~~ &copy; &amp; &lt;script&gt;")).replace("\u00a9", "&copy;"));
+		assertEquals("<a href=\"/?_CHECKED_HTTP_=https://example.org/a\">https://example.org/a</a>.", body(render("https://example.org/a.")));
+		assertEquals("<a href=\"/?_CHECKED_HTTP_=http://www.example.org\">www.example.org</a>", body(render("www.example.org")));
+		assertEquals("test@example.com", body(render("test@example.com")));
+		// A web address is never an image, nor an attribute: it is a link through the confirmation page, or text if it is no valid URI.
+		String html = body(render("https://example.org/a.png ~~<img src=x>~~", viewer(true)));
+		assertEquals("<a href=\"/?_CHECKED_HTTP_=https://example.org/a.png\">https://example.org/a.png</a> <del>&lt;img src=x&gt;</del>", html);
+		html = body(render("https://example.org/a.png\"onmouseover=\"alert(1)", viewer(true)));
+		assertEquals("https://example.org/a.png&quot;onmouseover=&quot;alert(1)", html);
+	}
+
 	/** No HTML of the text, and no link to an unknown scheme, gets into the page. */
 	@Test public void testSafety() {
 		assertEquals("&lt;script&gt;alert(1)&lt;/script&gt;", body(render("<script>alert(1)</script>")));
@@ -253,6 +265,8 @@ public final class ThreadPageTest {
 				|| html.contains("<style") || html.contains("<!--") || html.contains("example.org/\">"));
 			assertTrue(text + ": " + html, html.startsWith("&lt;"));
 		}
-		assertEquals("&amp;lt;b&amp;gt;", body(render("&lt;b&gt;")));
+		// An entity is decoded into text, which is escaped.
+		assertEquals("&lt;b&gt;", body(render("&lt;b&gt;")));
+		assertEquals("&amp;lt;b&amp;gt;", body(render("\\&lt;b\\&gt;")));
 	}
 }

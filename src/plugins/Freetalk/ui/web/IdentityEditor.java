@@ -129,7 +129,7 @@ public final class IdentityEditor extends WebPageImpl {
 		HTMLNode box = addContentBox("Known Identities");
 
 
-		HTMLNode identitiesTable = box.addChild("table", "border", "0");
+		HTMLNode identitiesTable = box.addChild("table");
 		HTMLNode row = identitiesTable.addChild("tr");
 		row.addChild("th", "Name");
 		row.addChild("th", "Freetalk address");

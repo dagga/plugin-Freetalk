@@ -74,8 +74,7 @@ public final class BoardPage extends WebPageImpl {
 	    	showNotFetchedButtonForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "submit", l10n().getString("BoardPage.ShowNotFetchedMessagesButton") });
     	
         // Clear margins after button row.
-        // TODO: Move to freetalk.css
-        threadsBox.addChild("div", "style", "clear: both;");
+        threadsBox.addChild("div", "class", "clear");
 
 		// Threads table
 		HTMLNode threadsTable = threadsBox.addChild("table", "class", "threads-table");

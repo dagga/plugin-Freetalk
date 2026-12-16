@@ -108,12 +108,9 @@ public class SettingsPage extends WebPageImpl {
         
         /* *** Auto-subscribe to new boards ********************************************* */
 
-        item.addChild("span", new String[]{ "class", "title" },
-                new String[]{ "configshortdesc", booleanDefaultString(false) })
-                .addChild("#", l10n().getString("SettingsPage.UserSettings.AutoSubscribeToNewBoards.Short"));
+        addShortDescription(item, booleanDefaultString(false), l10n().getString("SettingsPage.UserSettings.AutoSubscribeToNewBoards.Short"), "AutoSubscribeToNewBoards");
         
-        item.addChild("span", "class", "config");
-        item.addChild(addBooleanComboBox(mOwnIdentity.wantsAutoSubscribeToNewBoards(), "AutoSubscribeToNewBoards", false));
+        item.addChild("span", "class", "config").addChild(addBooleanComboBox(mOwnIdentity.wantsAutoSubscribeToNewBoards(), "AutoSubscribeToNewBoards", false));
         
         item.addChild("span", "class", "configlongdesc").addChild("#", l10n().getString("SettingsPage.UserSettings.AutoSubscribeToNewBoards.Long"));
         
@@ -121,12 +118,9 @@ public class SettingsPage extends WebPageImpl {
         
         item = list.addChild("li");
         
-        item.addChild("span", new String[]{ "class", "title" },
-                new String[]{ "configshortdesc", booleanDefaultString(false) })
-                .addChild("#", l10n().getString("SettingsPage.UserSettings.NNTPAutoSubscribeBoards.Short"));
+        addShortDescription(item, booleanDefaultString(false), l10n().getString("SettingsPage.UserSettings.NNTPAutoSubscribeBoards.Short"), "AutoSubscribeToNNTPBoards");
         
-        item.addChild("span", "class", "config");
-        item.addChild(addBooleanComboBox(mOwnIdentity.nntpAutoSubscribeBoards(), "AutoSubscribeToNNTPBoards", false));
+        item.addChild("span", "class", "config").addChild(addBooleanComboBox(mOwnIdentity.nntpAutoSubscribeBoards(), "AutoSubscribeToNNTPBoards", false));
         
         item.addChild("span", "class", "configlongdesc").addChild("#", l10n().getString("SettingsPage.UserSettings.NNTPAutoSubscribeBoards.Long"));
         
@@ -134,12 +128,9 @@ public class SettingsPage extends WebPageImpl {
         
         item = list.addChild("li");
         
-        item.addChild("span", new String[]{ "class", "title" },
-                new String[]{ "configshortdesc", booleanDefaultString(false) })
-                .addChild("#", l10n().getString("SettingsPage.UserSettings.AllowImageDisplay.Short"));
+        addShortDescription(item, booleanDefaultString(false), l10n().getString("SettingsPage.UserSettings.AllowImageDisplay.Short"), "DisplayImages");
         
-        item.addChild("span", "class", "config");
-        item.addChild(addBooleanComboBox(mOwnIdentity.wantsImageDisplay(), "DisplayImages", false));
+        item.addChild("span", "class", "config").addChild(addBooleanComboBox(mOwnIdentity.wantsImageDisplay(), "DisplayImages", false));
         
         item.addChild("span", "class", "configlongdesc").addChild("#", l10n().getString("SettingsPage.UserSettings.AllowImageDisplay.Long"));
     }
@@ -153,38 +144,50 @@ public class SettingsPage extends WebPageImpl {
         
         /* *** NNTP Server enabled ********************************************* */
         
-        item.addChild("span", new String[]{ "class", "title" },
-                new String[]{ "configshortdesc", booleanDefaultString(true) })
-                .addChild("#", l10n().getString("SettingsPage.GlobalSettings.NNTPEnableServer.Short"));
+        addShortDescription(item, booleanDefaultString(true), l10n().getString("SettingsPage.GlobalSettings.NNTPEnableServer.Short"), "EnableNntpServer");
         
-        item.addChild("span", "class", "config");
-        item.addChild(addBooleanComboBox(mFreetalk.getConfig().getBoolean(Configuration.NNTP_SERVER_ENABLED), "EnableNntpServer", false));
+        item.addChild("span", "class", "config").addChild(addBooleanComboBox(mFreetalk.getConfig().getBoolean(Configuration.NNTP_SERVER_ENABLED), "EnableNntpServer", false));
         
         item.addChild("span", "class", "configlongdesc").addChild("#", l10n().getString("SettingsPage.GlobalSettings.NNTPEnableServer.Long"));
 
 		item = list.addChild("li");
-		item.addChild("span", new String[] { "class", "title" }, new String[] { "configshortdesc", defaultString("127.0.0.1") }).addChild("#", l10n().getString("SettingsPage.GlobalSettings.NNTPBindTo.Short"));
+		addShortDescription(item, defaultString("127.0.0.1"), l10n().getString("SettingsPage.GlobalSettings.NNTPBindTo.Short"), "nntpServerBindTo");
 		String currentValue = mFreetalk.getConfig().getString(Configuration.NNTP_SERVER_BINDTO);
 		if (currentValue == null) {
 			currentValue = "127.0.0.1";
 		}
-		item.addChild("input", new String[] { "type", "name", "value" }, new String[] { "text", "nntpServerBindTo", currentValue });
+		item.addChild("span", "class", "config").addChild("input", new String[] { "type", "name", "id", "value" },
+			new String[] { "text", "nntpServerBindTo", "nntpServerBindTo", currentValue });
 		item.addChild("span", "class", "configlongdesc", l10n().getString("SettingsPage.GlobalSettings.NNTPBindTo.Long"));
 
 		item = list.addChild("li");
-		item.addChild("span", new String[] { "class", "title" }, new String[] { "configshortdesc", defaultString("127.0.0.1") }, l10n().getString("SettingsPage.GlobalSettings.NNTPAllowedHosts.Short"));
+		addShortDescription(item, defaultString("127.0.0.1"), l10n().getString("SettingsPage.GlobalSettings.NNTPAllowedHosts.Short"), "nntpServerAllowedHosts");
 		String allowedHosts = mFreetalk.getConfig().getString(Configuration.NNTP_SERVER_ALLOWED_HOSTS);
 		if (allowedHosts == null) {
 			allowedHosts = "127.0.0.1";
 		}
-		item.addChild("input", new String[] { "type", "name", "value" }, new String[] { "text", "nntpServerAllowedHosts", allowedHosts });
+		item.addChild("span", "class", "config").addChild("input", new String[] { "type", "name", "id", "value" },
+			new String[] { "text", "nntpServerAllowedHosts", "nntpServerAllowedHosts", allowedHosts });
 		item.addChild("span", "class", "configlongdesc", l10n().getString("SettingsPage.GlobalSettings.NNTPAllowedHosts.Long"));
 
 		item = list.addChild("li");
-		item.addChild("span", new String[] { "class", "title" }, new String[] { "configshortdesc", defaultString("1199") }, l10n().getString("SettingsPage.GlobalSettings.NNTPPort.Short"));
-		item.addChild("input", new String[] { "type", "name", "value" }, new String[] { "text", "nntpServerPort", Integer.toString(mFreetalk.getConfig().getInt(Configuration.NNTP_SERVER_PORT)) });
+		addShortDescription(item, defaultString("1199"), l10n().getString("SettingsPage.GlobalSettings.NNTPPort.Short"), "nntpServerPort");
+		item.addChild("span", "class", "config").addChild("input", new String[] { "type", "name", "id", "value" },
+			new String[] { "text", "nntpServerPort", "nntpServerPort", Integer.toString(mFreetalk.getConfig().getInt(Configuration.NNTP_SERVER_PORT)) });
 		item.addChild("span", "class", "configlongdesc", l10n().getString("SettingsPage.GlobalSettings.NNTPPort.Long"));
     }
+
+	/**
+	 * Adds the short description of a setting, as on the configuration pages of the node. It is the label of the form control with the
+	 * given ID, whose ID is its name: A click on it focuses the control, and a screen reader reads it with the control.
+	 *
+	 * @param defaultValue Shown when the mouse is over the description.
+	 */
+	static HTMLNode addShortDescription(HTMLNode item, String defaultValue, String description, String controlID) {
+		final HTMLNode span = item.addChild("span", new String[] { "class", "title" }, new String[] { "configshortdesc", defaultValue });
+		span.addChild("label", "for", controlID, description);
+		return span;
+	}
 
 	private String booleanDefaultString(boolean value) {
 		return defaultString(value ? nodesL10n("true") : nodesL10n("false"));
@@ -202,10 +205,10 @@ public class SettingsPage extends WebPageImpl {
         HTMLNode result;
         if (disabled)
             result = new HTMLNode("select",
-                    new String[] { "name", "disabled" },
-                    new String[] { name, "disabled" });
+                    new String[] { "name", "id", "disabled" },
+                    new String[] { name, name, "disabled" });
         else
-            result = new HTMLNode("select", "name", name);
+            result = new HTMLNode("select", new String[] { "name", "id" }, new String[] { name, name });
 
         if (value) {
             result.addChild("option", new String[] { "value", "selected" }, new String[] { "true", "selected" }, nodesL10n("true"));

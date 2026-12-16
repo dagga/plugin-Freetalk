@@ -29,6 +29,12 @@
 	box-sizing: border-box;
 }
 
+/* The subject of a new thread or reply: size="100" is the maximum */
+.freetalk input.message-subject {
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
 /* SettingsPage: the title of the short description shows the default value, like on the configuration pages of the node */
 .freetalk span.configshortdesc[title] {
 	cursor: help;

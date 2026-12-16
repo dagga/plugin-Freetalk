@@ -167,8 +167,8 @@ public final class IntroduceIdentityPage extends TaskPage {
 			int counter = 0;
 			for(IntroductionPuzzle puzzle : puzzles) {
 				final String puzzleID = puzzle.ID;
-				// Display as much puzzles per row as fitting in the browser-window via "inline-block" style. Nice, eh?
-				HTMLNode cell = solveForm.addChild("div", new String[] { "align" , "style"}, new String[] { "center" , "display: inline-block"});
+				// As many puzzles per row as fit into the browser window, see freetalk.css
+				HTMLNode cell = solveForm.addChild("div", "class", "puzzle");
 	
 				cell.addChild("img", "src", Freetalk.PLUGIN_URI + "/GetPuzzle?PuzzleID=" + puzzleID); 
 				cell.addChild("br");

@@ -97,8 +97,8 @@ public class SelectBoardsPage extends WebPageImpl {
 		languageFilterForm.addChild(NewBoardPage.getLanguageComboBox("mul"));
 		languageFilterForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "submit", l10n().getString("SelectBoardsPage.FilterButton") });
 		
-        // Clear margins after button row. TODO: Refactoring: Move to CSS
-        boardsBox.addChild("div", "style", "clear: both;");
+        // Clear margins after button row.
+        boardsBox.addChild("div", "class", "clear");
 		
 		HTMLNode boardsTable = boardsBox.addChild("table", "class", "boards-table");
 		HTMLNode row = boardsTable.addChild("tr");
@@ -149,8 +149,8 @@ public class SelectBoardsPage extends WebPageImpl {
 				// Message count
 				HTMLNode messageCountCell = row.addChild("td", "class", "message-count-cell");
 
-				HTMLNode subscribeCell = row.addChild("td", new String[] { "align" }, new String[] { "center" });
-				HTMLNode unsubscribeCell = row.addChild("td", new String[] { "align" }, new String[] { "center" });
+				HTMLNode subscribeCell = row.addChild("td", "class", "subscribe-cell");
+				HTMLNode unsubscribeCell = row.addChild("td", "class", "unsubscribe-cell");
 				
 				try {
 					SubscribedBoard subscribedBoard = messageManager.getSubscription(mOwnIdentity, board.getName());

@@ -110,7 +110,7 @@ public class CreateIdentityWizard extends WebPageImpl {
 	/** Shows why the key pair entered in step 1 cannot be used to create an identity, see {@link KeyUse}. */
 	private void addKeyUseProblem(final HTMLNode parent, final KeyUse keyUse, final String identityID) {
 		final WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
-		final HTMLNode p = parent.addChild("div", "style", "color: red;");
+		final HTMLNode p = parent.addChild("div", "class", "form-error");
 		final String[] link = new String[] { "link", "/link", "identity" };
 		try {
 			switch(keyUse) {
@@ -272,13 +272,13 @@ public class CreateIdentityWizard extends WebPageImpl {
 				
 				if(requestURIproblem != null) {
 					enterParagraph.addChild("br");
-					enterParagraph.addChild("div", "style", "color: red;", 
+					enterParagraph.addChild("div", "class", "form-error", 
 					        l10n().getString("CreateIdentityWizard.Step1.RequestUriError") + ": " + requestURIproblem.getLocalizedMessage());
 				}
 				
 				if(insertURIproblem != null) {
 					enterParagraph.addChild("br");
-					enterParagraph.addChild("div", "style", "color: red;", 
+					enterParagraph.addChild("div", "class", "form-error", 
 					        l10n().getString("CreateIdentityWizard.Step1.InsertUriError") + ": " + insertURIproblem.getLocalizedMessage());
 				}
 			
@@ -300,7 +300,7 @@ public class CreateIdentityWizard extends WebPageImpl {
 					l10n().addL10nSubstitution(warning, "CreateIdentityWizard.Step1.ExistingKeyWarning", new String[] { "link", "/link" },
 						new String[] { "<a href=\"" + Freetalk.WOT_PLUGIN_URI + "/CreateOwnIdentity\">", "</a>" });
 					if(neverUsedConfirmationMissing) {
-						warning.addChild("div", "style", "color: red;",
+						warning.addChild("div", "class", "form-error",
 							l10n().getString("CreateIdentityWizard.Step1.NeverUsedRequired"));
 					}
 					final HTMLNode confirm = enterParagraph.addChild("p");
@@ -326,7 +326,7 @@ public class CreateIdentityWizard extends WebPageImpl {
 			HTMLNode p = chooseNameBox.addChild("p");
 			
 			if(nicknameProblem != null) {
-				p.addChild("p", "style", "color: red;").
+				p.addChild("p", "class", "form-error").
 				addChild("#", l10n().getString("CreateIdentityWizard.Step2.NicknameError") + ": " + nicknameProblem.getLocalizedMessage());
 			}
 			

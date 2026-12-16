@@ -108,8 +108,8 @@ public class SettingsPage extends WebPageImpl {
         
         /* *** Auto-subscribe to new boards ********************************************* */
 
-        item.addChild("span", new String[]{ "class", "title", "style" },
-                new String[]{ "configshortdesc", booleanDefaultString(false), "cursor: help;" })
+        item.addChild("span", new String[]{ "class", "title" },
+                new String[]{ "configshortdesc", booleanDefaultString(false) })
                 .addChild("#", l10n().getString("SettingsPage.UserSettings.AutoSubscribeToNewBoards.Short"));
         
         item.addChild("span", "class", "config");
@@ -121,8 +121,8 @@ public class SettingsPage extends WebPageImpl {
         
         item = list.addChild("li");
         
-        item.addChild("span", new String[]{ "class", "title", "style" },
-                new String[]{ "configshortdesc", booleanDefaultString(false), "cursor: help;" })
+        item.addChild("span", new String[]{ "class", "title" },
+                new String[]{ "configshortdesc", booleanDefaultString(false) })
                 .addChild("#", l10n().getString("SettingsPage.UserSettings.NNTPAutoSubscribeBoards.Short"));
         
         item.addChild("span", "class", "config");
@@ -134,8 +134,8 @@ public class SettingsPage extends WebPageImpl {
         
         item = list.addChild("li");
         
-        item.addChild("span", new String[]{ "class", "title", "style" },
-                new String[]{ "configshortdesc", booleanDefaultString(false), "cursor: help;" })
+        item.addChild("span", new String[]{ "class", "title" },
+                new String[]{ "configshortdesc", booleanDefaultString(false) })
                 .addChild("#", l10n().getString("SettingsPage.UserSettings.AllowImageDisplay.Short"));
         
         item.addChild("span", "class", "config");
@@ -153,8 +153,8 @@ public class SettingsPage extends WebPageImpl {
         
         /* *** NNTP Server enabled ********************************************* */
         
-        item.addChild("span", new String[]{ "class", "title", "style" },
-                new String[]{ "configshortdesc", booleanDefaultString(true), "cursor: help;" })
+        item.addChild("span", new String[]{ "class", "title" },
+                new String[]{ "configshortdesc", booleanDefaultString(true) })
                 .addChild("#", l10n().getString("SettingsPage.GlobalSettings.NNTPEnableServer.Short"));
         
         item.addChild("span", "class", "config");
@@ -163,7 +163,7 @@ public class SettingsPage extends WebPageImpl {
         item.addChild("span", "class", "configlongdesc").addChild("#", l10n().getString("SettingsPage.GlobalSettings.NNTPEnableServer.Long"));
 
 		item = list.addChild("li");
-		item.addChild("span", new String[] { "class", "title", "style" }, new String[] { "configshortdesc", defaultString("127.0.0.1"), "cursor: help;" }).addChild("#", l10n().getString("SettingsPage.GlobalSettings.NNTPBindTo.Short"));
+		item.addChild("span", new String[] { "class", "title" }, new String[] { "configshortdesc", defaultString("127.0.0.1") }).addChild("#", l10n().getString("SettingsPage.GlobalSettings.NNTPBindTo.Short"));
 		String currentValue = mFreetalk.getConfig().getString(Configuration.NNTP_SERVER_BINDTO);
 		if (currentValue == null) {
 			currentValue = "127.0.0.1";
@@ -172,7 +172,7 @@ public class SettingsPage extends WebPageImpl {
 		item.addChild("span", "class", "configlongdesc", l10n().getString("SettingsPage.GlobalSettings.NNTPBindTo.Long"));
 
 		item = list.addChild("li");
-		item.addChild("span", new String[] { "class", "title", "style" }, new String[] { "configshortdesc", defaultString("127.0.0.1"), "cursor: help;" }, l10n().getString("SettingsPage.GlobalSettings.NNTPAllowedHosts.Short"));
+		item.addChild("span", new String[] { "class", "title" }, new String[] { "configshortdesc", defaultString("127.0.0.1") }, l10n().getString("SettingsPage.GlobalSettings.NNTPAllowedHosts.Short"));
 		String allowedHosts = mFreetalk.getConfig().getString(Configuration.NNTP_SERVER_ALLOWED_HOSTS);
 		if (allowedHosts == null) {
 			allowedHosts = "127.0.0.1";
@@ -181,7 +181,7 @@ public class SettingsPage extends WebPageImpl {
 		item.addChild("span", "class", "configlongdesc", l10n().getString("SettingsPage.GlobalSettings.NNTPAllowedHosts.Long"));
 
 		item = list.addChild("li");
-		item.addChild("span", new String[] { "class", "title", "style" }, new String[] { "configshortdesc", defaultString("1199"), "cursor: help;" }, l10n().getString("SettingsPage.GlobalSettings.NNTPPort.Short"));
+		item.addChild("span", new String[] { "class", "title" }, new String[] { "configshortdesc", defaultString("1199") }, l10n().getString("SettingsPage.GlobalSettings.NNTPPort.Short"));
 		item.addChild("input", new String[] { "type", "name", "value" }, new String[] { "text", "nntpServerPort", Integer.toString(mFreetalk.getConfig().getInt(Configuration.NNTP_SERVER_PORT)) });
 		item.addChild("span", "class", "configlongdesc", l10n().getString("SettingsPage.GlobalSettings.NNTPPort.Long"));
     }

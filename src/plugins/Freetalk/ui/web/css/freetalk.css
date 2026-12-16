@@ -12,6 +12,35 @@
 	display: inline;
 }
 
+/* After a row of floating buttons */
+.freetalk .clear {
+	clear: both;
+}
+
+/* What the user entered in a form is wrong */
+.freetalk .form-error {
+	color: red;
+}
+
+/* The text of a new thread or reply: as wide as the page allows, cols="80" is the maximum */
+.freetalk textarea.message-text {
+	font-size: medium;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+/* SettingsPage: the title of the short description shows the default value, like on the configuration pages of the node */
+.freetalk span.configshortdesc[title] {
+	cursor: help;
+}
+
+/* IntroduceIdentityPage: as many puzzles per row as fit into the window */
+.freetalk .puzzle {
+	display: inline-block;
+	text-align: center;
+	margin: 0 1ex 1ex 0;
+}
+
 /* Not fetched messages page */ 
 
 .freetalk * .messages .messages-table {
@@ -86,6 +115,10 @@
 }
 
 .freetalk * .boards-table .unread-count-0-cell {
+	text-align: center;
+}
+
+.freetalk * .boards-table .subscribe-cell, .freetalk * .boards-table .unsubscribe-cell {
 	text-align: center;
 }
 

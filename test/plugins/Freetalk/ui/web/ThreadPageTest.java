@@ -7,7 +7,10 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.List;
+import java.io.File;
+import java.io.IOException;
 import java.net.MalformedURLException;
+import java.nio.file.Files;
 
 import org.junit.Test;
 
@@ -300,6 +303,46 @@ public final class ThreadPageTest {
 			+ "<img src=\"/" + CHK + "\">", "m1", viewer(true));
 		assertFalse(html, html.contains("<script") || html.contains("<img") || html.contains("href=\"javascript"));
 		assertTrue(html, html.contains("&lt;script&gt;") && html.contains("<a href=\"/?_CHECKED_HTTP_=http://example.org/a.png\">i</a>"));
+	}
+
+	/**
+	 * The Markdown test message which was posted on a node: each construct which Freetalk supports is rendered, raw HTML stays text, and
+	 * the images, from a USK, are inserted.
+	 */
+	@Test public void testMarkdownTestMessage() throws IOException {
+		// Gradle runs the tests in build/tmp/testsWorkingDir, an IDE in the root of the repository, see NoInlineStylesTest.findPages().
+		final File sources = NoInlineStylesTest.findPages();
+		final File message = new File(sources, "../../../../../test/plugins/Freetalk/ui/web/markdown-test-message.md");
+		final String text = new String(Files.readAllBytes(message.toPath()), "UTF-8");
+		final String html = renderWithPrefix(text, "m1", viewer(true));
+		final String plain = html.replaceAll("<[^>]*>", "");
+		// No markup left as text, but in code, the raw HTML, the escaped characters and the link to "#".
+		for(final String markup : new String[] { "# Heading", "## 1.", "~~", "**", "__", "* Main", "- Item", "+ Item", "1. First", "[x]", "[ ]",
+				"| :---", "Three hyphens:---", "[ref-link]", "][", "[^", "](USK", "](https" }) {
+			assertFalse(markup + ": " + plain, plain.contains(markup));
+		}
+		assertFalse(html, html.contains("\t") || html.contains("\n"));
+		assertEquals(23, count(html, "role=\"heading\""));
+		assertEquals(3, count(html, "role=\"separator\""));
+		assertEquals(1, count(html, "role=\"table\""));
+		assertEquals(4, count(html, "role=\"checkbox\""));
+		assertEquals(6, count(html, "<img "));
+		assertEquals(4, count(html, "class=\"code\""));
+		assertTrue(html, html.contains("<del>strikethrough</del>"));
+		assertTrue(html, html.contains("<a href=\"/?_CHECKED_HTTP_=https://www.example.com\">https://www.example.com</a>"));
+		assertTrue(html, html.contains("test@example.com") && !html.contains("mailto"));
+		assertTrue(html, html.contains("[Link](#)"));
+		assertTrue(html, html.contains("<span class=\"footnotes\">") && html.contains("id=\"m1-fn-2\""));
+		// Raw HTML is text.
+		assertTrue(html, html.contains("&lt;img src=") && html.contains("&lt;kbd&gt;Ctrl&lt;/kbd&gt;") && html.contains("H&lt;sub&gt;2&lt;/sub&gt;O"));
+		assertFalse(html, html.contains("<kbd") || html.contains("<sub") || html.contains("<sup>"));
+	}
+
+	private static int count(String s, String part) {
+		int count = 0;
+		for(int i = s.indexOf(part); i >= 0; i = s.indexOf(part, i + part.length()))
+			++count;
+		return count;
 	}
 
 	/** No HTML of the text, and no link to an unknown scheme, gets into the page. */

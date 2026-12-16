@@ -37,7 +37,7 @@ public final class StylesheetColoursTest {
 	}
 
 	@Test public void testBackgroundsAndBordersAreTranslucent() throws IOException {
-		final Matcher m = Pattern.compile("(background-color|border-color|background)\\s*:\\s*([^;]+);").matcher(stylesheet());
+		final Matcher m = Pattern.compile("(background-color|background|border(?:-(?:top|right|bottom|left))?-color)\\s*:\\s*([^;]+);").matcher(stylesheet());
 		int count = 0;
 		while(m.find()) {
 			++count;

@@ -164,59 +164,80 @@ public final class ThreadPage extends WebPageImpl {
 		}
 	}
 
-	private void addThreadNotDownloadedWarning(BoardThreadLink ref) {
-		HTMLNode table = mContentNode.addChild("table", new String[] { "border", "width", "class", "id" },
-				new String[] { "0", "100%", "message", ref.getMessageID()});
+	/** The parts of a message on the page, see {@link ThreadPage#addMessageNodes(HTMLNode, String, boolean)}. */
+	static final class MessageNodes {
+		/** Who wrote the message. */
+		final HTMLNode author;
+		/** The date, the buttons and the title of the message. */
+		final HTMLNode title;
+		/** The text of the message. */
+		final HTMLNode body;
 
-		HTMLNode row = table.addChild("tr", "class", "message");
+		MessageNodes(HTMLNode author, HTMLNode title, HTMLNode body) {
+			this.author = author;
+			this.title = title;
+			this.body = body;
+		}
+	}
+
+	/**
+	 * Adds the box of a message: The author on the left, the title and the text on the right. On a small screen freetalk.css shows the
+	 * author above the title. Blocks, not a table: Without CSS they are shown one below the other, and a screen reader does not read the
+	 * message as a table.
+	 *
+	 * @param messageID The ID of the element, the anchor of the message.
+	 * @param read Whether the message was read: The title of an unread message is highlighted.
+	 */
+	static MessageNodes addMessageNodes(HTMLNode parent, String messageID, boolean read) {
+		final HTMLNode message = parent.addChild("div", new String[] { "class", "id" }, new String[] { "message post", messageID });
+		final HTMLNode author = message.addChild("div", "class", "author");
+		final HTMLNode main = message.addChild("div", "class", "message-main");
+		final HTMLNode title = main.addChild("div", "class", "title " + (read ? "read" : "unread"));
+		final HTMLNode body = main.addChild("div", "class", "body");
+		return new MessageNodes(author, title, body);
+	}
+
+	/** Adds the title of a message, a heading: A screen reader can jump from message to message. */
+	static HTMLNode addTitleText(HTMLNode title, String text) {
+		return title.addChild("h2", "class", "text", text);
+	}
+
+	private void addThreadNotDownloadedWarning(BoardThreadLink ref) {
+		final MessageNodes nodes = addMessageNodes(mContentNode, ref.getMessageID(), ref.wasRead());
 
 		try {
-			addAuthorNode(row, mFreetalk.getIdentityManager().getIdentity(ref.getAuthorID()));
+			addAuthorNode(nodes.author, mFreetalk.getIdentityManager().getIdentity(ref.getAuthorID()));
 		} catch(NoSuchIdentityException e) {
-			HTMLNode authorNode = row.addChild("td", new String[] { "align", "valign", "rowspan", "width" },
-					new String[] { "left", "top", "2", "15%" }, "");
-			authorNode.addChild("b").addChild("i").addChild("#", l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Author"));
+			nodes.author.addChild("b").addChild("i").addChild("#", l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Author"));
 		}
 
-		HTMLNode title = row.addChild("td", new String[] { "align", "class" },
-				new String[] { "left", "title " + ((ref == null || ref.wasRead()) ? "read" : "unread") });
+		HTMLNode title = nodes.title;
 		title.addChild("div", "class", "date", mLocalDateFormat.format(ref.getMessageDate()));
 
 		addMarkThreadAsUnreadButton(title, ref);
 
-		title.addChild("div", "class", "text", l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Title"));
+		addTitleText(title, l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Title"));
 
 		// Body of the message
-		row = table.addChild("tr");
-		HTMLNode text = row.addChild("td", "align", "left", "");
-		text.addChild("div", "class", "infobox-error", l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Content"));
+		nodes.body.addChild("div", "class", "infobox-error", l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Content"));
 	}
 
 	private void addReplyNotDownloadedWarning(BoardReplyLink ref) {
-		HTMLNode table = mContentNode.addChild("table", new String[] { "border", "width", "class", "id"},
-				new String[] { "0", "100%", "message", ref.getMessageID() });
-
-		HTMLNode row = table.addChild("tr", "class", "message");
+		final MessageNodes nodes = addMessageNodes(mContentNode, ref.getMessageID(), ref.wasRead());
 
 		try {
-			addAuthorNode(row, mFreetalk.getIdentityManager().getIdentity(ref.getAuthorID()));
+			addAuthorNode(nodes.author, mFreetalk.getIdentityManager().getIdentity(ref.getAuthorID()));
 		} catch(NoSuchIdentityException e) {
-			HTMLNode authorNode = row.addChild("td", new String[] { "align", "valign", "rowspan", "width" },
-					new String[] { "left", "top", "2", "15%" }, "");
-			authorNode.addChild("b").addChild("i").addChild("#", l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Author"));
+			nodes.author.addChild("b").addChild("i").addChild("#", l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Author"));
 		}
 
-		HTMLNode title = row.addChild("td", new String[] { "align", "class" },
-				new String[] { "left", "title " + ((ref == null || ref.wasRead()) ? "read" : "unread") });
+		HTMLNode title = nodes.title;
 		title.addChild("div", "class", "date", mLocalDateFormat.format(ref.getMessageDate()));
 
-
-		title.addChild("div", "class", "text", l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Title"));
+		addTitleText(title, l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Title"));
 
 		// Body of the message
-		row = table.addChild("tr");
-		HTMLNode text = row.addChild("td", "align", "left", "");
-		text.addChild("div", "class", "infobox-error", l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Content"));
+		nodes.body.addChild("div", "class", "infobox-error", l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Content"));
 	}
 
 	private void addThreadIsNoThreadWarning(Message threadWhichIsNoThread) {
@@ -265,8 +286,7 @@ public final class ThreadPage extends WebPageImpl {
                 new HTMLNode[] { HTMLNode.link(getURI(realThreadBoard.getName(), thread.isThread() ? thread.getID() : thread.getThreadIDSafe())) });
 	}
 
-	private void addAuthorNode(HTMLNode parent, WoTIdentity author) {
-		HTMLNode authorNode = parent.addChild("td", new String[] { "align", "valign", "rowspan", "width", "class" }, new String[] { "left", "top", "2", "15%", "author" }, "");
+	private void addAuthorNode(HTMLNode authorNode, WoTIdentity author) {
 
 		authorNode.addChild("a", new String[] { "class", "href", "title" },
 				new String[] { "identity-link", Freetalk.WOT_PLUGIN_URI + "/ShowIdentity?id=" + author.getID(), "Web of Trust Page" })
@@ -357,20 +377,18 @@ public final class ThreadPage extends WebPageImpl {
     	
     	final WoTIdentity author = (WoTIdentity)message.getAuthor();
 
-		HTMLNode table = mContentNode.addChild("table", new String[] { "border", "width", "class", "id" },
-				new String[] { "0", "100%", "message", ref.getMessageID()});
-
-		HTMLNode row = table.addChild("tr", "class", "message");
+		final MessageNodes nodes = addMessageNodes(mContentNode, ref.getMessageID(), ref.wasRead());
 		
 		if(mFirstUnread && !ref.wasRead()) {
-			row.addAttribute("id", "FirstUnreadMessage");
+			// The top of the message: the author is above the title on a small screen
+			nodes.author.addAttribute("id", "FirstUnreadMessage");
 			mFirstUnread = false;
 		}
 
-		addAuthorNode(row, author);
+		addAuthorNode(nodes.author, author);
 
 		// Title of the message
-		HTMLNode title = row.addChild("td", new String[] { "align", "class" }, new String[] { "left", "title " + ((ref == null || ref.wasRead()) ? "read" : "unread") });
+		HTMLNode title = nodes.title;
 		title.addChild("div", "class", "date", mLocalDateFormat.format(message.getDate()));
 
 
@@ -400,12 +418,11 @@ public final class ThreadPage extends WebPageImpl {
 				}
 			}
 		}
-		title.addChild("div", "class", "text", message.getTitle());
+		addTitleText(title, message.getTitle());
 
 
 		// Body of the message
-		row = table.addChild("tr", "class", "body");
-		HTMLNode text = row.addChild("td", "align", "left", "");
+		HTMLNode text = nodes.body;
 		Quoting.TextElement element = Quoting.parseText(message);
 		elementsToHTML(addContentNode(text), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager());
 		addReplyButton(text, message.getID());
@@ -674,7 +691,7 @@ public final class ThreadPage extends WebPageImpl {
 	}
 
 	private void addReplyButton(HTMLNode parent, String parentMessageID) {
-		parent = parent.addChild("div", "align", "right");
+		parent = parent.addChild("div", "class", "reply-button");
 		HTMLNode newReplyForm = addFormChild(parent, Freetalk.PLUGIN_URI + "/NewReply", "NewReplyPage");
 		newReplyForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
 		newReplyForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "BoardName", mBoard.getName()});

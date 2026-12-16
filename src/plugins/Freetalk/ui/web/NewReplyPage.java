@@ -228,16 +228,19 @@ public class NewReplyPage extends WebPageImpl {
 		}
 	}
 
+	/** The ID of the heading of the box which rates the parent message: It names the group of radio buttons. */
+	static final String RATE_MESSAGE_HEADING_ID = "RateMessageHeader";
+
 	private void addRateMessageBox(HTMLNode parent, Byte selectedMessageRating) {
 		Identity identity = mParentMessage.getAuthor();
 
 		if(identity == mOwnIdentity)
 			return;
 
-		HTMLNode rateMessageBox = getContentBox(l10n().getString(
+		HTMLNode rateMessageBox = getContentBoxWithHeadingID(l10n().getString(
 				"NewReplyPage.RateMessageBox.Header",
 				new String[] { "identityname" },
-				new String[] { identity.getShortestUniqueName() }));
+				new String[] { identity.getShortestUniqueName() }), RATE_MESSAGE_HEADING_ID);
 
 		parent.addChild(rateMessageBox);
 
@@ -267,9 +270,11 @@ public class NewReplyPage extends WebPageImpl {
 		rateMessageBox.addChild("p", l10n().getString("NewReplyPage.RateMessageBox.CurrentTrust", "value",
 				(currentTrust!= null ? currentTrust.toString() : l10n().getString("Common.WebOfTrust.Trust.None"))));
 
-		HTMLNode increaseTrustDiv = rateMessageBox.addChild("div");
-		HTMLNode keepTrustDiv = rateMessageBox.addChild("div");
-		HTMLNode decreaseTrustDiv = rateMessageBox.addChild("div");
+		// Named by the heading of the box
+		final HTMLNode radioGroup = addRadioGroup(rateMessageBox, RATE_MESSAGE_HEADING_ID);
+		HTMLNode increaseTrustDiv = radioGroup.addChild("div");
+		HTMLNode keepTrustDiv = radioGroup.addChild("div");
+		HTMLNode decreaseTrustDiv = radioGroup.addChild("div");
 
 		HTMLNode selectedRadio;
 

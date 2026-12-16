@@ -141,6 +141,9 @@ public class CreateIdentityWizard extends WebPageImpl {
 		}
 	}
 
+	/** The ID of the heading of the box of step 1: It names the group of radio buttons which choose a new or an existing key pair. */
+	static final String KEY_PAIR_HEADING_ID = "KeyPairHeader";
+
 	/*
 	 * TODO: In the future this function should maybe be cleaned up to be more
 	 * readable: Maybe separate it into several functions
@@ -241,12 +244,14 @@ public class CreateIdentityWizard extends WebPageImpl {
 		if(requestedStep == 1) {
 			addHiddenFormData(createForm, requestedStep, requestedStep + 1);
 			
-			HTMLNode chooseURIbox = getContentBox(l10n().getString("CreateIdentityWizard.Step1.Header"));
+			HTMLNode chooseURIbox = getContentBoxWithHeadingID(l10n().getString("CreateIdentityWizard.Step1.Header"), KEY_PAIR_HEADING_ID);
 			createForm.addChild(chooseURIbox);
 			chooseURIbox.addChild("p", l10n().getString("CreateIdentityWizard.Step1.Text"));
 			
-			HTMLNode randomRadio = chooseURIbox.addChild("p");
-			HTMLNode notRandomRadio = chooseURIbox.addChild("p");
+			// Named by the heading of the box
+			final HTMLNode radioGroup = addRadioGroup(chooseURIbox, KEY_PAIR_HEADING_ID);
+			HTMLNode randomRadio = radioGroup.addChild("p");
+			HTMLNode notRandomRadio = radioGroup.addChild("p");
 			
 			final boolean random = mGenerateRandomSSK == null || mGenerateRandomSSK == true;
 			addLabelledInput(randomRadio, "radio", "GenerateRandomSSK", "true", random,
@@ -255,7 +260,8 @@ public class CreateIdentityWizard extends WebPageImpl {
 				l10n().getString("CreateIdentityWizard.Step1.UseExistingKeyPairRadio"));
 
 			if(mGenerateRandomSSK != null && mGenerateRandomSSK == false) {
-				HTMLNode enterParagraph = notRandomRadio.addChild("p", l10n().getString("CreateIdentityWizard.Step1.EnterKeyPair") + ":");
+				// After the radio buttons, not in their group. A div, not a paragraph: It holds paragraphs.
+				HTMLNode enterParagraph = chooseURIbox.addChild("div", l10n().getString("CreateIdentityWizard.Step1.EnterKeyPair") + ":");
 				
 				if(requestURIproblem != null) {
 					enterParagraph.addChild("br");

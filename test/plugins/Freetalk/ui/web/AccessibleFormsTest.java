@@ -22,10 +22,10 @@ public final class AccessibleFormsTest {
 
 	/** The subject and the text of a new thread or reply: The header of their box is their label. */
 	@Test public void testLabelledInfobox() {
-		final InfoboxNode box = WebPageImpl.getLabelledInfobox(PAGE_MAKER, "Subject", "ThreadSubject");
+		final InfoboxNode box = WebPageImpl.getLabelledInfobox(PAGE_MAKER, "Subject", "ThreadSubject", WebPageImpl.INNER_BOX_HEADING_LEVEL);
 		final HTMLNode header = box.outer.getChildren().get(0);
 		assertEquals("infobox-header", header.getAttribute("class"));
-		final HTMLNode label = header.getChildren().get(0);
+		final HTMLNode label = header.getChildren().get(0).getChildren().get(0); // In the heading of the box, see BoxHeadingsTest
 		assertEquals("label", label.getFirstTag());
 		assertEquals("ThreadSubject", label.getAttribute("for"));
 		assertTrue(label.generate(), label.generate().contains("Subject"));

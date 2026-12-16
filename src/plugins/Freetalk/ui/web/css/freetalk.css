@@ -22,6 +22,19 @@
 	color: red;
 }
 
+/*
+ * The header of a box is a heading, see WebPageImpl.boxHeading(): It looks like the text of the header, which the FProxy theme styles,
+ * instead of the size and margins of a heading.
+ */
+.freetalk .infobox-header .box-title {
+	font: inherit;
+	margin: 0;
+	padding: 0;
+	border-style: none;
+	background: transparent;
+	color: inherit;
+}
+
 /* The text of a new thread or reply: as wide as the page allows, cols="80" is the maximum */
 .freetalk textarea.message-text {
 	font-size: medium;

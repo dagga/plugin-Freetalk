@@ -47,10 +47,11 @@ public class PreviewPane extends WebPageImpl {
 	}
 	
 	public HTMLNode get() {
-		HTMLNode authorBox = getContentBox(l10n().getString("NewThreadPage.ThreadBox.Author"));
+		// On the page, above the form: Headings of the level of a box on the page
+		HTMLNode authorBox = getContentBox(l10n().getString("NewThreadPage.ThreadBox.Author"), BOX_HEADING_LEVEL);
 		authorBox.addChild("b", mOwnIdentity.getFreetalkAddress());
 				
-		HTMLNode messageBox = getContentBox(l10n().getString("PreviewPane.Header.Preview", "subject", mSubject));
+		HTMLNode messageBox = getContentBox(l10n().getString("PreviewPane.Header.Preview", "subject", mSubject), BOX_HEADING_LEVEL);
 		HTMLNode messageBodyNode = messageBox.addChild("div", "class", "body");
 		Quoting.TextElement element = Quoting.parseText(mText);
 		ThreadPage.elementsToHTML(ThreadPage.addContentNode(messageBodyNode), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager());

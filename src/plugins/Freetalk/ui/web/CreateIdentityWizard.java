@@ -248,24 +248,11 @@ public class CreateIdentityWizard extends WebPageImpl {
 			HTMLNode randomRadio = chooseURIbox.addChild("p");
 			HTMLNode notRandomRadio = chooseURIbox.addChild("p");
 			
-		
-			if(mGenerateRandomSSK == null || mGenerateRandomSSK == true) {
-				randomRadio.addChild("input", 	new String[] { "type", "name", "value" , "checked"},
-												new String[] { "radio", "GenerateRandomSSK" , "true", "checked"});
-								
-				notRandomRadio.addChild("input",	new String[] { "type", "name", "value" },
-													new String[] { "radio", "GenerateRandomSSK" , "false"});
-			} else {
-
-				randomRadio.addChild("input", 	new String[] { "type", "name", "value"},
-												new String[] { "radio", "GenerateRandomSSK" , "true",});
-				
-				notRandomRadio.addChild("input",	new String[] { "type", "name", "value", "checked"},
-													new String[] { "radio", "GenerateRandomSSK" , "false", "checked"});
-			}
-			
-			randomRadio.addChild("#", l10n().getString("CreateIdentityWizard.Step1.GenerateNewKeyPairRadio"));
-			notRandomRadio.addChild("#", l10n().getString("CreateIdentityWizard.Step1.UseExistingKeyPairRadio"));
+			final boolean random = mGenerateRandomSSK == null || mGenerateRandomSSK == true;
+			addLabelledInput(randomRadio, "radio", "GenerateRandomSSK", "true", random,
+				l10n().getString("CreateIdentityWizard.Step1.GenerateNewKeyPairRadio"));
+			addLabelledInput(notRandomRadio, "radio", "GenerateRandomSSK", "false", !random,
+				l10n().getString("CreateIdentityWizard.Step1.UseExistingKeyPairRadio"));
 
 			if(mGenerateRandomSSK != null && mGenerateRandomSSK == false) {
 				HTMLNode enterParagraph = notRandomRadio.addChild("p", l10n().getString("CreateIdentityWizard.Step1.EnterKeyPair") + ":");
@@ -283,14 +270,12 @@ public class CreateIdentityWizard extends WebPageImpl {
 				}
 			
 				enterParagraph.addChild("br");
-				enterParagraph.addChild("#", l10n().getString("CreateIdentityWizard.Step1.RequestUri") + ": ");
-				enterParagraph.addChild("input",	new String[] { "type", "name", "size", "value" },
-													new String[] { "text", "RequestURI", "70", mRequest.getPartAsString("RequestURI", 256) });
+				addLabelledTextInput(enterParagraph, l10n().getString("CreateIdentityWizard.Step1.RequestUri") + ": ", "RequestURI", "70",
+					mRequest.getPartAsString("RequestURI", 256)).addAttribute("class", "key");
 
 				enterParagraph.addChild("br");
-				enterParagraph.addChild("#", l10n().getString("CreateIdentityWizard.Step1.InsertUri") + ": ");
-				enterParagraph.addChild("input",	new String[] { "type", "name", "size", "value" },
-													new String[] { "text", "InsertURI", "70", mRequest.getPartAsString("InsertURI", 256) });
+				addLabelledTextInput(enterParagraph, l10n().getString("CreateIdentityWizard.Step1.InsertUri") + ": ", "InsertURI", "70",
+					mRequest.getPartAsString("InsertURI", 256)).addAttribute("class", "key");
 
 				if(existingKey && keyUse != KeyUse.NONE) {
 					addKeyUseProblem(enterParagraph, keyUse, existingKeyID);
@@ -303,15 +288,8 @@ public class CreateIdentityWizard extends WebPageImpl {
 						warning.addChild("div", "class", "form-error",
 							l10n().getString("CreateIdentityWizard.Step1.NeverUsedRequired"));
 					}
-					final HTMLNode confirm = enterParagraph.addChild("p");
-					if(mNeverUsedAsIdentity) {
-						confirm.addChild("input", new String[] { "type", "name", "value", "checked" },
-							new String[] { "checkbox", "NeverUsedAsIdentity", "true", "checked" });
-					} else {
-						confirm.addChild("input", new String[] { "type", "name", "value" },
-							new String[] { "checkbox", "NeverUsedAsIdentity", "true" });
-					}
-					confirm.addChild("#", l10n().getString("CreateIdentityWizard.Step1.NeverUsedCheckbox"));
+					addLabelledInput(enterParagraph.addChild("p"), "checkbox", "NeverUsedAsIdentity", "true", mNeverUsedAsIdentity,
+						l10n().getString("CreateIdentityWizard.Step1.NeverUsedCheckbox"));
 				}
 			}
 		}
@@ -330,9 +308,8 @@ public class CreateIdentityWizard extends WebPageImpl {
 				addChild("#", l10n().getString("CreateIdentityWizard.Step2.NicknameError") + ": " + nicknameProblem.getLocalizedMessage());
 			}
 			
-			p.addChild("#", l10n().getString("CreateIdentityWizard.Step2.Nickname") + ": ");
-			p.addChild("input",	new String[] { "type", "name", "size", "value" },
-								new String[] { "text", "Nickname", "50", mRequest.getPartAsString("Nickname", 50) });
+			addLabelledTextInput(p, l10n().getString("CreateIdentityWizard.Step2.Nickname") + ": ", "Nickname", "50",
+				mRequest.getPartAsString("Nickname", 50));
 
 		}
 		
@@ -360,15 +337,9 @@ public class CreateIdentityWizard extends WebPageImpl {
 	        p = tlBox.addChild("p");
 	        l10n().addL10nSubstitution(p, "CreateIdentityWizard.Step3.TrustList.Text4", l10nBoldSubstitutionInput, l10nBoldSubstitutionOutput);
 			
-			p = tlBox.addChild("p");
-			if(mIdentityPublishesTrustList == null || mIdentityPublishesTrustList == true) {
-				p.addChild("input",	new String[] { "type", "name", "value", "checked" },
-									new String[] { "checkbox", "PublishTrustList", "true", "checked"});
-			} else {
-				p.addChild("input",	new String[] { "type", "name", "value" },
-									new String[] { "checkbox", "PublishTrustList", "true" });
-			}
-			p.addChild("#", l10n().getString("CreateIdentityWizard.Step3.TrustList.PublishTrustListCheckbox"));
+			addLabelledInput(tlBox.addChild("p"), "checkbox", "PublishTrustList", "true",
+				mIdentityPublishesTrustList == null || mIdentityPublishesTrustList == true,
+				l10n().getString("CreateIdentityWizard.Step3.TrustList.PublishTrustListCheckbox"));
 			
 			
 			HTMLNode autoSubscribeBox = getContentBox(l10n().getString("CreateIdentityWizard.Step3.AutoSubscribe.Header"));
@@ -378,15 +349,8 @@ public class CreateIdentityWizard extends WebPageImpl {
 	        l10n().addL10nSubstitution(p, "CreateIdentityWizard.Step3.AutoSubscribe.Text", l10nBoldSubstitutionInput, l10nBoldSubstitutionOutput);
 
 			
-			p = autoSubscribeBox.addChild("p");
-			if(mAutoSubscribe != null && mAutoSubscribe) {
-				p.addChild("input",	new String[] { "type", "name", "value", "checked" },
-									new String[] { "checkbox", "AutoSubscribe", "true", "checked"});
-			} else {
-				p.addChild("input",	new String[] { "type", "name", "value" },
-									new String[] { "checkbox", "AutoSubscribe", "true" });				
-			}
-			p.addChild("#", l10n().getString("CreateIdentityWizard.Step3.AutoSubscribe.AutoSubscribeCheckbox"));
+			addLabelledInput(autoSubscribeBox.addChild("p"), "checkbox", "AutoSubscribe", "true", mAutoSubscribe != null && mAutoSubscribe,
+				l10n().getString("CreateIdentityWizard.Step3.AutoSubscribe.AutoSubscribeCheckbox"));
 			
 			
 			HTMLNode displayImagesBox = getContentBox(l10n().getString("CreateIdentityWizard.Step3.DisplayImages.Header"));
@@ -396,15 +360,8 @@ public class CreateIdentityWizard extends WebPageImpl {
 	        l10n().addL10nSubstitution(p, "CreateIdentityWizard.Step3.DisplayImages.Text", l10nBoldSubstitutionInput, l10nBoldSubstitutionOutput);
 
 			
-			p = displayImagesBox.addChild("p");
-			if(mDisplayImages != null && mDisplayImages) {
-				p.addChild("input",	new String[] { "type", "name", "value", "checked" },
-									new String[] { "checkbox", "DisplayImages", "true", "checked"});
-			} else {
-				p.addChild("input",	new String[] { "type", "name", "value" },
-									new String[] { "checkbox", "DisplayImages", "true" });				
-			}
-			p.addChild("#", l10n().getString("CreateIdentityWizard.Step3.DisplayImages.Checkbox"));
+			addLabelledInput(displayImagesBox.addChild("p"), "checkbox", "DisplayImages", "true", mDisplayImages != null && mDisplayImages,
+				l10n().getString("CreateIdentityWizard.Step3.DisplayImages.Checkbox"));
 		}
 		
 		/* Step 4: Create the identity */

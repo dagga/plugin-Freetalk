@@ -41,6 +41,7 @@ IdentityEditor.OwnIdentities.MissingFromWoT=Absente de la toile de confiance
 IdentityEditor.OwnIdentities.MissingFromWoT.Explanation=La toile de confiance (WoT) ne connaît pas cette identité : sa base est vide, elle est en cours de restauration, ou l'identité y a été supprimée. Freetalk garde l'identité avec ses abonnements et ses messages. Restaurez-la dans la toile de confiance à partir de son URI d'insertion, ou supprimez-la de Freetalk.
 IdentityEditor.OwnIdentities.WoT=Toile de confiance
 IntroduceIdentityPage.IntroduceIdentity.Postpone=Masquer jusqu'à demain
+IntroduceIdentityPage.IntroduceIdentity.Puzzle=Énigme ${number}
 IntroduceIdentityPage.IntroduceIdentity.Submit=Soumettre
 LoginPage.CookiesRequired.Text=Vous devez activer les cookies dans votre navigateur pour vous connecter. Les cookies créés ne sont pas permanents, ils expirent après une heure.
 LoginPage.CreateOwnIdentity.Header=Créer une identité

@@ -79,6 +79,7 @@ IntroduceIdentityPage.EnoughPuzzlesSolved.Text=Sie haben genügende Puzzles gel�
 IntroduceIdentityPage.IntroduceIdentity.Header=Identität bekannt machen
 IntroduceIdentityPage.IntroduceIdentity.ObtainingPuzzlesFailed=Puzzles konnten nicht eingebunden werden
 IntroduceIdentityPage.IntroduceIdentity.Postpone=Für 24 Stunden ausblenden
+IntroduceIdentityPage.IntroduceIdentity.Puzzle=Puzzle ${number}
 IntroduceIdentityPage.IntroduceIdentity.ReceivedLowTrust=Sie haben weniger als ${trustcount} Vertrauenswerte von anderen Identitäten erhalten. Ihre Nachrichten können möglicherweise nirgends gesehen werden.
 IntroduceIdentityPage.IntroduceIdentity.ReceivedNoTrust=Sie haben noch keine Vertrauenspunkte von anderen Identitäten erhalten - Ihre Nachrichten werden für niemanden sichtbar sein!
 IntroduceIdentityPage.IntroduceIdentity.SolveAvailablePuzzles=Bitte lösen Sie folgende Puzzles, damit Ihrer Identität vertraut werden kann. Durch diesen Vorgang werden Ihre Nachrichten für die meisten anderen Benutzer sichtbar.

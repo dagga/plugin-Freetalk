@@ -202,12 +202,20 @@ public class NewReplyPage extends WebPageImpl {
 	static final String[][] MARKDOWN_HELP = {
 		{ "*italic*  _italic_", "Italic" },
 		{ "**bold**", "Bold" },
+		{ "~~struck~~", "Strikethrough" },
 		{ "`code`", "Code" },
 		{ "```", "CodeBlock" },
+		{ "# Heading  ## Heading", "Heading" },
+		{ "---", "Rule" },
+		{ "* item  1. item", "List" },
+		{ "* [x] done  * [ ] to do", "Task" },
 		{ "> quoted text", "Quote" },
-		{ "[text](USK@\u2026)  [text](https://example.org/)", "Link" },
-		{ "CHK@\u2026", "Key" },
+		{ "| a | b |  |---|--:|", "Table" },
+		{ "[text](USK@\u2026)  [text](https://example.org/ \"title\")", "Link" },
+		{ "[text][name]  [name]: USK@\u2026", "Reference" },
+		{ "CHK@\u2026  https://example.org/", "Key" },
 		{ "![description](CHK@\u2026)", "Image" },
+		{ "text[^1]  [^1]: note", "Footnote" },
 		{ "\\*", "Escape" },
 	};
 

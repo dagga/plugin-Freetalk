@@ -84,7 +84,7 @@ public final class MarkdownParser {
 	/** The start of a fenced code block: up to 3 spaces, then 3 or more backticks or tildes, then the "info string". */
 	private static final Pattern FENCE = Pattern.compile(" {0,3}(`{3,}|~{3,})(.*)");
 
-	/** A Freenet key written as text. The same characters as the keys which the old BBCode parser linked. */
+	/** A Freenet key written as text: the characters of keys which Freetalk always linked. */
 	private static final Pattern KEY = Pattern.compile("(CH|SS|US|KS)K@[%,~" + Pattern.quote(URLEncoder.getSafeURLCharacters()) + "]+");
 
 	private MarkdownParser() {

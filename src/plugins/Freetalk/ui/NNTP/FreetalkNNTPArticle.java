@@ -6,7 +6,6 @@ package plugins.Freetalk.ui.NNTP;
 import java.io.UnsupportedEncodingException;
 import java.text.SimpleDateFormat;
 import java.util.Locale;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import plugins.Freetalk.Board;
@@ -44,8 +43,6 @@ public class FreetalkNNTPArticle {
 	public static final Pattern mEndOfLinePattern = Pattern.compile("\r\n?|\n");
 
 	private final Message mMessage;
-
-	private String parsedMessageBody = null;
 
 	private final int mMessageIndex;
 	
@@ -245,39 +242,10 @@ public class FreetalkNNTPArticle {
 	}
 
 	/**
-	 * Get the message body.
+	 * Get the message body. Its Markdown is shown as it is: its "&gt;" quotes are the quotes of newsreaders.
 	 */
 	public String getBody() {
-		if(this.parsedMessageBody == null) {
-			this.parsedMessageBody = parseBBCodeToNNTPQuotes(mMessage.getText());
-			if(logDEBUG) Logger.debug(this, this.parsedMessageBody);
-		}
-		return this.parsedMessageBody;
-	}
-
-	/**
-	 * Transforms [quote] tags to ">-style" quotes, more appropriate for
-	 * NNTP newsreaders.
-	 */
-	private static String parseBBCodeToNNTPQuotes(String body) {
-		final String pat = "\\[quote( author=\"([^\"]+)\" message=\"([^\"]+)\")?\\](.+)\\[/quote\\]";
-		final Pattern quotePattern = Pattern.compile(pat, Pattern.DOTALL);
-		body = Matcher.quoteReplacement(body);
-		Matcher quoteMatcher = quotePattern.matcher(body);
-		while(quoteMatcher.find()) {			
-			String replacement;
-			//if(quoteMatcher.group(1) != null) {
-			//	replacement = "(" + quoteMatcher.group(3) + ") " + quoteMatcher.group(2) + " wrote:" + quoteMatcher.group(4);
-			//} else {
-				replacement = quoteMatcher.group(4);
-			//}
-			replacement = "> " + replacement.replace("\n", "\n> ");
-			body = quoteMatcher.replaceFirst(replacement);
-			body = Matcher.quoteReplacement(body);
-			quoteMatcher = quotePattern.matcher(body);
-		}		
-		final Pattern trimEmpty = Pattern.compile("^((>\\s*)*\\n)+");
-		return trimEmpty.matcher(body).replaceFirst("");
+		return mMessage.getText();
 	}
 
 	/**

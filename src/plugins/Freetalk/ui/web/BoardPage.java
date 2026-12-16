@@ -88,13 +88,19 @@ public final class BoardPage extends WebPageImpl {
 			colgroup.addChild("col"); // Replies
 			colgroup.addChild("col"); // Unread count
 		
+		final String authorHeader = l10n().getString("BoardPage.ThreadTableHeader.Author");
+		final String trustHeader = l10n().getString("BoardPage.ThreadTableHeader.Trust");
+		final String dateHeader = l10n().getString("BoardPage.ThreadTableHeader.Date");
+		final String repliesHeader = l10n().getString("BoardPage.ThreadTableHeader.Replies");
+		final String unreadHeader = l10n().getString("BoardPage.ThreadTableHeader.Unread");
+
 		HTMLNode row = threadsTable.addChild("thead").addChild("tr");
 			row.addChild("th", l10n().getString("BoardPage.ThreadTableHeader.Title"));
-			row.addChild("th", l10n().getString("BoardPage.ThreadTableHeader.Author"));
-			row.addChild("th", l10n().getString("BoardPage.ThreadTableHeader.Trust"));
-			row.addChild("th", l10n().getString("BoardPage.ThreadTableHeader.Date"));
-			row.addChild("th", l10n().getString("BoardPage.ThreadTableHeader.Replies"));
-			row.addChild("th", l10n().getString("BoardPage.ThreadTableHeader.Unread"));
+			row.addChild("th", authorHeader);
+			row.addChild("th", trustHeader);
+			row.addChild("th", dateHeader);
+			row.addChild("th", repliesHeader);
+			row.addChild("th", unreadHeader);
 		
 		DateFormat dateFormat = DateFormat.getInstance();
 		
@@ -185,21 +191,23 @@ public final class BoardPage extends WebPageImpl {
 				titleCell.addChild(new HTMLNode("a", "href", ThreadPage.getURI(mBoard, threadReference), threadTitle));
 
 				/* Author */
-				row.addChild("td", "class", "author-name", authorText);
+				setColumnLabel(row.addChild("td", "class", "author-name", authorText), authorHeader);
 
 				/* Trust */
-				row.addChild("td", "class", "author-score", authorScore);
+				setColumnLabel(row.addChild("td", "class", "author-score", authorScore), trustHeader);
 
 				/* Date of last reply */
-				row.addChild("td", "class", "date", dateFormat.format(threadReference.getLastReplyDate()));
+				setColumnLabel(row.addChild("td", "class", "date", dateFormat.format(threadReference.getLastReplyDate())), dateHeader);
 
 				/* Reply count */
-				row.addChild("td", "class", "reply-count",  Integer.toString(mBoard.threadReplyCount(threadReference.getThreadID())));
+				setColumnLabel(row.addChild("td", "class", "reply-count",  Integer.toString(mBoard.threadReplyCount(threadReference.getThreadID()))),
+					repliesHeader);
 
 				if(unreadCount == 0) {
-					row.addChild("td", "class", "unread-count-0", Integer.toString(unreadCount));
+					setColumnLabel(row.addChild("td", "class", "unread-count-0", Integer.toString(unreadCount)), unreadHeader);
 				} else {
-					row.addChild("td", "class", "unread-count").addChild("a", "href", ThreadPage.getFirstUnreadURI(mBoard, threadReference), Integer.toString(unreadCount));
+					setColumnLabel(row.addChild("td", "class", "unread-count"), unreadHeader)
+						.addChild("a", "href", ThreadPage.getFirstUnreadURI(mBoard, threadReference), Integer.toString(unreadCount));
 				}
 			}
 		}

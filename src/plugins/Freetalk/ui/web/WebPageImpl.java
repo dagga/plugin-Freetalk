@@ -272,6 +272,17 @@ public abstract class WebPageImpl implements WebPage {
 		return result;
 	}
 
+	/**
+	 * Sets the header of the column of a table cell as its "data-label": On a small screen freetalk.css shows each row of a list as a
+	 * block, with the header before the content of each cell.
+	 *
+	 * @return The cell.
+	 */
+	static HTMLNode setColumnLabel(HTMLNode cell, String columnHeader) {
+		cell.addAttribute("data-label", columnHeader);
+		return cell;
+	}
+
 	protected static String maxLength(String s, int max) {
 		if(s.length() > max) {
 			s = s.substring(0, max-3) + "...";

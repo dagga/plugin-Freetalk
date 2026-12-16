@@ -101,7 +101,7 @@ public class SelectBoardsPage extends WebPageImpl {
         // Clear margins after button row.
         boardsBox.addChild("div", "class", "clear");
 		
-		HTMLNode boardsTable = boardsBox.addChild("table", "class", "boards-table");
+		HTMLNode boardsTable = boardsBox.addChild("div", "class", "table-scroll").addChild("table", "class", "boards-table");
 		HTMLNode row = boardsTable.addChild("tr");
 		row.addChild("th", l10n().getString("SelectBoardsPage.BoardTableHeader.Language"));
 		row.addChild("th", l10n().getString("SelectBoardsPage.BoardTableHeader.Name"));

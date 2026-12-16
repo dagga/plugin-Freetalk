@@ -45,7 +45,7 @@ public class NotFetchedMessagesPage extends WebPageImpl {
 		messagesBox = messagesBox.addChild("div", "class", "messages");
 		
 		// Messages table
-		HTMLNode messagesTable = messagesBox.addChild("table", "class", "messages-table");
+		HTMLNode messagesTable = messagesBox.addChild("div", "class", "table-scroll").addChild("table", "class", "messages-table");
 		
 		// TODO: The CSS file does not contain any code for this page yet. Implement it (copypaste from BoardPage CSS)
 		

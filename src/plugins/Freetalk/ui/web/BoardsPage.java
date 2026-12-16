@@ -42,14 +42,20 @@ public final class BoardsPage extends WebPageImpl {
 		HTMLNode selectBoardsForm = addFormChild(boardsBox, SelectBoardsPage.getURI(), "SelectBoardsPage");
 		selectBoardsForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "submit", l10n().getString("BoardsPage.SelectBoardsButton")});
 
+		final String languageHeader = l10n().getString("BoardsPage.BoardTableHeader.Language");
+		final String messagesHeader = l10n().getString("BoardsPage.BoardTableHeader.Messages");
+		final String unreadHeader = l10n().getString("BoardsPage.BoardTableHeader.UnreadMessages");
+		final String latestHeader = l10n().getString("BoardsPage.BoardTableHeader.LatestMessage");
+
 		HTMLNode boardsTable = boardsBox.addChild("table", "class", "boards-table");
-		HTMLNode row = boardsTable.addChild("tr");
-		row.addChild("th", l10n().getString("BoardsPage.BoardTableHeader.Language"));
+		HTMLNode row = boardsTable.addChild("thead").addChild("tr");
+		row.addChild("th", languageHeader);
 		row.addChild("th", l10n().getString("BoardsPage.BoardTableHeader.Name"));
 		// row.addChild("th", l10n().getString("BoardsPage.BoardTableHeader.Description"));
-		row.addChild("th", l10n().getString("BoardsPage.BoardTableHeader.Messages"));
-        row.addChild("th", l10n().getString("BoardsPage.BoardTableHeader.UnreadMessages"));
-		row.addChild("th", l10n().getString("BoardsPage.BoardTableHeader.LatestMessage"));
+		row.addChild("th", messagesHeader);
+        row.addChild("th", unreadHeader);
+		row.addChild("th", latestHeader);
+		final HTMLNode boardsTableBody = boardsTable.addChild("tbody");
 		
 		final DateFormat dateFormat = DateFormat.getDateTimeInstance();
 		
@@ -61,10 +67,10 @@ public final class BoardsPage extends WebPageImpl {
 				
 				final int unreadMessageCount = board.getUnreadMessageCount();
 				
-				row = boardsTable.addChild("tr");
+				row = boardsTableBody.addChild("tr");
 				
 				/* Language */
-				row.addChild("td", "class", "language-cell", board.getLanguage().referenceName);
+				setColumnLabel(row.addChild("td", "class", "language-cell", board.getLanguage().referenceName), languageHeader);
 
 				/* Name */
 				
@@ -75,7 +81,7 @@ public final class BoardsPage extends WebPageImpl {
 				// row.addChild("td", new String[] { "align" }, new String[] { "center" },  board.getDescription());
 
 				/* Message count */
-				row.addChild("td", "class", "message-count-cell", Integer.toString(board.messageCount()));
+				setColumnLabel(row.addChild("td", "class", "message-count-cell", Integer.toString(board.messageCount())), messagesHeader);
 				
 
 				// Find latest message date
@@ -94,14 +100,14 @@ public final class BoardsPage extends WebPageImpl {
 				
 			    /* Unread messages count, bold when there are unread messages & linked to first unread message then */
 	            if(unreadMessageCount > 0)
-	            	row.addChild("th", "class", "unread-count-cell")
+	            	setColumnLabel(row.addChild("th", "class", "unread-count-cell"), unreadHeader)
 	            		.addChild("a", "href", BoardPage.getFirstUnreadURI(board.getName()), Integer.toString(unreadMessageCount));
 				else
-					row.addChild("td", "class", "unread-count-0-cell", Integer.toString(unreadMessageCount));
+					setColumnLabel(row.addChild("td", "class", "unread-count-0-cell", Integer.toString(unreadMessageCount)), unreadHeader);
 
 			    /* Latest message date, bold when the latest message is unread */
-				row.addChild((latestMessage == null || latestMessage.wasRead()) ? "td" : "th", "class", "latest-message-cell",
-						latestMessageDateString);
+				setColumnLabel(row.addChild((latestMessage == null || latestMessage.wasRead()) ? "td" : "th", "class", "latest-message-cell",
+						latestMessageDateString), latestHeader);
 			}
 		}
 

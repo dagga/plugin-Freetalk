@@ -362,6 +362,53 @@
 	padding: 0.5em;
 }
 
+/*
+ * Headings of the text, spans with role="heading", see ThreadPage.addHeading(). heading-1 is "#" in the text, below the title of the
+ * message: smaller than the headings of the page.
+ */
+.freetalk .message .body .content .heading {
+	display: block;
+	font-weight: bold;
+	line-height: 1.25;
+	margin-top: 0.6em;
+	margin-bottom: 0.3em;
+}
+
+.freetalk .message .body .content .heading-1 {
+	font-size: 1.5em;
+	border-bottom: 1px solid rgba(128, 128, 128, 0.4);
+}
+
+.freetalk .message .body .content .heading-2 {
+	font-size: 1.3em;
+	border-bottom: 1px solid rgba(128, 128, 128, 0.4);
+}
+
+.freetalk .message .body .content .heading-3 {
+	font-size: 1.15em;
+}
+
+.freetalk .message .body .content .heading-4 {
+	font-size: 1.05em;
+}
+
+.freetalk .message .body .content .heading-5 {
+	font-size: 1em;
+}
+
+.freetalk .message .body .content .heading-6 {
+	font-size: 0.95em;
+	opacity: 0.85;
+}
+
+/* Horizontal rule of the text: a span with role="separator" */
+.freetalk .message .body .content .rule {
+	display: block;
+	border-top: 1px solid rgba(128, 128, 128, 0.6);
+	margin-top: 0.8em;
+	margin-bottom: 0.8em;
+}
+
 .freetalk .message .body .error {
 	color: #f00;
 }

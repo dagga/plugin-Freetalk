@@ -432,7 +432,7 @@ public final class ThreadPage extends WebPageImpl {
 	 * Adds the element which holds the text of a message. The text is shown with "white-space: pre-wrap" to keep the spaces of its author, so
 	 * the HTML in it must not get the indentation which {@link HTMLNode#generate()} adds into div, td and other block elements: the text is
 	 * put into a span, and {@link #elementsToHTML(HTMLNode, List, OwnIdentity, WoTIdentityManager)} only adds inline elements, which the CSS
-	 * shows as blocks where needed.
+	 * shows as blocks where needed, with ARIA roles where the element has a meaning, as headings.
 	 */
 	public static HTMLNode addContentNode(HTMLNode parent) {
 		return parent.addChild("span", "class", "content");
@@ -507,6 +507,16 @@ public final class ThreadPage extends WebPageImpl {
 				break;
 			}
 
+			case Heading: {
+				addHeading(parent, t, viewer, identityManager);
+				break;
+			}
+
+			case Rule: {
+				parent.addChild("span", new String[] { "class", "role" }, new String[] { "rule", "separator" });
+				break;
+			}
+
 			case Quote: {
 				HTMLNode child = parent.addChild("span", "class", "quote");
 				HTMLNode authorNode = child.addChild("span", "class", "author");
@@ -546,6 +556,24 @@ public final class ThreadPage extends WebPageImpl {
 			}
 			}
 		}
+	}
+
+	/**
+	 * Adds a heading of the text. It is a span with the role "heading", not an h3 to h6, after which {@link HTMLNode#generate()} adds a line
+	 * break and indentation, which "white-space: pre-wrap" would show. The headings of the text are below the title of the message, an h2:
+	 * "#" is at level 3, "##" at level 4, and so on, up to 6. The class "heading-N" has the level of the Markdown, which the CSS shows.
+	 */
+	private static void addHeading(HTMLNode parent, Quoting.TextElement heading, OwnIdentity viewer, WoTIdentityManager identityManager) {
+		int level;
+		try {
+			level = Integer.parseInt(heading.mAttributes.get(MarkdownParser.LEVEL));
+		} catch(NumberFormatException e) {
+			level = 1;
+		}
+		level = Math.max(1, Math.min(6, level));
+		final HTMLNode node = parent.addChild("span", new String[] { "class", "role", "aria-level" },
+			new String[] { "heading heading-" + level, "heading", Integer.toString(Math.min(level + 2, 6)) });
+		elementsToHTML(node, heading.mChildren, viewer, identityManager);
 	}
 
 	/** A Freetalk address, "nickname@identityID.freetalk": its group 1 is the ID of the identity. */

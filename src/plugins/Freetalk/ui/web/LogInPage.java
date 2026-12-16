@@ -189,8 +189,8 @@ public final class LogInPage extends WebPageImpl {
 	}
 
 	private final void makeLoginBox(final Collection<WoTOwnIdentity> ownIdentities) {
-		// The header of the box is the label of the list of identities
-		final InfoboxNode box = getLabelledInfobox(mPM, l10n().getString("LoginPage.LogIn.Header"), "OwnIdentityID");
+		// The header of the box, a heading of a box on the page, is the label of the list of identities
+		final InfoboxNode box = getLabelledInfobox(mPM, l10n().getString("LoginPage.LogIn.Header"), "OwnIdentityID", BOX_HEADING_LEVEL);
 		mContentNode.addChild(box.outer);
 		HTMLNode loginBox = box.content;
 

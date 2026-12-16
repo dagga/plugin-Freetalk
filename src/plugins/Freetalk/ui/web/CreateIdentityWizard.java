@@ -323,7 +323,8 @@ public class CreateIdentityWizard extends WebPageImpl {
 			HTMLNode choosePrefsBox = getContentBox(l10n().getString("CreateIdentityWizard.Step3.Header"));
 			createForm.addChild(choosePrefsBox);
 			
-			HTMLNode tlBox = getContentBox(l10n().getString("CreateIdentityWizard.Step3.TrustList.Header"));
+			// The boxes of the preferences are inside the box of step 3, which is inside the box of the wizard: Headings of level 4
+			HTMLNode tlBox = getContentBox(l10n().getString("CreateIdentityWizard.Step3.TrustList.Header"), INNER_BOX_HEADING_LEVEL + 1);
 			choosePrefsBox.addChild(tlBox);
 			
 			HTMLNode p;
@@ -342,7 +343,7 @@ public class CreateIdentityWizard extends WebPageImpl {
 				l10n().getString("CreateIdentityWizard.Step3.TrustList.PublishTrustListCheckbox"));
 			
 			
-			HTMLNode autoSubscribeBox = getContentBox(l10n().getString("CreateIdentityWizard.Step3.AutoSubscribe.Header"));
+			HTMLNode autoSubscribeBox = getContentBox(l10n().getString("CreateIdentityWizard.Step3.AutoSubscribe.Header"), INNER_BOX_HEADING_LEVEL + 1);
 			choosePrefsBox.addChild(autoSubscribeBox);
 	
 			p = autoSubscribeBox.addChild("p");
@@ -353,7 +354,7 @@ public class CreateIdentityWizard extends WebPageImpl {
 				l10n().getString("CreateIdentityWizard.Step3.AutoSubscribe.AutoSubscribeCheckbox"));
 			
 			
-			HTMLNode displayImagesBox = getContentBox(l10n().getString("CreateIdentityWizard.Step3.DisplayImages.Header"));
+			HTMLNode displayImagesBox = getContentBox(l10n().getString("CreateIdentityWizard.Step3.DisplayImages.Header"), INNER_BOX_HEADING_LEVEL + 1);
 			choosePrefsBox.addChild(displayImagesBox);
 	
 			p = displayImagesBox.addChild("p");

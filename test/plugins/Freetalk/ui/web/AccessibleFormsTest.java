@@ -48,6 +48,17 @@ public final class AccessibleFormsTest {
 		assertFalse(unchecked.getChildren().get(0).getAttributes().containsKey("checked"));
 	}
 
+	/** The settings: The title of a section is a heading for screen readers, it keeps the class which the themes style. */
+	@Test public void testSettingsSectionHeading() {
+		final HTMLNode form = new HTMLNode("form");
+		final HTMLNode heading = SettingsPage.addSectionHeading(form, "Global settings");
+		assertEquals("div", heading.getFirstTag());
+		assertEquals("configprefix", heading.getAttribute("class"));
+		assertEquals("heading", heading.getAttribute("role"));
+		assertEquals("3", heading.getAttribute("aria-level"));
+		assertTrue(heading.generate(), heading.generate().contains("Global settings"));
+	}
+
 	/** The settings: The short description is the label of the control, it keeps the class and title which the themes style. */
 	@Test public void testSettingLabel() {
 		final HTMLNode item = new HTMLNode("li");

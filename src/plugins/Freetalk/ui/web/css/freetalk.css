@@ -64,6 +64,14 @@
 	margin: 0 1ex 1ex 0;
 }
 
+/*
+ * BoardPage: the title, OutboxPage: the title, NotFetchedMessagesPage: the URI. The column takes the width which the other columns,
+ * whose content does not wrap, leave.
+ */
+.freetalk col.wide-column {
+	width: 100%;
+}
+
 /* Not fetched messages page */ 
 
 .freetalk * .messages .messages-table {

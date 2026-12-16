@@ -57,10 +57,10 @@ public final class OutboxPage extends WebPageImpl {
 		
 		final HTMLNode threadsTable = new HTMLNode("table", "class", "outbox-table");
 		
-		// Tell the browser the table columns and their sizes. 
+		// Tell the browser the table columns, freetalk.css sets their sizes
 		final HTMLNode colgroup = threadsTable.addChild("colgroup");
 			colgroup.addChild("col"); // Board
-			colgroup.addChild("col", "width", "100%"); // Title, specifying the size only in CSS does not work.
+			colgroup.addChild("col", "class", "wide-column"); // Title, as wide as the other columns allow, see freetalk.css
 			colgroup.addChild("col"); // Date
 			colgroup.addChild("col"); // Delete
 		

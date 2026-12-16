@@ -191,25 +191,41 @@ public class NewReplyPage extends WebPageImpl {
 		newReplyForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "CreateReply", l10n().getString("NewReplyPage.ReplyBox.SubmitButton")});
 		newReplyForm.addChild(PreviewPane.createPreviewButton(l10n(), "CreatePreview"));
 
-		HTMLNode bbcodeBox = getContentBox("BBCode");
-		addBBCodeList(bbcodeBox);
-		newReplyForm.addChild(bbcodeBox);
+		HTMLNode markdownBox = getContentBox(l10n().getString("NewReplyPage.MarkdownHelp.Header"));
+		addMarkdownHelp(markdownBox, l10n());
+		newReplyForm.addChild(markdownBox);
 	}
 	
-	public static void addBBCodeList(HTMLNode box) {
-		// TODO: l10n
-		// TODO: Do not embed HTML below!
-		box.addChild("%", "Freetalk supports <a href=\"/?_CHECKED_HTTP_=http://en.wikipedia.org/wiki/BBCode\">BBCode</a>. The following tags are supported:");
-		HTMLNode list = box.addChild("ul");
-		list.addChild("li", "[b] bolded text [/b]");
-		list.addChild("li", "[i] italicized text [/i]");
-		list.addChild("li", "[link] http://example.org [/link]");
-		list.addChild("li", "[link] CHK@freenet-link [/link]");
-		list.addChild("li", "[img] CHK@freenet-image-link [/img]");
-		list.addChild("li", "[quote] quoted text [/quote]");
-		list.addChild("li", "[quote author=name] quoted text with author [/quote]");
-		list.addChild("li", "[quote author=name message=message-id] quoted text with author and message ID [/quote]");
-		list.addChild("li", "[code] monospaced text [/code]");
+	/**
+	 * The Markdown syntax which {@link #addMarkdownHelp(HTMLNode, BaseL10n)} shows, with the suffix of the l10n key of its description,
+	 * "NewReplyPage.MarkdownHelp." + suffix. The syntax itself is not translated, two spaces separate alternatives.
+	 */
+	static final String[][] MARKDOWN_HELP = {
+		{ "*italic*  _italic_", "Italic" },
+		{ "**bold**", "Bold" },
+		{ "`code`", "Code" },
+		{ "```", "CodeBlock" },
+		{ "> quoted text", "Quote" },
+		{ "[text](USK@\u2026)  [text](https://example.org/)", "Link" },
+		{ "CHK@\u2026", "Key" },
+		{ "![description](CHK@\u2026)", "Image" },
+		{ "\\*", "Escape" },
+	};
+
+	/** Adds a short help of the Markdown in which messages are written, see MarkdownParser. */
+	public static void addMarkdownHelp(HTMLNode box, BaseL10n l10n) {
+		box.addChild("p", l10n.getString("NewReplyPage.MarkdownHelp.Text"));
+		final HTMLNode list = box.addChild("ul");
+		for(String[] item : MARKDOWN_HELP) {
+			final HTMLNode entry = list.addChild("li");
+			final String[] alternatives = item[0].split("  ");
+			for(int i = 0; i < alternatives.length; ++i) {
+				if(i > 0)
+					entry.addChild("#", " ");
+				entry.addChild("code", alternatives[i]);
+			}
+			entry.addChild("#", " \u2014 " + l10n.getString("NewReplyPage.MarkdownHelp." + item[1]));
+		}
 	}
 
 	private void addRateMessageBox(HTMLNode parent, Byte selectedMessageRating) {

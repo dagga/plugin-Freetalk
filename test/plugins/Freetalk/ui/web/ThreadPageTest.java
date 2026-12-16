@@ -338,6 +338,22 @@ public final class ThreadPageTest {
 		assertFalse(html, html.contains("<kbd") || html.contains("<sub") || html.contains("<sup>"));
 	}
 
+	/**
+	 * The CSS of the elements of the text is under ".freetalk .content", the span of {@link ThreadPage#addContentNode(HTMLNode)}, which
+	 * both the thread page and the preview of a new message use: under ".message .body" it would only apply to the thread page.
+	 */
+	@Test public void testCSSAppliesToThePreview() throws IOException {
+		final File css = new File(NoInlineStylesTest.findPages(), "css/freetalk.css");
+		final String rules = new String(Files.readAllBytes(css.toPath()), "UTF-8");
+		assertFalse(rules.contains(".body .content"));
+		for(final String cssClass : new String[] { "quote", "code", "heading", "heading-1", "heading-6", "rule", "list", "list-item", "marker",
+				"item", "task", "table-box", "table", "row", "cell", "align-center", "footnotes", "footnote-ref" }) {
+			assertTrue(cssClass, rules.matches("(?s).*\\n\\.freetalk \\.content (\\.[a-z-]+ )*\\." + cssClass + "[ .{].*"));
+		}
+		assertTrue(rules.contains("\n.freetalk .content {"));
+		assertEquals("<span class=\"content\"></span>", ThreadPage.addContentNode(new HTMLNode("div")).generate());
+	}
+
 	private static int count(String s, String part) {
 		int count = 0;
 		for(int i = s.indexOf(part); i >= 0; i = s.indexOf(part, i + part.length()))

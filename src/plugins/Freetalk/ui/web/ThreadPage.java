@@ -433,7 +433,8 @@ public final class ThreadPage extends WebPageImpl {
 	 * Adds the element which holds the text of a message. The text is shown with "white-space: pre-wrap" to keep the spaces of its author, so
 	 * the HTML in it must not get the indentation which {@link HTMLNode#generate()} adds into div, td and other block elements: the text is
 	 * put into a span, and {@link #elementsToHTML(HTMLNode, List, OwnIdentity, WoTIdentityManager)} only adds inline elements, which the CSS
-	 * shows as blocks where needed, with ARIA roles where the element has a meaning, as headings.
+	 * shows as blocks where needed, with ARIA roles where the element has a meaning, as headings. The thread page and the preview of a
+	 * new message, {@link PreviewPane}, both use it: the CSS of the text is under ".freetalk .content".
 	 */
 	public static HTMLNode addContentNode(HTMLNode parent) {
 		return parent.addChild("span", "class", "content");

@@ -30,7 +30,7 @@ public final class InlineCodeStyleTest {
 
 	@Test public void testInlineCodeLikeCodeBlock() throws IOException {
 		final String code = rules(".freetalk code");
-		final String block = rules(".freetalk .message .body .code");
+		final String block = rules(".freetalk .content .code");
 		assertTrue(code, code.contains("font-family: monospace;"));
 		assertTrue(block, block.contains("font-family: monospace;"));
 		assertTrue(code, code.contains("background-color: rgba(128, 128, 128,"));

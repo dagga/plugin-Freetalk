@@ -346,7 +346,7 @@
 	word-wrap: break-word;
 }
 
-.freetalk .message .body img {
+.freetalk .content img {
 	max-width: 100%;
 	height: auto;
 }
@@ -355,13 +355,18 @@
 	text-align: right;
 }
 
-/* Only the text of the message keeps its spaces: the HTML around it is indented */
-.freetalk .message .body .content {
+/*
+ * The text of a message, see ThreadPage.addContentNode(), on the thread page and in the preview of a new message: the rules for it are
+ * under ".freetalk .content", so that the text looks the same in both. Only the text keeps its spaces: the HTML around it is indented.
+ * No margin: the theme rabbit-hole of fred gives ".content" the margins of its page column.
+ */
+.freetalk .content {
 	display: block;
+	margin: 0;
 	white-space: pre-wrap;
 }
 
-.freetalk .message .body .quote {
+.freetalk .content .quote {
 	display: block;
 	background-color: rgba(128, 128, 128, 0.15);
 	border-style: dashed;
@@ -373,13 +378,13 @@
 	padding: 0.5em;
 }
 
-.freetalk .message .body .quote .author {
+.freetalk .content .quote .author {
 	display: block;
 	font-weight: bold;
 	margin-bottom: 0.1em;
 }
 
-.freetalk .message .body .code {
+.freetalk .content .code {
 	display: block;
 	font-family: monospace;
 	background-color: rgba(128, 128, 128, 0.08);
@@ -406,7 +411,7 @@
  * Headings of the text, spans with role="heading", see ThreadPage.addHeading(). heading-1 is "#" in the text, below the title of the
  * message: smaller than the headings of the page.
  */
-.freetalk .message .body .content .heading {
+.freetalk .content .heading {
 	display: block;
 	font-weight: bold;
 	line-height: 1.25;
@@ -414,35 +419,35 @@
 	margin-bottom: 0.3em;
 }
 
-.freetalk .message .body .content .heading-1 {
+.freetalk .content .heading-1 {
 	font-size: 1.5em;
 	border-bottom: 1px solid rgba(128, 128, 128, 0.4);
 }
 
-.freetalk .message .body .content .heading-2 {
+.freetalk .content .heading-2 {
 	font-size: 1.3em;
 	border-bottom: 1px solid rgba(128, 128, 128, 0.4);
 }
 
-.freetalk .message .body .content .heading-3 {
+.freetalk .content .heading-3 {
 	font-size: 1.15em;
 }
 
-.freetalk .message .body .content .heading-4 {
+.freetalk .content .heading-4 {
 	font-size: 1.05em;
 }
 
-.freetalk .message .body .content .heading-5 {
+.freetalk .content .heading-5 {
 	font-size: 1em;
 }
 
-.freetalk .message .body .content .heading-6 {
+.freetalk .content .heading-6 {
 	font-size: 0.95em;
 	opacity: 0.85;
 }
 
 /* Horizontal rule of the text: a span with role="separator" */
-.freetalk .message .body .content .rule {
+.freetalk .content .rule {
 	display: block;
 	border-top: 1px solid rgba(128, 128, 128, 0.6);
 	margin-top: 0.8em;
@@ -453,35 +458,35 @@
  * Lists of the text: spans with role="list" and role="listitem", see ThreadPage.addList(). The marker, a bullet or the number, is
  * left of the content of the item, which nested lists indent further.
  */
-.freetalk .message .body .content .list {
+.freetalk .content .list {
 	display: block;
 	margin-top: 0.3em;
 	margin-bottom: 0.3em;
 }
 
-.freetalk .message .body .content .list .list {
+.freetalk .content .list .list {
 	margin-top: 0;
 	margin-bottom: 0;
 }
 
-.freetalk .message .body .content .list-item {
+.freetalk .content .list-item {
 	display: flex;
 }
 
-.freetalk .message .body .content .list-item .marker {
+.freetalk .content .list-item .marker {
 	flex: none;
 	min-width: 1.5em;
 	padding-right: 0.4em;
 	text-align: right;
 }
 
-.freetalk .message .body .content .list-item .item {
+.freetalk .content .list-item .item {
 	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 }
 
-.freetalk .message .body .content .list-item .task {
+.freetalk .content .list-item .task {
 	margin-right: 0.3em;
 }
 
@@ -489,7 +494,7 @@
  * Tables of the text: spans with role="table", "row", "columnheader" and "cell", see ThreadPage.addTable(). The box scrolls sideways if
  * the table is wider than the message, on small screens.
  */
-.freetalk .message .body .content .table-box {
+.freetalk .content .table-box {
 	display: block;
 	max-width: 100%;
 	overflow-x: auto;
@@ -497,21 +502,21 @@
 	margin-bottom: 0.5em;
 }
 
-.freetalk .message .body .content .table {
+.freetalk .content .table {
 	display: table;
 	border-collapse: collapse;
 }
 
-.freetalk .message .body .content .table .row {
+.freetalk .content .table .row {
 	display: table-row;
 }
 
-.freetalk .message .body .content .table .row.header {
+.freetalk .content .table .row.header {
 	font-weight: bold;
 	background-color: rgba(128, 128, 128, 0.15);
 }
 
-.freetalk .message .body .content .table .cell {
+.freetalk .content .table .cell {
 	display: table-cell;
 	border: 1px solid rgba(128, 128, 128, 0.6);
 	padding: 0.2em 0.5em;
@@ -519,24 +524,24 @@
 	word-wrap: normal;
 }
 
-.freetalk .message .body .content .table .align-left {
+.freetalk .content .table .align-left {
 	text-align: left;
 }
 
-.freetalk .message .body .content .table .align-center {
+.freetalk .content .table .align-center {
 	text-align: center;
 }
 
-.freetalk .message .body .content .table .align-right {
+.freetalk .content .table .align-right {
 	text-align: right;
 }
 
 /* Footnotes of the text, see ThreadPage.addFootnotes(): a list below a rule, at the end of the message */
-.freetalk .message .body .content .footnote-ref {
+.freetalk .content .footnote-ref {
 	line-height: 0;
 }
 
-.freetalk .message .body .content .footnotes {
+.freetalk .content .footnotes {
 	display: block;
 	font-size: 0.9em;
 	border-top: 1px solid rgba(128, 128, 128, 0.6);
@@ -544,7 +549,7 @@
 	padding-top: 0.3em;
 }
 
-.freetalk .message .body .content .footnote-back {
+.freetalk .content .footnote-back {
 	text-decoration: none;
 }
 

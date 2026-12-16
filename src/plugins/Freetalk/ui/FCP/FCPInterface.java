@@ -169,6 +169,7 @@ public final class FCPInterface implements ServerSideFCPMessageHandler, FredPlug
     /**
      * Handles a request of a client which uses the {@link FCPPluginConnection} API, which includes
      * the clients which send FCPPluginMessage on the FCP port of the node.
+     * The data of the message is freed once the request is handled.
      *
      * @return The last message of the reply. The ones before it are sent through the connection.
      */
@@ -178,6 +179,7 @@ public final class FCPInterface implements ServerSideFCPMessageHandler, FredPlug
         if (message.isReplyMessage()) {
             // Freetalk does not send messages to its clients which they could reply to.
             Logger.warning(this, "Received an unexpected reply message: " + message);
+            freeData(message.data);
             return null;
         }
 
@@ -191,7 +193,7 @@ public final class FCPInterface implements ServerSideFCPMessageHandler, FredPlug
      *
      * @param replysender interface to send a reply
      * @param params parameters passed in, can be null
-     * @param data a bucket of data passed in, can be null
+     * @param data a bucket of data passed in, can be null. It is freed once the request is handled.
      * @param access 0: direct call (plugin to plugin), 1: FCP restricted access,  2: FCP full access
      * @deprecated fred replaced the API {@link FredPluginFCP} with
      *     {@link ServerSideFCPMessageHandler}. Remove this when fred removes FredPluginFCP.
@@ -203,7 +205,31 @@ public final class FCPInterface implements ServerSideFCPMessageHandler, FredPlug
         handle(new LegacyReplySender(replysender), params, data);
     }
 
+    /**
+     * Frees the data of a request once it has been handled. Nobody else frees it: fred passes the
+     * Bucket of an FCPPluginMessage to the plugin and drops it, so a TempBucket which is not freed
+     * here is logged as "TempBucket not freed" when it is garbage collected.
+     *
+     * @param data Can be null.
+     */
+    private static void freeData(final Bucket data) {
+        if (data != null) {
+            data.free();
+        }
+    }
+
+    /** Handles the request and then frees its data, also if handling it fails. */
     private void handle(final ReplySender replysender, final SimpleFieldSet params,
+            final Bucket data) {
+
+        try {
+            handleRequest(replysender, params, data);
+        } finally {
+            freeData(data);
+        }
+    }
+
+    private void handleRequest(final ReplySender replysender, final SimpleFieldSet params,
             final Bucket data) {
 
         try {

@@ -5,6 +5,20 @@ your node ("Load a plugin from Freenet") with its key. The changes are listed in
 archives are for reading and comparing. To build a release, use a git clone of its tag: the Gradle build
 needs git.
 
+## 0.2 (2026-12-16)
+
+Messages are written in Markdown instead of BBCode (#121): headings, lists, tables, links, footnotes and
+more; images only from Freenet keys and never raw HTML. The web interface works on small screens, with
+the dark FProxy themes and with screen readers (#83). The database format stays 4, see CHANGELOG.md.
+
+| File | SHA-256 | Hyphanet |
+|---|---|---|
+| Freetalk-0.2.jar (plugin) | `bbf94a12fa22927276295f6503fec3f9fdbd918cbad580539995cbd008a7b132` | `CHK@DBmmKdTa~4lX3lDyDk8xXO8j8YM7ACQh-tSS6ygwuAc,imAhVxbg3LWU4ErPcK5tfk2Sv36Ejepxrqcif4P3K9U,AAMC--8/Freetalk-0.2.jar` |
+| Freetalk-0.2-src.zip (sources) | `01fce07de3dbee009b8017f49b5a1a54a4b281baced9a2272efa9c7e12f63c50` | `CHK@wWEaCSdWQWDVfkzwvp2fPQlQDsoF6eawo5F5TH5dctY,LnI7HQ0x-q7NDS~GrdIeVSSDD5Wg-jqfPuGAfA0e03g,AAMC--8/Freetalk-0.2-src.zip` |
+| Freetalk-0.1.2-to-0.2.diff.zip (diff from 0.1.2) | `5ce5cf63caa385517617550314fc9ce835523679c90b494c13d6cbfaf91950bf` | `CHK@rcA5TWYsCSGU-mu~eigm85hGSaDSnOYotSXcgNFbTZg,yszaI9FXnarVLwm3JL1TEFRkELz-ekWjdiLxLrG0Bh0,AAMC--8/Freetalk-0.1.2-to-0.2.diff.zip` |
+
+Tag `v0.2` (`e66db87e`). Diff from 0.1.2: 55 files changed, 5612 insertions(+), 713 deletions(-).
+
 ## 0.1.2 (2026-12-13)
 
 The first message of a new author is no longer delayed by hours or days (#117): Freetalk no longer

@@ -21,7 +21,8 @@ public final class MarkdownParserTest {
 	 * L&lt;uri&gt; link without text,
 	 * M&lt;uri|alt&gt; image, Q{author|message}(…) quote, H1(…) to H6(…) heading, R rule,
 	 * U(…) bullet list, O&lt;start&gt;(…) ordered list, li(…) item, li[x](…) and li[ ](…) task,
-	 * TB(…) table, th(…) header row, tr(…) row, td(…) cell, td&lt;align&gt;(…) aligned cell.
+	 * TB(…) table, th(…) header row, tr(…) row, td(…) cell, td&lt;align&gt;(…) aligned cell,
+	 * F&lt;number.reference&gt; reference to a footnote, FN(…) footnotes, fn&lt;number&gt;(…) footnote.
 	 */
 	private static String dump(TextElement element) {
 		final StringBuilder result = new StringBuilder();
@@ -41,6 +42,12 @@ public final class MarkdownParserTest {
 				break;
 			case Heading: result.append('H').append(element.mAttributes.get(MarkdownParser.LEVEL)); break;
 			case Rule: result.append('R'); break;
+			case FootnoteReference:
+				result.append("F<").append(element.mAttributes.get(MarkdownParser.NUMBER)).append('.')
+					.append(element.mAttributes.get(MarkdownParser.REFERENCE)).append('>');
+				break;
+			case Footnotes: result.append("FN"); break;
+			case Footnote: result.append("fn<").append(element.mAttributes.get(MarkdownParser.NUMBER)).append('>'); break;
 			case Table: result.append("TB"); break;
 			case TableRow: result.append(element.mAttributes.containsKey(MarkdownParser.HEADER) ? "th" : "tr"); break;
 			case TableCell:
@@ -69,7 +76,7 @@ public final class MarkdownParserTest {
 			result.append("T{").append(element.mAttributes.get(MarkdownParser.TITLE)).append('}');
 		final boolean autolink = element.mType == TextElementType.Link && element.mChildren.isEmpty();
 		if(element.mType != TextElementType.PlainText && element.mType != TextElementType.Image && element.mType != TextElementType.Rule
-				&& !autolink) {
+				&& element.mType != TextElementType.FootnoteReference && !autolink) {
 			result.append('(');
 			boolean first = true;
 			for(TextElement child : element.mChildren) {
@@ -302,6 +309,25 @@ public final class MarkdownParserTest {
 			parse("<script>alert(1)</script> | [x](javascript:alert(1))\n---|---\n[Link](#) | <img src=x>"));
 	}
 
+	@Test public void testFootnotes() {
+		assertEquals("\"A\" F<1.1> \", b\" F<2.1> \", a\" F<1.2> \".\" FN(fn<1>(\"First \" I(\"one\")) fn<2>(\"Long note.\nSecond line.\n\nSecond paragraph.\"))",
+			parse("A[^1], b[^Long-note], a[^1].\n\n[^1]: First *one*\n[^long-note]: Long note.\n    Second line.\n\n    Second paragraph."));
+		// Defined before, in a quote; a footnote may reference another one, or itself.
+		assertEquals("Q(\"q\" F<1.1>) FN(fn<1>(\"x\" F<2.1> F<1.2>) fn<2>(\"y\"))", parse("[^b]: y\n[^a]: x[^b][^a]\n\n> q[^a]"));
+		// Undefined, unreferenced, not a definition (in a paragraph, blank in the label), in code: text or not shown.
+		assertEquals("\"a[^x] \" c(\"[^1]\")", parse("a[^x] `[^1]`\n\n[^2]: unused"));
+		assertEquals("\"a[^1]\n[^1]: b\"", parse("a[^1]\n[^1]: b"));
+		assertEquals("\"a[^b c]\n\n[^b c]: d\"", parse("a[^b c]\n\n[^b c]: d"));
+		// Not in the text of a link.
+		assertEquals("L<KSK@a>(\"[^1]\") FN(fn<1>(\"b\"))", parse("[[^1]](KSK@a)[^1]\n\n[^1]: b").replace("F<1.1> ", ""));
+	}
+
+	/** HTML, bad links and images from outside Freenet in a footnote are text, or links which are checked. */
+	@Test public void testFootnoteWithHTML() {
+		assertEquals("F<1.1> FN(fn<1>(\"<script>alert(1)</script> [x](javascript:alert(1)) \" M<http://example.org/a.png|i>))",
+			parse("[^1]\n\n[^1]: <script>alert(1)</script> [x](javascript:alert(1)) ![i](http://example.org/a.png)"));
+	}
+
 	@Test public void testQuoteHeader() {
 		assertEquals("**a@B.freetalk** wrote (message m@B):", MarkdownParser.quoteHeader("a@B.freetalk", "m@B"));
 		assertEquals("**a@B.freetalk** wrote:", MarkdownParser.quoteHeader("a@B.freetalk", null));
@@ -336,9 +362,9 @@ public final class MarkdownParserTest {
 		// Before the definition, in quotes and lists; the definition is not shown, nor the blank line after it.
 		assertEquals("Q(L<KSK@a>(\"a\")) \"b\" U(li(L<KSK@a>(\"c\")))", parse("> [a][r]\n\n[r]: KSK@a\n\nb\n* [c][r]"));
 		assertEquals("\"a\n\nb\"", parse("a\n\n[r]: KSK@a\n\nb"));
-		// Labels: case and blanks do not matter; unknown labels, and footnotes, are text.
+		// Labels: case and blanks do not matter; unknown labels are text, [^1] is a footnote.
 		assertEquals("L<KSK@a>(\"x\") \" [y][nope] [nope]\"", parse("[x][ a   B ] [y][nope] [nope]\n\n[A b]: KSK@a"));
-		assertEquals("\"[^1] [x][^1]\n\n[^1]: \" L<KSK@a>", parse("[^1] [x][^1]\n\n[^1]: KSK@a"));
+		assertEquals("F<1.1> \" [x]\" F<1.2> FN(fn<1>(L<KSK@a>))", parse("[^1] [x][^1]\n\n[^1]: KSK@a"));
 		// Not a definition: in a paragraph, in code, indented by 4, without URI, with text after the title.
 		assertEquals("\"a\n[r]: \" L<KSK@a>", parse("a\n[r]: KSK@a"));
 		assertEquals("C(\"[r]: KSK@a\")", parse("```\n[r]: KSK@a\n```"));
@@ -476,6 +502,20 @@ public final class MarkdownParserTest {
 		assertEquals(10001, table.mChildren.size());
 	}
 
+	@Test(timeout = 10000) public void testManyFootnotes() {
+		final StringBuilder text = new StringBuilder();
+		for(int i = 0; i < 3000; ++i)
+			text.append("[^").append(i).append("][^").append(i).append("] ");
+		text.append("\n\n");
+		for(int i = 0; i < 3000; ++i)
+			text.append("[^").append(i).append("]: note[^").append(i + 1).append("]\n");
+		final TextElement root = MarkdownParser.parse(text.toString());
+		final TextElement footnotes = root.mChildren.get(root.mChildren.size() - 1);
+		assertEquals(TextElementType.Footnotes, footnotes.mType);
+		assertEquals(1000, footnotes.mChildren.size());
+		assertEquals("2", root.mChildren.get(1).mAttributes.get(MarkdownParser.REFERENCE));
+	}
+
 	@Test(timeout = 10000) public void testManyReferences() {
 		final StringBuilder text = new StringBuilder();
 		for(int i = 0; i < 5000; ++i)
@@ -544,7 +584,7 @@ public final class MarkdownParserTest {
 		for(String unit : Arrays.asList("*", "_", "**", "*a", "a*", "_a", "a_", "`", "``a", "[", "]", "[a](", "[a](b", "![", "<",
 				"<a", ">", "\\", "CHK@", "*a **b ", "[]((((", "``` ", "~", "\n> ", "\n    ", "\n```\n", "a\n", "\n#", "\n# #", "a\n---\n",
 				"\n===", "\n***", "\n- -", "~~", "~~a", "a~~", "~~a ", "&", "&#", "&#1", "&a", "&amp", "http://", "www.", "http://a.b",
-				"http://a.b)", "www.a.b(", "https://a", " www.a.b.", "|", "\n|", "|\n-|-\n", "a|b\n-|-\n", "\\|", "\n-|-", "[a][b]", "[a][]", "![a][", "\n[a]: KSK@a\n", "\n[a]:", "[[a]]", "\n* ", "* ", "1. ", "\n1. ", "\n- [ ] ", "- a\n  ", "\n  * a", "\n\n- a", "\t- ")) {
+				"http://a.b)", "www.a.b(", "https://a", " www.a.b.", "[^", "[^a]", "\n[^a]: b\n", "\n[^a]:\n    ", "[^a][^a]\n[^a]:", "|", "\n|", "|\n-|-\n", "a|b\n-|-\n", "\\|", "\n-|-", "[a][b]", "[a][]", "![a][", "\n[a]: KSK@a\n", "\n[a]:", "[[a]]", "\n* ", "* ", "1. ", "\n1. ", "\n- [ ] ", "- a\n  ", "\n  * a", "\n\n- a", "\t- ")) {
 			final StringBuilder text = new StringBuilder(size + 10);
 			while(text.length() < size)
 				text.append(unit);

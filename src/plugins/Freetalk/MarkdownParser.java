@@ -69,6 +69,11 @@ import freenet.support.URLEncoder;
  * blank line or another block: {@link TextElementType#Table} of {@link TextElementType#TableRow}s of
  * {@link TextElementType#TableCell}s. The first row has the attribute {@value #HEADER}, a cell which is aligned the
  * attribute {@value #ALIGN}. A {@code |} in a cell is written {@code \|}. At most {@link #MAX_COLUMNS} columns.</li>
+ * <li>Footnotes (GFM): {@code [^label]}, a {@link TextElementType#FootnoteReference}, and its definition
+ * {@code [^label]: text} on its own line, anywhere in the text, continued by the lines indented by 4 spaces. The
+ * footnotes which are referenced are numbered in the order of their first reference, and their definitions are moved
+ * into a {@link TextElementType#Footnotes} at the end of the tree. A reference to a footnote which is not defined is
+ * text, a definition which is not referenced is not shown.</li>
  * </ul>
  * Everything else is text, and stays as typed. Each line break of the
  * text is kept: the renderer shows it. Raw HTML is never interpreted: it is text, which the renderer escapes.
@@ -119,6 +124,12 @@ public final class MarkdownParser {
 	/** Maximal number of columns of a table: a table with more is text. */
 	public static final int MAX_COLUMNS = 64;
 
+	/** Attribute of {@link TextElementType#FootnoteReference} and {@link TextElementType#Footnote}: the number of the footnote. */
+	public static final String NUMBER = "number";
+
+	/** Attribute of {@link TextElementType#FootnoteReference}: "1" for the first reference to its footnote, "2" for the second... */
+	public static final String REFERENCE = "reference";
+
 	/** Attribute of {@link TextElementType#Quote}: the Freetalk address, or name, of the author of the quoted text. */
 	public static final String AUTHOR = "author";
 
@@ -159,6 +170,9 @@ public final class MarkdownParser {
 		parseBlocks(lines, 0, context);
 		context.collecting = false;
 		root.mChildren.addAll(parseBlocks(lines, 0, context));
+		final TextElement footnotes = context.footnotes();
+		if(footnotes != null)
+			root.mChildren.add(footnotes);
 		return root;
 	}
 
@@ -225,6 +239,109 @@ public final class MarkdownParser {
 		String[] reference(String label) {
 			return references.get(normalizeLabel(label));
 		}
+
+		/** The lines of the definitions of footnotes, by normalised label. */
+		final HashMap<String, List<String>> footnotes = new HashMap<String, List<String>>();
+
+		/** The labels of the footnotes which are referenced, in the order of their first reference: the footnote i has number i + 1. */
+		final List<String> footnoteOrder = new ArrayList<String>();
+
+		/** For each footnote which is referenced, by normalised label: its number, and the number of references to it. */
+		final HashMap<String, int[]> footnoteReferences = new HashMap<String, int[]>();
+
+		/**
+		 * @return The reference to the footnote, with its number and the number of the reference, or null if the footnote is not defined.
+		 */
+		TextElement footnoteReference(String label) {
+			final String normalized = normalizeLabel(label);
+			if(!footnotes.containsKey(normalized))
+				return null;
+			int[] numbers = footnoteReferences.get(normalized);
+			if(numbers == null) {
+				if(footnoteOrder.size() >= MAX_FOOTNOTES)
+					return null;
+				footnoteOrder.add(normalized);
+				footnoteReferences.put(normalized, numbers = new int[] { footnoteOrder.size(), 0 });
+			}
+			++numbers[1];
+			final TextElement reference = new TextElement(TextElementType.FootnoteReference);
+			reference.mAttributes.put(NUMBER, Integer.toString(numbers[0]));
+			reference.mAttributes.put(REFERENCE, Integer.toString(numbers[1]));
+			return reference;
+		}
+
+		/**
+		 * @return The footnotes which are referenced, in the order of their numbers, or null if there is none. The references in a footnote
+		 *     may add footnotes after it.
+		 */
+		TextElement footnotes() {
+			if(footnoteOrder.isEmpty())
+				return null;
+			final TextElement result = new TextElement(TextElementType.Footnotes);
+			for(int i = 0; i < footnoteOrder.size(); ++i) {
+				final TextElement footnote = new TextElement(TextElementType.Footnote);
+				footnote.mAttributes.put(NUMBER, Integer.toString(i + 1));
+				footnote.mChildren.addAll(parseBlocks(footnotes.get(footnoteOrder.get(i)), 1, this));
+				result.mChildren.add(footnote);
+			}
+			return result;
+		}
+	}
+
+	/** Maximal number of footnotes of a text. */
+	private static final int MAX_FOOTNOTES = 1000;
+
+	/**
+	 * Parses the definition of a footnote, {@code [^label]: text}, at line i: the text goes on in the lines which are indented by 4
+	 * spaces, also after blank lines. The first definition of a label counts.
+	 * @return The index of the line after the definition, or -1 if there is none at line i.
+	 */
+	private static int parseFootnoteDefinition(List<String> lines, int i, Context context) {
+		final String line = lines.get(i);
+		final int start = indentation(line);
+		if(start < 0 || !line.startsWith("[^", start))
+			return -1;
+		final int close = line.indexOf("]:", start);
+		if(close < 0)
+			return -1;
+		final String label = line.substring(start + 2, close);
+		if(label.isEmpty() || label.length() > MAX_LABEL_LENGTH || hasBlankOrBracket(label))
+			return -1;
+
+		final List<String> content = new ArrayList<String>();
+		content.add(line.substring(close + 2).trim());
+		int j = i + 1;
+		while(j < lines.size()) {
+			final String next = expandIndentation(lines.get(j));
+			if(next.startsWith("    ")) {
+				content.add(next.substring(4));
+				++j;
+			} else if(isBlank(next)) {
+				int k = j;
+				while(k < lines.size() && isBlank(lines.get(k)))
+					++k;
+				if(k >= lines.size() || !expandIndentation(lines.get(k)).startsWith("    "))
+					break;
+				for(; j < k; ++j)
+					content.add("");
+			} else
+				break;
+		}
+
+		if(context.collecting) {
+			final String normalized = normalizeLabel(label);
+			if(!context.footnotes.containsKey(normalized))
+				context.footnotes.put(normalized, content);
+		}
+		return j;
+	}
+
+	private static boolean hasBlankOrBracket(String label) {
+		for(int i = 0; i < label.length(); ++i) {
+			if(Character.isWhitespace(label.charAt(i)) || label.charAt(i) == '[' || label.charAt(i) == ']')
+				return true;
+		}
+		return false;
 	}
 
 	/** Maximal length of the label of a reference, as in CommonMark. */
@@ -411,9 +528,15 @@ public final class MarkdownParser {
 				continue;
 			}
 
-			if(!endsWithParagraph(textLines) && parseDefinition(line, context)) {
+			int afterDefinition = -1;
+			if(!endsWithParagraph(textLines)) {
+				afterDefinition = parseFootnoteDefinition(lines, i, context);
+				if(afterDefinition < 0 && parseDefinition(line, context))
+					afterDefinition = i + 1;
+			}
+			if(afterDefinition >= 0) {
 				// Not shown: with the blank lines after it, if a blank line or nothing is before it.
-				++i;
+				i = afterDefinition;
 				while(i < lines.size() && isBlank(lines.get(i)) && (textLines.isEmpty() || isBlank(textLines.get(textLines.size() - 1))))
 					++i;
 				// At the end, the blank lines before it end nothing.
@@ -1104,6 +1227,19 @@ public final class MarkdownParser {
 					if(after >= 0) {
 						i = after;
 						continue;
+					}
+				}
+
+				if(!inLink && c == '[' && i + 1 < end && s.charAt(i + 1) == '^' && context != null && !context.footnotes.isEmpty()) {
+					final int close = bracketClose[i];
+					if(close > i + 2 && close < end && close - i - 2 <= MAX_LABEL_LENGTH) {
+						final TextElement reference = context.footnoteReference(s.substring(i + 2, close));
+						if(reference != null) {
+							flush(result, text);
+							result.add(reference);
+							i = close + 1;
+							continue;
+						}
 					}
 				}
 

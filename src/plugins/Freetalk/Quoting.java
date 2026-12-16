@@ -36,7 +36,13 @@ public class Quoting {
 		/** A row of a table, whose children are {@link #TableCell}s. The header if it has the attribute {@link MarkdownParser#HEADER}. */
 		TableRow,
 		/** A cell of a table, whose children are inline elements. Aligned if it has the attribute {@link MarkdownParser#ALIGN}. */
-		TableCell;
+		TableCell,
+		/** A reference to a footnote, without children: see {@link MarkdownParser#NUMBER} and {@link MarkdownParser#REFERENCE}. */
+		FootnoteReference,
+		/** The footnotes of the text, at its end: their children are {@link #Footnote}s. */
+		Footnotes,
+		/** A footnote, whose children are blocks, numbered by {@link MarkdownParser#NUMBER}. */
+		Footnote;
 	}
 
 	public final static class TextElement {

@@ -30,7 +30,13 @@ public class Quoting {
 		/** A list, whose children are {@link #ListItem}s. Ordered if it has the attribute {@link MarkdownParser#START}. */
 		List,
 		/** An item of a list, whose children are blocks. A task if it has the attribute {@link MarkdownParser#CHECKED}. */
-		ListItem;
+		ListItem,
+		/** A table, whose children are {@link #TableRow}s, the first one its header. */
+		Table,
+		/** A row of a table, whose children are {@link #TableCell}s. The header if it has the attribute {@link MarkdownParser#HEADER}. */
+		TableRow,
+		/** A cell of a table, whose children are inline elements. Aligned if it has the attribute {@link MarkdownParser#ALIGN}. */
+		TableCell;
 	}
 
 	public final static class TextElement {

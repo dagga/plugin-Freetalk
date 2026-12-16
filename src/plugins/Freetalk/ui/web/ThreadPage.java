@@ -525,6 +525,18 @@ public final class ThreadPage extends WebPageImpl {
 				break;
 			}
 
+			case Table: {
+				addTable(parent, t, viewer, identityManager);
+				break;
+			}
+
+			case TableRow:
+			case TableCell: {
+				// Only in a table, which adds them.
+				elementsToHTML(parent, t.mChildren, viewer, identityManager);
+				break;
+			}
+
 			case ListItem: {
 				// Only in a list, which adds it.
 				elementsToHTML(parent, t.mChildren, viewer, identityManager);
@@ -625,6 +637,28 @@ public final class ThreadPage extends WebPageImpl {
 			}
 			elementsToHTML(content, item.mType == Quoting.TextElementType.ListItem ? item.mChildren : Arrays.asList(item), viewer,
 				identityManager);
+		}
+	}
+
+	/**
+	 * Adds a table of the text: spans with the roles "table", "row", "columnheader" and "cell", not table, tr and td, into which
+	 * {@link HTMLNode#generate()} adds line breaks and indentation, which "white-space: pre-wrap" would show. The CSS shows them as a
+	 * table, in a box which scrolls sideways if the table is wider than the page.
+	 */
+	private static void addTable(HTMLNode parent, Quoting.TextElement table, OwnIdentity viewer, WoTIdentityManager identityManager) {
+		final HTMLNode tableNode = parent.addChild("span", "class", "table-box")
+			.addChild("span", new String[] { "class", "role" }, new String[] { "table", "table" });
+		for(final Quoting.TextElement row : table.mChildren) {
+			final boolean header = "true".equals(row.mAttributes.get(MarkdownParser.HEADER));
+			final HTMLNode rowNode = tableNode.addChild("span", new String[] { "class", "role" },
+				new String[] { header ? "row header" : "row", "row" });
+			for(final Quoting.TextElement cell : row.mChildren) {
+				final String align = cell.mAttributes.get(MarkdownParser.ALIGN);
+				final String alignClass = "left".equals(align) || "center".equals(align) || "right".equals(align) ? " align-" + align : "";
+				final HTMLNode cellNode = rowNode.addChild("span", new String[] { "class", "role" },
+					new String[] { "cell" + alignClass, header ? "columnheader" : "cell" });
+				elementsToHTML(cellNode, cell.mChildren, viewer, identityManager);
+			}
 		}
 	}
 

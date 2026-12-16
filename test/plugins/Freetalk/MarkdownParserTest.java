@@ -20,7 +20,8 @@ public final class MarkdownParserTest {
 	 * A compact form of the tree, with T{title} after a link or image which has a title: text in quotes, B(…) bold, I(…) italic, S(…) strikethrough, C(…) code block, c(…) inline code, L&lt;uri&gt;(…) link,
 	 * L&lt;uri&gt; link without text,
 	 * M&lt;uri|alt&gt; image, Q{author|message}(…) quote, H1(…) to H6(…) heading, R rule,
-	 * U(…) bullet list, O&lt;start&gt;(…) ordered list, li(…) item, li[x](…) and li[ ](…) task.
+	 * U(…) bullet list, O&lt;start&gt;(…) ordered list, li(…) item, li[x](…) and li[ ](…) task,
+	 * TB(…) table, th(…) header row, tr(…) row, td(…) cell, td&lt;align&gt;(…) aligned cell.
 	 */
 	private static String dump(TextElement element) {
 		final StringBuilder result = new StringBuilder();
@@ -40,6 +41,13 @@ public final class MarkdownParserTest {
 				break;
 			case Heading: result.append('H').append(element.mAttributes.get(MarkdownParser.LEVEL)); break;
 			case Rule: result.append('R'); break;
+			case Table: result.append("TB"); break;
+			case TableRow: result.append(element.mAttributes.containsKey(MarkdownParser.HEADER) ? "th" : "tr"); break;
+			case TableCell:
+				result.append("td");
+				if(element.mAttributes.containsKey(MarkdownParser.ALIGN))
+					result.append('<').append(element.mAttributes.get(MarkdownParser.ALIGN)).append('>');
+				break;
 			case List:
 				result.append(element.mAttributes.containsKey(MarkdownParser.START)
 					? "O<" + element.mAttributes.get(MarkdownParser.START) + ">" : "U");
@@ -266,6 +274,34 @@ public final class MarkdownParserTest {
 			parse("* <script>alert(1)</script>\n* [x](javascript:alert(1))"));
 	}
 
+	@Test public void testTables() {
+		assertEquals("\"Text\" TB(th(td<left>(\"L\") td<center>(\"C\") td<right>(\"R\") td(\"D\")) "
+			+ "tr(td<left>(\"1\") td<center>(B(\"2\")) td<right>(\"$3\") td(c(\"4\"))) tr(td<left>(L<KSK@a>(\"5\")) td<center>(S(\"6\")) "
+			+ "td<right>() td())) \"After\"",
+			parse("Text\n| L | C | R | D |\n| :--- | :---: | ---: | ----- |\n| 1 | **2** | $3 | `4` |\n|[5](KSK@a)|~~6~~\n\nAfter"));
+		// Without the pipes at the ends, escaped pipe, extra cells left out.
+		assertEquals("TB(th(td(\"a\") td(\"b\")) tr(td(\"x | y\") td(\"z\")))", parse("a | b\n--|-\nx \\| y | z | w"));
+		assertEquals("TB(th(td(\"a\")) tr(td(\"b\")))", parse("| a |\n| - |\n| b |"));
+		// A table ends at a blank line or another block; a line without pipe is a row, as in GFM.
+		assertEquals("TB(th(td(\"a\") td(\"b\")) tr(td(\"c\") td())) Q(\"q\")", parse("a|b\n-|-\nc\n> q"));
+		assertEquals("Q(TB(th(td(\"a\") td(\"b\")) tr(td(\"1\") td(\"2\"))))", parse("> a|b\n> -|-\n> 1|2"));
+		assertEquals("TB(th(td(\"a\") td(\"b\"))) U(li(\"c\"))", parse("a|b\n-|-\n* c"));
+		assertEquals("U(li(TB(th(td(\"a\") td(\"b\")))))", parse("* a|b\n  -|-"));
+		// Not a table: the delimiter row has no pipe or does not match the header, or the header has no pipe.
+		assertEquals("H2(\"a\")", parse("a\n---"));
+		assertEquals("\"a|b\n-|-|-\"", parse("a|b\n-|-|-"));
+		assertEquals("\"a\n-|-\"", parse("a\n-|-"));
+		assertEquals("\"a|b\n-|x\"", parse("a|b\n-|x"));
+		assertEquals("\"a|b\n:|:\"", parse("a|b\n:|:"));
+		assertEquals("C(\"a|b\n-|-\")", parse("    a|b\n    -|-"));
+	}
+
+	/** HTML and bad links in a table are text. */
+	@Test public void testTableWithHTML() {
+		assertEquals("TB(th(td(\"<script>alert(1)</script>\") td(\"[x](javascript:alert(1))\")) tr(td(\"[Link](#)\") td(\"<img src=x>\")))",
+			parse("<script>alert(1)</script> | [x](javascript:alert(1))\n---|---\n[Link](#) | <img src=x>"));
+	}
+
 	@Test public void testQuoteHeader() {
 		assertEquals("**a@B.freetalk** wrote (message m@B):", MarkdownParser.quoteHeader("a@B.freetalk", "m@B"));
 		assertEquals("**a@B.freetalk** wrote:", MarkdownParser.quoteHeader("a@B.freetalk", null));
@@ -422,6 +458,24 @@ public final class MarkdownParserTest {
 	}
 
 	/** Deep nesting is cut at {@link MarkdownParser#MAX_DEPTH}: the rest is text. */
+	@Test(timeout = 10000) public void testHugeTables() {
+		final StringBuilder wide = new StringBuilder();
+		for(int i = 0; i < 10000; ++i)
+			wide.append("|a");
+		wide.append('\n');
+		for(int i = 0; i < 10000; ++i)
+			wide.append("|-");
+		// More than MAX_COLUMNS: text.
+		assertEquals(TextElementType.PlainText, MarkdownParser.parse(wide.toString()).mChildren.get(0).mType);
+
+		final StringBuilder high = new StringBuilder("a|b|c\n-|-|-\n");
+		for(int i = 0; i < 10000; ++i)
+			high.append("1|*2*|3\n");
+		final TextElement table = MarkdownParser.parse(high.toString()).mChildren.get(0);
+		assertEquals(TextElementType.Table, table.mType);
+		assertEquals(10001, table.mChildren.size());
+	}
+
 	@Test(timeout = 10000) public void testManyReferences() {
 		final StringBuilder text = new StringBuilder();
 		for(int i = 0; i < 5000; ++i)
@@ -490,7 +544,7 @@ public final class MarkdownParserTest {
 		for(String unit : Arrays.asList("*", "_", "**", "*a", "a*", "_a", "a_", "`", "``a", "[", "]", "[a](", "[a](b", "![", "<",
 				"<a", ">", "\\", "CHK@", "*a **b ", "[]((((", "``` ", "~", "\n> ", "\n    ", "\n```\n", "a\n", "\n#", "\n# #", "a\n---\n",
 				"\n===", "\n***", "\n- -", "~~", "~~a", "a~~", "~~a ", "&", "&#", "&#1", "&a", "&amp", "http://", "www.", "http://a.b",
-				"http://a.b)", "www.a.b(", "https://a", " www.a.b.", "[a][b]", "[a][]", "![a][", "\n[a]: KSK@a\n", "\n[a]:", "[[a]]", "\n* ", "* ", "1. ", "\n1. ", "\n- [ ] ", "- a\n  ", "\n  * a", "\n\n- a", "\t- ")) {
+				"http://a.b)", "www.a.b(", "https://a", " www.a.b.", "|", "\n|", "|\n-|-\n", "a|b\n-|-\n", "\\|", "\n-|-", "[a][b]", "[a][]", "![a][", "\n[a]: KSK@a\n", "\n[a]:", "[[a]]", "\n* ", "* ", "1. ", "\n1. ", "\n- [ ] ", "- a\n  ", "\n  * a", "\n\n- a", "\t- ")) {
 			final StringBuilder text = new StringBuilder(size + 10);
 			while(text.length() < size)
 				text.append(unit);

@@ -409,6 +409,42 @@
 	margin-bottom: 0.8em;
 }
 
+/*
+ * Lists of the text: spans with role="list" and role="listitem", see ThreadPage.addList(). The marker, a bullet or the number, is
+ * left of the content of the item, which nested lists indent further.
+ */
+.freetalk .message .body .content .list {
+	display: block;
+	margin-top: 0.3em;
+	margin-bottom: 0.3em;
+}
+
+.freetalk .message .body .content .list .list {
+	margin-top: 0;
+	margin-bottom: 0;
+}
+
+.freetalk .message .body .content .list-item {
+	display: flex;
+}
+
+.freetalk .message .body .content .list-item .marker {
+	flex: none;
+	min-width: 1.5em;
+	padding-right: 0.4em;
+	text-align: right;
+}
+
+.freetalk .message .body .content .list-item .item {
+	display: block;
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.freetalk .message .body .content .list-item .task {
+	margin-right: 0.3em;
+}
+
 .freetalk .message .body .error {
 	color: #f00;
 }

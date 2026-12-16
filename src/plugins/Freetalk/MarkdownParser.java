@@ -43,8 +43,17 @@ import freenet.support.URLEncoder;
  * characters is text, so that the "--" of a signature does not make a heading of the line before it.</li>
  * <li>A line of three or more {@code -}, {@code *} or {@code _}, maybe separated by spaces:
  * {@link TextElementType#Rule}.</li>
+ * <li>Lists: lines which start with {@code *}, {@code -} or {@code +} and a space, or with a number of up to 9 digits
+ * and {@code .} or {@code )}: {@link TextElementType#List} of {@link TextElementType#ListItem}s. A list is ordered if
+ * it has the attribute {@value #START}, the number of its first item: the next items are numbered from it, whatever
+ * their number in the text, as in CommonMark. A line indented as far as the text after the marker continues the item,
+ * a nested list included. A line which is less indented and is not an item of the same kind ends the list: as in
+ * quotes there are no "lazy" continuation lines. A list only interrupts a paragraph if its first item is not empty and
+ * is a bullet or starts at 1, so that "In
+1986. we" stays text. An item which starts with {@code [ ]} or
+ * {@code [x]} is a task: the attribute {@value #CHECKED} is "false" or "true".</li>
  * </ul>
- * Everything else, among which lists and tables, is text, and stays as typed. Each line break of the
+ * Everything else, among which tables, is text, and stays as typed. Each line break of the
  * text is kept: the renderer shows it. Raw HTML is never interpreted: it is text, which the renderer escapes.
  *
  * <h3>Quotes of messages</h3>
@@ -74,6 +83,12 @@ public final class MarkdownParser {
 
 	/** Attribute of {@link TextElementType#Heading}: its level, from "1" ({@code #}) to "6" ({@code ######}). */
 	public static final String LEVEL = "level";
+
+	/** Attribute of an ordered {@link TextElementType#List}: the number of its first item. A bullet list has none. */
+	public static final String START = "start";
+
+	/** Attribute of a {@link TextElementType#ListItem} which is a task: "true" if it is done, else "false". */
+	public static final String CHECKED = "checked";
 
 	/** Attribute of {@link TextElementType#Quote}: the Freetalk address, or name, of the author of the quoted text. */
 	public static final String AUTHOR = "author";
@@ -252,6 +267,13 @@ public final class MarkdownParser {
 				continue;
 			}
 
+			final ListMarker marker = depth < MAX_DEPTH ? ListMarker.parse(expandIndentation(line)) : null;
+			if(marker != null && (!endsWithParagraph(textLines) || marker.canInterruptParagraph())) {
+				flushText(result, textLines, depth, true);
+				i = parseList(lines, i, marker, depth, result);
+				continue;
+			}
+
 			textLines.add(line);
 			++i;
 		}
@@ -303,6 +325,175 @@ public final class MarkdownParser {
 			result.addAll(new InlineParser(text.toString()).parse(depth));
 		}
 		lines.clear();
+	}
+
+	/**
+	 * Parses the list whose first item starts at line i, and adds it to the result.
+	 * @return The index of the first line after the list.
+	 */
+	private static int parseList(List<String> lines, int i, ListMarker first, int depth, List<TextElement> result) {
+		final TextElement list = new TextElement(TextElementType.List);
+		if(first.start >= 0)
+			list.mAttributes.put(START, Long.toString(first.start));
+
+		ListMarker item = first;
+		List<String> itemLines = new ArrayList<String>();
+		itemLines.add(first.content);
+		int j = i + 1;
+		while(j < lines.size()) {
+			final String line = expandIndentation(lines.get(j));
+			if(isBlank(line)) {
+				// Blank lines belong to the list if it goes on after them.
+				int next = j;
+				while(next < lines.size() && isBlank(lines.get(next)))
+					++next;
+				if(next >= lines.size() || continuesList(expandIndentation(lines.get(next)), item, first) == null)
+					break;
+				for(; j < next; ++j)
+					itemLines.add("");
+				continue;
+			}
+
+			final ListMarker next = continuesList(line, item, first);
+			if(next == null)
+				break;
+			if(next == item)
+				itemLines.add(line.substring(item.contentOffset));
+			else {
+				list.mChildren.add(listItem(itemLines, depth));
+				item = next;
+				itemLines = new ArrayList<String>();
+				itemLines.add(next.content);
+			}
+			++j;
+		}
+		list.mChildren.add(listItem(itemLines, depth));
+		result.add(list);
+		return j;
+	}
+
+	/**
+	 * @param line A line which is not blank, after the given item of the list which starts with the given first item.
+	 * @return The given item if the line continues it, the marker of the next item if the line starts it, or null if the line
+	 *     ends the list.
+	 */
+	private static ListMarker continuesList(String line, ListMarker item, ListMarker first) {
+		int indentation = 0;
+		while(indentation < line.length() && line.charAt(indentation) == ' ')
+			++indentation;
+		if(indentation >= item.contentOffset)
+			return item;
+		if(isRule(line))
+			return null;
+		final ListMarker next = ListMarker.parse(line);
+		return next != null && next.isSameKind(first) ? next : null;
+	}
+
+	private static TextElement listItem(List<String> lines, int depth) {
+		final TextElement item = new TextElement(TextElementType.ListItem);
+		int end = lines.size();
+		while(end > 0 && isBlank(lines.get(end - 1)))
+			--end;
+		final List<String> content = new ArrayList<String>(lines.subList(0, end));
+		if(!content.isEmpty()) {
+			final String first = content.get(0);
+			if(first.length() >= 3 && first.charAt(0) == '[' && first.charAt(2) == ']' && "xX ".indexOf(first.charAt(1)) >= 0
+					&& (first.length() == 3 || first.charAt(3) == ' ' || first.charAt(3) == '\t')) {
+				item.mAttributes.put(CHECKED, Boolean.toString(first.charAt(1) != ' '));
+				content.set(0, first.substring(Math.min(4, first.length())));
+			}
+		}
+		item.mChildren.addAll(parseBlocks(content, depth + 1));
+		return item;
+	}
+
+	/** @return True if the last line is the line of a paragraph, which is not blank. */
+	private static boolean endsWithParagraph(List<String> textLines) {
+		return !textLines.isEmpty() && !isBlank(textLines.get(textLines.size() - 1));
+	}
+
+	/** @return The line with each tab of its indentation replaced by the spaces up to the next multiple of 4 columns. */
+	private static String expandIndentation(String line) {
+		if(line.indexOf('\t') < 0)
+			return line;
+		final StringBuilder expanded = new StringBuilder(line.length() + 8);
+		int i = 0;
+		for(; i < line.length() && (line.charAt(i) == ' ' || line.charAt(i) == '\t'); ++i) {
+			if(line.charAt(i) == ' ')
+				expanded.append(' ');
+			else {
+				do
+					expanded.append(' ');
+				while(expanded.length() % 4 != 0);
+			}
+		}
+		return expanded.append(line, i, line.length()).toString();
+	}
+
+	/** The marker at the start of the first line of an item of a list: "* ", "- ", "+ ", "1. " or "1) ". */
+	private static final class ListMarker {
+
+		/** The bullet character, or the "." or ")" after the number. */
+		final char kind;
+
+		/** The number of an item of an ordered list, else -1. */
+		final long start;
+
+		/** The column of the text of the item: the lines which continue the item are indented as far. */
+		final int contentOffset;
+
+		/** The text of the item on the line of the marker. */
+		final String content;
+
+		private ListMarker(char kind, long start, int contentOffset, String content) {
+			this.kind = kind;
+			this.start = start;
+			this.contentOffset = contentOffset;
+			this.content = content;
+		}
+
+		/** @param line A line whose indentation has no tab, see {@link MarkdownParser#expandIndentation(String)}. */
+		static ListMarker parse(String line) {
+			final int indentation = indentation(line);
+			if(indentation < 0 || indentation >= line.length())
+				return null;
+			int i = indentation;
+			final char c = line.charAt(i);
+			final char kind;
+			long start = -1;
+			if(c == '*' || c == '-' || c == '+') {
+				kind = c;
+				++i;
+			} else {
+				while(i < line.length() && i - indentation < 9 && line.charAt(i) >= '0' && line.charAt(i) <= '9')
+					++i;
+				if(i == indentation || i >= line.length() || (line.charAt(i) != '.' && line.charAt(i) != ')'))
+					return null;
+				start = Long.parseLong(line.substring(indentation, i));
+				kind = line.charAt(i);
+				++i;
+			}
+			if(i < line.length() && line.charAt(i) != ' ' && line.charAt(i) != '\t')
+				return null;
+
+			int text = i;
+			while(text < line.length() && line.charAt(text) == ' ')
+				++text;
+			// After a tab, or more than 4 spaces (the item starts with indented code), the text starts after one blank.
+			if(text >= line.length() || line.charAt(i) == '\t' || text - i > 4)
+				return new ListMarker(kind, start, i + 1, line.substring(Math.min(i + 1, line.length())));
+			return new ListMarker(kind, start, text, line.substring(text));
+		}
+
+		/** @return True if this item continues the list which starts with the other one: the same bullet, or "." or ")". */
+		boolean isSameKind(ListMarker other) {
+			return kind == other.kind;
+		}
+
+		/** As in CommonMark: so that "In\n1986. we" stays a paragraph, only an item which is not empty, and is a bullet or "1", can. */
+		boolean canInterruptParagraph() {
+			return !isBlank(content) && (start < 0 || start == 1);
+		}
 	}
 
 	private static TextElement heading(int level, String content, int depth) {

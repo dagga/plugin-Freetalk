@@ -88,7 +88,7 @@ public class WoTMessageXMLTest extends DatabaseBasedTest {
 				new WoTMessageURI(messageList.getURI(), myThreadID), // Thread
 				new WoTMessageURI(messageList.getURI(), myParentID), // Parent
 				myBoards, myBoard, myAuthor,
-				"Message title <no-xml-tag>", date, "Message body <no-xml-tag>\nNew line[quote] quoted text [/quote]", attachments);
+				"Message title <no-xml-tag>", date, "Message body <no-xml-tag>\nNew line\n> quoted *text*", attachments);
 		
 		mMessageID = message.getID();
 		
@@ -110,7 +110,7 @@ public class WoTMessageXMLTest extends DatabaseBasedTest {
 			"</InReplyTo>" +
 			"<Subject>Message title &lt;no-xml-tag&gt;</Subject>" +
 			"<Body>Message body &lt;no-xml-tag&gt;\n" +
-			"New line[quote] quoted text [/quote]</Body>" +
+			"New line\n&gt; quoted *text*</Body>" +
 			"<Attachments>" +
 			"<File MIMEType=\"text/plain\" Size=\"10001\" URI=\"KSK@attachment1\"/>" +
 			"<File MIMEType=\"audio/ogg\" Size=\"10002\" URI=\"KSK@attachment2\"/>" +

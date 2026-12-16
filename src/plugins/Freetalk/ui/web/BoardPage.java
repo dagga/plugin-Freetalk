@@ -79,9 +79,9 @@ public final class BoardPage extends WebPageImpl {
 		// Threads table
 		HTMLNode threadsTable = threadsBox.addChild("table", "class", "threads-table");
 		
-		// Tell the browser the table columns and their sizes. 
+		// Tell the browser the table columns, freetalk.css sets their sizes
 		HTMLNode colgroup = threadsTable.addChild("colgroup");
-			colgroup.addChild("col", "width", "100%"); // Title, specifying the size only in CSS does not work.
+			colgroup.addChild("col", "class", "wide-column"); // Title, as wide as the other columns allow, see freetalk.css
 			colgroup.addChild("col"); // Author
 			colgroup.addChild("col"); // Trust
 			colgroup.addChild("col"); // Date

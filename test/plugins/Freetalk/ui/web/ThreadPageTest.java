@@ -7,11 +7,13 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.List;
+import java.net.MalformedURLException;
 
 import org.junit.Test;
 
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.Quoting;
+import freenet.keys.FreenetURI;
 import freenet.support.HTMLNode;
 
 /** Tests {@link ThreadPage#getDisplayOrder(List, List)} and the HTML of the text of messages. */
@@ -146,5 +148,42 @@ public final class ThreadPageTest {
 		// Never an image from the web, which would tell the site who reads the message.
 		assertEquals("<a href=\"/?_CHECKED_HTTP_=http://example.org/a.png\">x</a>",
 			body(render("![x](http://example.org/a.png)", viewer(true))));
+	}
+
+	private static final String CHK = "CHK@HdV8T8CQTH0~Xny1MKjecVqPmMq8s~M7YswzkMhRCZw,TxAZebnkrxH0ziyHQqoQocB1ZRQ5RVd6iI47fNf4LHs,AAMC--8/cat.png";
+	private static final String SSK = "SSK@nwa8lHa271k2QvJ8aa0Ov7IHAV-DFOCFgmDt3X6BpCI,DuQSUZiI~agF8c-6tjsFFGuZ8eICrzWCILB60nT8KKo,AQACAAE/site-1/cat.png";
+	private static final String USK = "USK@nwa8lHa271k2QvJ8aa0Ov7IHAV-DFOCFgmDt3X6BpCI,DuQSUZiI~agF8c-6tjsFFGuZ8eICrzWCILB60nT8KKo,AQACAAE/site/1/cat.png";
+
+	/** An image is inserted from every kind of Freenet key, also written with the "freenet:" prefix. */
+	@Test public void testImagesFromFreenetKeys() throws MalformedURLException {
+		for(final String key : new String[] { CHK, SSK, USK, "KSK@cat.png" }) {
+			final String expected = "<img src=\"/" + new FreenetURI(key).toString() + "\" alt=\"x\" />";
+			assertEquals(key, expected, body(render("![x](" + key + ")", viewer(true))));
+			assertEquals(key, expected, body(render("![x](freenet:" + key + ")", viewer(true))));
+		}
+	}
+
+	/** No image is ever inserted from outside Freenet, nor from another scheme, whatever the setting of the viewer. */
+	@Test public void testNoImageFromOutsideFreenet() {
+		for(final String uri : new String[] { "http://example.org/a.png", "https://example.org/a.png", "//example.org/a.png",
+				"ftp://example.org/a.png", "file:///etc/passwd", "data:image/png;base64,AAAA", "/KSK@cat.png", "a.png" }) {
+			final String html = render("![x](" + uri + ")", viewer(true));
+			assertFalse(uri + ": " + html, html.contains("<img"));
+		}
+	}
+
+	/**
+	 * HTML in the text is shown as text: it never becomes an element of the page. A Freenet key in it is still linked, as anywhere
+	 * in the text, but an img tag with a Freenet key does not insert the image.
+	 */
+	@Test public void testNoRawHTML() {
+		for(final String text : new String[] { "<img src=\"/" + CHK + "\">", "<a href=\"http://example.org/\">x</a>", "<iframe src=\"/" + CHK + "\">",
+				"<b onmouseover=\"alert(1)\">x</b>", "<style>body{display:none}</style>", "<!-- x -->" }) {
+			final String html = body(render(text, viewer(true)));
+			assertFalse(text + ": " + html, html.contains("<img") || html.contains("<iframe") || html.contains("<b ")
+				|| html.contains("<style") || html.contains("<!--") || html.contains("example.org/\">"));
+			assertTrue(text + ": " + html, html.startsWith("&lt;"));
+		}
+		assertEquals("&amp;lt;b&amp;gt;", body(render("&lt;b&gt;")));
 	}
 }

@@ -93,11 +93,11 @@ public final class NewBoardPage extends WebPageImpl {
 		HTMLNode newBoardForm = addFormChild(newBoardBox, Freetalk.PLUGIN_URI + "/NewBoard", "NewBoard");
 		newBoardForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
 		
-		HTMLNode languageBox = newBoardForm.addChild(getLabelledContentBox(l10n().getString("NewBoardPage.NewBoardBox.LanguageBox.Header"), "BoardLanguage"));
+		HTMLNode languageBox = addLabelledContentBox(newBoardForm, l10n().getString("NewBoardPage.NewBoardBox.LanguageBox.Header"), "BoardLanguage");
 		languageBox.addChild("p", l10n().getString("NewBoardPage.NewBoardBox.LanguageBox.Text")+":");
 		languageBox.addChild(getLanguageComboBox(boardLanguage));
 		
-		HTMLNode nameBox = newBoardForm.addChild(getLabelledContentBox(l10n().getString("NewBoardPage.NewBoardBox.BoardNameBox.Header"), "BoardName"));
+		HTMLNode nameBox = addLabelledContentBox(newBoardForm, l10n().getString("NewBoardPage.NewBoardBox.BoardNameBox.Header"), "BoardName");
 		nameBox.addChild("p", l10n().getString("NewBoardPage.NewBoardBox.BoardNameBox.Text"));
 		
 		nameBox.addChild("input", new String[] { "type", "class", "size", "maxlength", "name", "id", "value"},

@@ -244,8 +244,7 @@ public class CreateIdentityWizard extends WebPageImpl {
 		if(requestedStep == 1) {
 			addHiddenFormData(createForm, requestedStep, requestedStep + 1);
 			
-			HTMLNode chooseURIbox = getContentBoxWithHeadingID(l10n().getString("CreateIdentityWizard.Step1.Header"), KEY_PAIR_HEADING_ID);
-			createForm.addChild(chooseURIbox);
+			HTMLNode chooseURIbox = addContentBoxWithHeadingID(createForm, l10n().getString("CreateIdentityWizard.Step1.Header"), KEY_PAIR_HEADING_ID);
 			chooseURIbox.addChild("p", l10n().getString("CreateIdentityWizard.Step1.Text"));
 			
 			// Named by the heading of the box
@@ -304,8 +303,7 @@ public class CreateIdentityWizard extends WebPageImpl {
 		else if(requestedStep == 2 ) {
 			addHiddenFormData(createForm, requestedStep, requestedStep + 1);
 			
-			HTMLNode chooseNameBox = getContentBox(l10n().getString("CreateIdentityWizard.Step2.Header"));
-			createForm.addChild(chooseNameBox);
+			HTMLNode chooseNameBox = addContentBox(createForm, l10n().getString("CreateIdentityWizard.Step2.Header"));
 			chooseNameBox.addChild("p", l10n().getString("CreateIdentityWizard.Step2.Text"));
 			HTMLNode p = chooseNameBox.addChild("p");
 			
@@ -326,12 +324,10 @@ public class CreateIdentityWizard extends WebPageImpl {
 
 			addHiddenFormData(createForm, requestedStep, requestedStep + 1);
 			
-			HTMLNode choosePrefsBox = getContentBox(l10n().getString("CreateIdentityWizard.Step3.Header"));
-			createForm.addChild(choosePrefsBox);
+			HTMLNode choosePrefsBox = addContentBox(createForm, l10n().getString("CreateIdentityWizard.Step3.Header"));
 			
 			// The boxes of the preferences are inside the box of step 3, which is inside the box of the wizard: Headings of level 4
-			HTMLNode tlBox = getContentBox(l10n().getString("CreateIdentityWizard.Step3.TrustList.Header"), INNER_BOX_HEADING_LEVEL + 1);
-			choosePrefsBox.addChild(tlBox);
+			HTMLNode tlBox = addContentBox(choosePrefsBox, l10n().getString("CreateIdentityWizard.Step3.TrustList.Header"), INNER_BOX_HEADING_LEVEL + 1);
 			
 			HTMLNode p;
 
@@ -349,8 +345,7 @@ public class CreateIdentityWizard extends WebPageImpl {
 				l10n().getString("CreateIdentityWizard.Step3.TrustList.PublishTrustListCheckbox"));
 			
 			
-			HTMLNode autoSubscribeBox = getContentBox(l10n().getString("CreateIdentityWizard.Step3.AutoSubscribe.Header"), INNER_BOX_HEADING_LEVEL + 1);
-			choosePrefsBox.addChild(autoSubscribeBox);
+			HTMLNode autoSubscribeBox = addContentBox(choosePrefsBox, l10n().getString("CreateIdentityWizard.Step3.AutoSubscribe.Header"), INNER_BOX_HEADING_LEVEL + 1);
 	
 			p = autoSubscribeBox.addChild("p");
 	        l10n().addL10nSubstitution(p, "CreateIdentityWizard.Step3.AutoSubscribe.Text", l10nBoldSubstitutionInput, l10nBoldSubstitutionOutput);
@@ -360,8 +355,7 @@ public class CreateIdentityWizard extends WebPageImpl {
 				l10n().getString("CreateIdentityWizard.Step3.AutoSubscribe.AutoSubscribeCheckbox"));
 			
 			
-			HTMLNode displayImagesBox = getContentBox(l10n().getString("CreateIdentityWizard.Step3.DisplayImages.Header"), INNER_BOX_HEADING_LEVEL + 1);
-			choosePrefsBox.addChild(displayImagesBox);
+			HTMLNode displayImagesBox = addContentBox(choosePrefsBox, l10n().getString("CreateIdentityWizard.Step3.DisplayImages.Header"), INNER_BOX_HEADING_LEVEL + 1);
 	
 			p = displayImagesBox.addChild("p");
 	        l10n().addL10nSubstitution(p, "CreateIdentityWizard.Step3.DisplayImages.Text", l10nBoldSubstitutionInput, l10nBoldSubstitutionOutput);
@@ -379,8 +373,7 @@ public class CreateIdentityWizard extends WebPageImpl {
 				WoTOwnIdentity id = (WoTOwnIdentity)mFreetalk.getIdentityManager().createOwnIdentity(mIdentityNickname,
 						mIdentityPublishesTrustList, mIdentityPublishesTrustList, mAutoSubscribe, mDisplayImages, mIdentityURI[1], mIdentityURI[0]);
 						
-				HTMLNode summaryBox = getContentBox(l10n().getString("CreateIdentityWizard.Step4.Header"));
-				wizardBox.addChild(summaryBox);
+				HTMLNode summaryBox = addContentBox(wizardBox, l10n().getString("CreateIdentityWizard.Step4.Header"));
 				
 				summaryBox.addChild("p", l10n().getString("CreateIdentityWizard.Step4.Success"));
 				LogInPage.addLoginButton(this, summaryBox, id, l10n());
@@ -389,14 +382,12 @@ public class CreateIdentityWizard extends WebPageImpl {
 			}
 			catch(WoTBusyException e) {
 				// WoT may still create the identity: it is imported when WoT replies. Creating it again would make a second one.
-				HTMLNode infoBox = getAlertBox(l10n().getString("CreateIdentityWizard.Step4.WoTBusy.Header"));
-				wizardBox.addChild(infoBox);
+				HTMLNode infoBox = addAlertBox(wizardBox, l10n().getString("CreateIdentityWizard.Step4.WoTBusy.Header"));
 				infoBox.addChild("p", l10n().getString("CreateIdentityWizard.Step4.WoTBusy.Text"));
 				return;
 			}
 			catch(Exception e) {
-				HTMLNode errorBox = getAlertBox(l10n().getString("CreateIdentityWizard.Step4.Failure"));
-				createForm.addChild(errorBox);
+				HTMLNode errorBox = addAlertBox(createForm, l10n().getString("CreateIdentityWizard.Step4.Failure"));
 				
 				errorBox.addChild("p", e.getLocalizedMessage());
 			}

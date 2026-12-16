@@ -2,19 +2,30 @@
 
 /* General stuff */
 
-.freetalk * .button-row {
-	float: left;
-	margin-right: 1ex;
+/*
+ * A row of buttons, each in its own form: BoardPage, SelectBoardsPage, DeleteEmptyBoardsPage, the rating buttons of ThreadPage. A flex
+ * row which wraps on a small screen and stays inside its box, in the order of the HTML, which is also the order of the keyboard focus.
+ */
+.freetalk .button-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5ex 1ex;
+	margin-bottom: 0.5em;
 }
 
-.freetalk * .button-row-button {
-	float: left;
-	display: inline;
+.freetalk .button-row form {
+	margin: 0;
 }
 
-/* After a row of floating buttons */
-.freetalk .clear {
-	clear: both;
+/* The text of a button wraps if the button is wider than a small screen */
+.freetalk .button-row > * {
+	max-width: 100%;
+}
+
+.freetalk .button-row input[type="submit"] {
+	max-width: 100%;
+	white-space: normal;
 }
 
 /* What the user entered in a form is wrong */
@@ -136,19 +147,9 @@
 
 /* Threads page */
 
-.freetalk * .threads .button-row .new-thread-button {
-	float: left;
-}
-.freetalk * .threads .button-row .mark-all-read-button {
-	float: right;
-}
-
-.freetalk * .threads .button-row .mark-all-unread-button {
-	float: right;
-}
-
-.freetalk * .threads .button-row .show-not-fetched-button {
-	float: right;
+/* The button for a new thread on the left, the others on the right, or below it if there is no room */
+.freetalk .threads .button-row .new-thread-button {
+	margin-right: auto;
 }
 
 .freetalk * .threads .threads-table {
@@ -309,6 +310,13 @@
 
 .freetalk .message .title .mark-unread-button {
 	float: right;
+}
+
+/* The rating buttons: on the left of the title, beside the date */
+.freetalk .message .title .button-row {
+	float: left;
+	margin-right: 1ex;
+	margin-bottom: 0;
 }
 
 .freetalk .post .body {

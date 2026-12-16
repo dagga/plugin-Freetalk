@@ -40,7 +40,7 @@ public class DeleteEmptyBoardsPage extends WebPageImpl {
 		
 		newBoardBox.addChild("p", l10n().getString("DeleteEmptyBoardsPage.DeleteEmptyBoardsBox.Text"));
 		
-		HTMLNode buttonRow = newBoardBox.addChild("p").addChild("div", "class", "button-row");
+		HTMLNode buttonRow = newBoardBox.addChild("div", "class", "button-row");
 		
 		HTMLNode buttonDiv = buttonRow.addChild("div", "class", "button-row-button");
 		HTMLNode reallyDeleteForm = addFormChild(buttonDiv,  Freetalk.PLUGIN_URI + "/DeleteEmptyBoards", "DeleteEmptyBoards");
@@ -55,8 +55,6 @@ public class DeleteEmptyBoardsPage extends WebPageImpl {
 		cancelForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
 		cancelForm.addChild("input", new String[] {"type", "name", "value"}, 
 				new String[] {"submit", "CancelDeleteEmptyBoards", l10n().getString("DeleteEmptyBoardsPage.DeleteEmptyBoardsBox.CancelButton")});
-		
-		// TODO: There is some breakage with the HTML, Firefox displays the buttons outside of the content box for me. Don't know what's wrong :|
 	}
 	
 	public static void addBreadcrumb(BreadcrumbTrail trail) {

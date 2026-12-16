@@ -72,9 +72,6 @@ public final class BoardPage extends WebPageImpl {
         HTMLNode showNotFetchedButton = buttonRow.addChild("span", "class", "show-not-fetched-button");
         HTMLNode showNotFetchedButtonForm = addFormChild(showNotFetchedButton, NotFetchedMessagesPage.getURI(mBoard), "NotFetchedMessagesPage");
 	    	showNotFetchedButtonForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "submit", l10n().getString("BoardPage.ShowNotFetchedMessagesButton") });
-    	
-        // Clear margins after button row.
-        threadsBox.addChild("div", "class", "clear");
 
 		// Threads table
 		HTMLNode threadsTable = threadsBox.addChild("table", "class", "threads-table");

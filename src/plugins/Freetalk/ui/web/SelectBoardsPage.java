@@ -98,9 +98,6 @@ public class SelectBoardsPage extends WebPageImpl {
 		languageFilterForm.addChild(NewBoardPage.getLanguageComboBox("mul"));
 		languageFilterForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "submit", l10n().getString("SelectBoardsPage.FilterButton") });
 		
-        // Clear margins after button row.
-        boardsBox.addChild("div", "class", "clear");
-		
 		HTMLNode boardsTable = boardsBox.addChild("div", "class", "table-scroll").addChild("table", "class", "boards-table");
 		HTMLNode row = boardsTable.addChild("tr");
 		row.addChild("th", l10n().getString("SelectBoardsPage.BoardTableHeader.Language"));

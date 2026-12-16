@@ -15,6 +15,8 @@ public class Quoting {
 		Quote,
 		Bold,
 		Italic,
+		/** Struck-through text: {@code ~~text~~}. */
+		Strikethrough,
 		/** A block of code: shown as a block, in a monospaced font. */
 		Code,
 		/** Code within a line of text. */

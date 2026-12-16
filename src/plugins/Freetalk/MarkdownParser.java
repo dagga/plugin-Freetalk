@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 import plugins.Freetalk.Quoting.TextElement;
 import plugins.Freetalk.Quoting.TextElementType;
 import freenet.keys.FreenetURI;
+import freenet.support.HTMLEntities;
 import freenet.support.URLEncoder;
 
 /**
@@ -25,6 +26,7 @@ import freenet.support.URLEncoder;
  * <li>{@code *emphasis*} and {@code _emphasis_}: {@link TextElementType#Italic}. An {@code _} inside a word, as in
  * {@code snake_case}, is text.</li>
  * <li>{@code **strong**} and {@code __strong__}: {@link TextElementType#Bold}.</li>
+ * <li>{@code ~~strikethrough~~} (GFM): {@link TextElementType#Strikethrough}. A single {@code ~}, or three, is text.</li>
  * <li>{@code `code`}: {@link TextElementType#InlineCode}. Fenced blocks (lines of three or more {@code `} or
  * {@code ~}) and indented blocks (four spaces or a tab, after a blank line): {@link TextElementType#Code}. The content
  * of code is not parsed.</li>
@@ -32,11 +34,15 @@ import freenet.support.URLEncoder;
  * without {@code >} ends the quote: unlike CommonMark there are no "lazy" continuation lines, as in the quotes of
  * e-mail and NNTP.</li>
  * <li>{@code [text](URI)}: {@link TextElementType#Link}, {@code ![alt](URI)}: {@link TextElementType#Image},
- * {@code <URI>} and Freenet keys written as text ({@code CHK@}, {@code SSK@}, {@code USK@}, {@code KSK@}):
- * {@link TextElementType#Link}. The URI is in the attribute {@value #URI}, the alternative text of an image in
+ * {@code <URI>}, Freenet keys written as text ({@code CHK@}, {@code SSK@}, {@code USK@}, {@code KSK@}) and, as
+ * in GFM, web addresses written as text ({@code http://}, {@code https://}, {@code www.}): {@link TextElementType#Link}.
+ * E-mail addresses are text: there are no {@code mailto:} links. The URI is in the attribute {@value #URI}, the alternative text of an image in
  * {@value #ALT}, the text of a link in the children of the element. Only Freenet keys and {@code http(s)} URIs make
  * links: any other URI, such as {@code javascript:}, leaves the whole construct as text.</li>
- * <li>A backslash before an ASCII punctuation character makes it text: {@code \*} is a {@code *}.</li>
+ * <li>A backslash before an ASCII punctuation character makes it text: {@code \*} is a {@code *}. A backslash at the end
+ * of a line, which CommonMark makes a line break, is removed: every line break is kept anyway.</li>
+ * <li>HTML entities, named ({@code &amp;copy;}, those of HTML 4) or numeric ({@code &amp;#169;},
+ * {@code &amp;#xA9;}), are decoded into the character, which stays text.</li>
  * <li>Headings: a line which starts with 1 to 6 {@code #} and a space, or a line of text followed by a line of at least
  * three {@code =} (level 1) or {@code -} (level 2): {@link TextElementType#Heading}, with its level in
  * {@value #LEVEL}. A closing sequence of {@code #} is removed. Unlike CommonMark, an underline of one or two
@@ -642,7 +648,7 @@ public final class MarkdownParser {
 		 * For each kind of closing delimiter of emphasis ("*", "**", "_", "__") and each index i: the start of the first
 		 * run of the delimiter character, starting at or after i, which can close that kind, else -1.
 		 */
-		private final int[][] nextCloser = new int[4][];
+		private final int[][] nextCloser = new int[KINDS][];
 
 		/** For the start of a run of delimiter characters ("*" or "_"): the index after the run. */
 		private final int[] runEnd;
@@ -730,19 +736,24 @@ public final class MarkdownParser {
 			}
 		}
 
-		/** Kind of closing delimiter: 0 = "*", 1 = "**", 2 = "_", 3 = "__". */
+		/** Number of kinds of closing delimiters, see {@link #kind(char, int)}. */
+		private static final int KINDS = 5;
+
+		/** Kind of closing delimiter: 0 = "*", 1 = "**", 2 = "_", 3 = "__", 4 = "~~". */
 		private static int kind(char c, int length) {
+			if(c == '~')
+				return 4;
 			return (c == '*' ? 0 : 2) + (length == 2 ? 1 : 0);
 		}
 
 		private void findClosers() {
-			for(int k = 0; k < 4; ++k) {
+			for(int k = 0; k < KINDS; ++k) {
 				nextCloser[k] = new int[n + 1];
 				nextCloser[k][n] = -1;
 			}
 			// Runs from the end, so that each index gets the first closer after it.
 			int i = n;
-			final int[] next = { -1, -1, -1, -1 };
+			final int[] next = { -1, -1, -1, -1, -1 };
 			while(i > 0) {
 				final int end = i;
 				final char c = s.charAt(end - 1);
@@ -754,13 +765,17 @@ public final class MarkdownParser {
 					final int length = end - start;
 					// An index inside the run gets the closers after the run: the run starts before it.
 					for(int j = end - 1; j > start; --j) {
-						for(int k = 0; k < 4; ++k)
+						for(int k = 0; k < KINDS; ++k)
 							nextCloser[k][j] = next[k];
 					}
 					// Right-flanking: not after a blank. An "_" closer must not be followed by a letter or digit.
 					final boolean canClose = start > 0 && !Character.isWhitespace(s.charAt(start - 1))
-						&& (c == '*' || end >= n || !Character.isLetterOrDigit(s.charAt(end)));
-					if(canClose) {
+						&& (c != '_' || end >= n || !Character.isLetterOrDigit(s.charAt(end)));
+					if(canClose && c == '~') {
+						// Only a run of exactly 2 is strikethrough.
+						if(length == 2)
+							next[kind(c, 2)] = start;
+					} else if(canClose) {
 						// A run of exactly 2 only closes strong emphasis: "*a **b** c*" is emphasis around strong.
 						if(length != 2)
 							next[kind(c, 1)] = start;
@@ -768,7 +783,7 @@ public final class MarkdownParser {
 							next[kind(c, 2)] = start;
 					}
 				}
-				for(int k = 0; k < 4; ++k)
+				for(int k = 0; k < KINDS; ++k)
 					nextCloser[k][start] = next[k];
 				i = start;
 			}
@@ -776,7 +791,7 @@ public final class MarkdownParser {
 
 		private boolean isDelimiter(int i) {
 			final char c = s.charAt(i);
-			return (c == '*' || c == '_') && !escaped[i] && !inCodeSpan[i];
+			return (c == '*' || c == '_' || c == '~') && !escaped[i] && !inCodeSpan[i];
 		}
 
 		List<TextElement> parse(int depth) {
@@ -800,6 +815,20 @@ public final class MarkdownParser {
 					text.append(s.charAt(i + 1));
 					i += 2;
 					continue;
+				}
+
+				// A line break, which the line break after it shows.
+				if(c == '\\' && i + 1 < end && s.charAt(i + 1) == '\n' && !inCodeSpan[i]) {
+					++i;
+					continue;
+				}
+
+				if(c == '&' && !inCodeSpan[i]) {
+					final int after = decodeEntity(text, i, end);
+					if(after >= 0) {
+						i = after;
+						continue;
+					}
 				}
 
 				if(c == '`') {
@@ -842,9 +871,17 @@ public final class MarkdownParser {
 					}
 				}
 
-				if((c == '*' || c == '_') && !escaped[i] && !inCodeSpan[i]) {
+				if((c == '*' || c == '_' || c == '~') && !escaped[i] && !inCodeSpan[i]) {
 					i = parseEmphasis(result, text, i, end, depth, inLink);
 					continue;
+				}
+
+				if(!inLink && (c == 'h' || c == 'H' || c == 'w' || c == 'W')) {
+					final int after = parseWebAddress(result, text, i, end);
+					if(after >= 0) {
+						i = after;
+						continue;
+					}
 				}
 
 				if(!inLink && (c == 'C' || c == 'S' || c == 'U' || c == 'K')) {
@@ -873,9 +910,18 @@ public final class MarkdownParser {
 
 			// Left-flanking: followed by a non-blank. An "_" opener must not follow a letter or digit.
 			final boolean canOpen = run < end && !Character.isWhitespace(s.charAt(run))
-				&& (c == '*' || i == 0 || !Character.isLetterOrDigit(s.charAt(i - 1)));
+				&& (c != '_' || i == 0 || !Character.isLetterOrDigit(s.charAt(i - 1)));
 
-			if(canOpen) {
+			if(canOpen && c == '~') {
+				final int closerStart = length == 2 ? nextCloser[kind(c, 2)][run] : -1;
+				if(closerStart > run && closerStart + 2 <= end) {
+					flush(result, text);
+					final TextElement element = new TextElement(TextElementType.Strikethrough);
+					element.mChildren.addAll(parse(run, closerStart, depth + 1, inLink));
+					result.add(element);
+					return closerStart + 2;
+				}
+			} else if(canOpen) {
 				for(int delimiter = Math.min(length, 2); delimiter >= 1; --delimiter) {
 					final int closerStart = nextCloser[kind(c, delimiter)][i + delimiter];
 					if(closerStart < 0 || closerStart >= end)
@@ -953,8 +999,10 @@ public final class MarkdownParser {
 			link.mAttributes.put(URI, uri);
 			if(image) {
 				final StringBuilder alt = new StringBuilder();
-				for(int j = open + 1; j < close; )
-					j = appendUnescaped(alt, j);
+				for(int j = open + 1; j < close; ) {
+					final int after = s.charAt(j) == '&' ? decodeEntity(alt, j, close) : -1;
+					j = after >= 0 ? after : appendUnescaped(alt, j);
+				}
 				link.mAttributes.put(ALT, alt.toString());
 			} else
 				link.mChildren.addAll(parse(open + 1, close, depth + 1, true));
@@ -997,6 +1045,119 @@ public final class MarkdownParser {
 			flush(result, text);
 			result.add(link(s.substring(i, keyEnd)));
 			return keyEnd;
+		}
+
+		/**
+		 * Parses a web address written as text, as the extended autolinks of GFM: "http://", "https://" or "www.", after a blank, "(",
+		 * or a delimiter of emphasis, then a domain with a dot, then anything up to a blank or a "&lt;". The punctuation at the end,
+		 * and a ")" which does not close a "(" of the address, are not part of it.
+		 * @return The index after it, or -1 if there is none at i.
+		 */
+		private int parseWebAddress(List<TextElement> result, StringBuilder text, int i, int end) {
+			if(i > 0 && !Character.isWhitespace(s.charAt(i - 1)) && "(*_~".indexOf(s.charAt(i - 1)) < 0)
+				return -1;
+			final boolean www = regionMatchesIgnoreCase(i, end, "www.");
+			final int domainStart;
+			if(www)
+				domainStart = i + 4;
+			else if(regionMatchesIgnoreCase(i, end, "http://"))
+				domainStart = i + 7;
+			else if(regionMatchesIgnoreCase(i, end, "https://"))
+				domainStart = i + 8;
+			else
+				return -1;
+
+			final int limit = Math.min(end, i + MAX_URI_LENGTH);
+			int domainEnd = domainStart;
+			while(domainEnd < limit && (Character.isLetterOrDigit(s.charAt(domainEnd)) || "-_.".indexOf(s.charAt(domainEnd)) >= 0))
+				++domainEnd;
+			int addressEnd = domainEnd;
+			// The dots at the end of the domain may end the sentence.
+			while(domainEnd > domainStart && s.charAt(domainEnd - 1) == '.')
+				--domainEnd;
+			if(domainEnd == domainStart || s.charAt(domainStart) == '.' || s.substring(domainStart, domainEnd).indexOf('.') < 0)
+				return -1;
+
+			while(addressEnd < limit && !Character.isWhitespace(s.charAt(addressEnd)) && s.charAt(addressEnd) != '<'
+					&& !inCodeSpan[addressEnd])
+				++addressEnd;
+			if(addressEnd < end && addressEnd == limit)
+				return -1; // Too long
+			// Without the punctuation at the end, which ends the sentence, nor an unbalanced ")".
+			int open = count(i, addressEnd, '(');
+			int close = count(i, addressEnd, ')');
+			while(addressEnd > domainEnd) {
+				final char last = s.charAt(addressEnd - 1);
+				if("?!.,:*_~'\"".indexOf(last) >= 0)
+					--addressEnd;
+				else if(last == ')' && close > open) {
+					--addressEnd;
+					--close;
+				} else
+					break;
+			}
+			final String address = s.substring(i, addressEnd);
+			final String uri = www ? "http://" + address : address;
+			if(!isLinkable(uri))
+				return -1;
+
+			flush(result, text);
+			final TextElement link = link(uri);
+			if(www)
+				link.mChildren.add(text(address));
+			result.add(link);
+			return addressEnd;
+		}
+
+		private boolean regionMatchesIgnoreCase(int i, int end, String prefix) {
+			return end - i >= prefix.length() && s.regionMatches(true, i, prefix, 0, prefix.length());
+		}
+
+		private int count(int start, int end, char c) {
+			int count = 0;
+			for(int i = start; i < end; ++i) {
+				if(s.charAt(i) == c)
+					++count;
+			}
+			return count;
+		}
+
+		/**
+		 * Decodes the HTML entity at i, "&amp;name;", "&amp;#123;" or "&amp;#x7B;", and appends its character. A numeric entity of no
+		 * valid character, or of a control character, is U+FFFD, as in CommonMark.
+		 * @return The index after the entity, or -1 if there is none at i: the "&amp;" is text.
+		 */
+		private int decodeEntity(StringBuilder to, int i, int end) {
+			int j = i + 1;
+			if(j < end && s.charAt(j) == '#') {
+				++j;
+				final boolean hex = j < end && (s.charAt(j) == 'x' || s.charAt(j) == 'X');
+				if(hex)
+					++j;
+				final int digits = j;
+				while(j < end && j - digits < (hex ? 6 : 7) && Character.digit(s.charAt(j), hex ? 16 : 10) >= 0 && s.charAt(j) < 128)
+					++j;
+				if(j == digits || j >= end || s.charAt(j) != ';')
+					return -1;
+				final int codePoint = Integer.parseInt(s.substring(digits, j), hex ? 16 : 10);
+				if(codePoint == 0 || codePoint > Character.MAX_CODE_POINT || (codePoint >= 0xD800 && codePoint <= 0xDFFF)
+						|| Character.isISOControl(codePoint))
+					to.append('\uFFFD');
+				else
+					to.appendCodePoint(codePoint);
+				return j + 1;
+			}
+
+			while(j < end && j - i <= 32 && ((s.charAt(j) >= 'a' && s.charAt(j) <= 'z') || (s.charAt(j) >= 'A' && s.charAt(j) <= 'Z')
+					|| (j > i + 1 && s.charAt(j) >= '0' && s.charAt(j) <= '9')))
+				++j;
+			if(j == i + 1 || j >= end || s.charAt(j) != ';')
+				return -1;
+			final Character character = HTMLEntities.decodeMap.get(s.substring(i + 1, j));
+			if(character == null)
+				return -1;
+			to.append(character.charValue());
+			return j + 1;
 		}
 
 		/** Appends the character at i, or the one which it escapes. @return The index of the next character. */

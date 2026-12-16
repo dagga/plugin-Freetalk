@@ -362,6 +362,17 @@
 	padding: 0.5em;
 }
 
+/*
+ * Inline code, `code` in Markdown, rendered as <code> by ThreadPage.elementsToHTML(), and the syntax in the Markdown help of the post
+ * forms: the font and translucent background of the code blocks, without their border and margins, which would break the line.
+ */
+.freetalk code {
+	font-family: monospace;
+	background-color: rgba(128, 128, 128, 0.15);
+	border-radius: 0.2em;
+	padding: 0 0.2em;
+}
+
 .freetalk .message .body .error {
 	color: #f00;
 }

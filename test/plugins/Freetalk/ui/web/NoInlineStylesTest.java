@@ -29,7 +29,7 @@ public final class NoInlineStylesTest {
 	 * Gradle runs the tests in build/tmp/testsWorkingDir, an IDE in the root of the repository: Looks for the sources in the working
 	 * directory and in its parents.
 	 */
-	private static File findPages() {
+	static File findPages() {
 		for(File dir = new File(System.getProperty("user.dir")).getAbsoluteFile(); dir != null; dir = dir.getParentFile()) {
 			final File pages = new File(dir, "src/plugins/Freetalk/ui/web");
 			if(pages.isDirectory())

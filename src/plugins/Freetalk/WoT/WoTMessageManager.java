@@ -261,7 +261,8 @@ public final class WoTMessageManager extends MessageManager {
 					// marker.setAllowRetryNow(false); // setDateOfNextRetry does this for us
 					marker.storeWithoutCommit();
 					
-					Logger.normal(this, "Marked MessageList as download failed with reason " + reason + " (next retry is at " + dateOfNextRetry
+					Logger.normal(this, "Marked MessageList as download failed with reason " + reason + " ("
+							+ (marker.isLost() ? "lost, not retried anymore" : "next retry is at " + dateOfNextRetry)
 							+ ", number of retries: " + marker.getNumberOfRetries() + "): "
 							+  ghostList);
 					

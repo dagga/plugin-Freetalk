@@ -25,6 +25,15 @@ public class FetchFailedMarker extends Persistent {
 		ParsingFailed
 	}
 
+	/**
+	 * The {@link #getDateOfNextRetry()} of a fetch which Freetalk gave up: The data is considered lost and the fetch is never retried,
+	 * see {@link MessageManager#DATA_NOT_FOUND_RETRIES_UNTIL_LOST}.
+	 *
+	 * A date instead of a new field: Existing databases need no conversion, the existing index of the date finds the lost fetches, and
+	 * every query of the markers whose retry is due skips them without a change.
+	 */
+	public static final long DATE_OF_NEXT_RETRY_IF_LOST = Long.MAX_VALUE;
+
 	private Reason mReason;
 	
 	private Date mDate;
@@ -136,6 +145,16 @@ public class FetchFailedMarker extends Persistent {
 		setAllowRetryNow(!mDateOfNextRetry.after(mDate));
 	}
 	
+	/**
+	 * True if Freetalk gave up the fetch: The data is considered lost, the fetch is never retried. See
+	 * {@link #DATE_OF_NEXT_RETRY_IF_LOST}.
+	 *
+	 * NOT synchronized! Lock the MessageManager when working on FetchFailedMarker objects.
+	 */
+	public boolean isLost() {
+		return getDateOfNextRetry().getTime() == DATE_OF_NEXT_RETRY_IF_LOST;
+	}
+
 	public boolean isRetryAllowedNow() {
 		checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
 		return mRetryAllowedNow;

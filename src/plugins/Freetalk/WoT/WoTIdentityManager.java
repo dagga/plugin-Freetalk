@@ -195,6 +195,32 @@ public final class WoTIdentityManager extends IdentityManager
 
 	/** How many milliseconds {@link #garbageCollectIdentities()} waits between two batches, without holding a lock. */
 	static final long GARBAGE_COLLECTION_PAUSE = 50;
+
+	/**
+	 * The WoT property in which each own identity publishes the index of its latest inserted message list, see
+	 * {@link #publishMessageListIndices()}. WoT inserts it with the identity, so the other Freetalks know from which index to look for
+	 * the message lists of the identity, see {@link WoTNewMessageListFetcher#onMessageListIndices(Map)}: Without it, a new Freetalk
+	 * looks for them from index 0 and cannot get past the first lists of an author once they are not available anymore.
+	 */
+	public static final String MESSAGE_LIST_INDEX_PROPERTY = "Freetalk.MessageListIndex";
+
+	/**
+	 * The index which each own identity has as {@link #MESSAGE_LIST_INDEX_PROPERTY} in WoT, as far as Freetalk set it since it started.
+	 * Only accessed by {@link #publishMessageListIndices()}, at the end of the polls, which {@link #mPollGuard} keeps from running
+	 * twice at a time, and by the callbacks of the requests which it sent.
+	 */
+	private final java.util.concurrent.ConcurrentHashMap<String, Long> mPublishedMessageListIndices =
+		new java.util.concurrent.ConcurrentHashMap<String, Long>();
+
+	/**
+	 * When publishing the index of each own identity last failed, see {@link #publishMessageListIndices()}: It is not retried for
+	 * {@link #PUBLISH_RETRY_DELAY}, so an identity for which WoT refuses it does not block the other ones.
+	 */
+	private final java.util.concurrent.ConcurrentHashMap<String, Long> mMessageListIndexPublishFailures =
+		new java.util.concurrent.ConcurrentHashMap<String, Long>();
+
+	/** See {@link #mMessageListIndexPublishFailures}. */
+	static final long PUBLISH_RETRY_DELAY = Freetalk.FAST_DEBUG_MODE ? (2 * 60 * 1000) : (30 * 60 * 1000);
 	
 	/**
 	 * The IDs of the identities, not own identities, whose message lists are fetched: the "should fetch" state of
@@ -2003,7 +2029,57 @@ public final class WoTIdentityManager extends IdentityManager
 		
 		mNewlyWantedIdentities.add(snapshot.getNewlyWantedIdentityIDs(previous));
 		retryNewlyWantedIdentitiesIfDue(CurrentTimeUTC.getInMillis());
+		
+		final WoTNewMessageListFetcher fetcher = mFreetalk != null ? mFreetalk.getNewMessageListFetcher() : null;
+		if(fetcher != null)
+			fetcher.onMessageListIndices(snapshot.getMessageListIndices(wanted));
 		return false;
+	}
+
+	/**
+	 * Publishes in WoT, as {@link #MESSAGE_LIST_INDEX_PROPERTY} of each own identity, the index of its latest inserted message list, if
+	 * it changed since Freetalk last set it. Called at the end of each poll: WoT is not busy then, see {@link #request(SimpleFieldSet,
+	 * String)}. Sends one request per poll at most, the next poll publishes the other ones. WoT does not change the identity if the value
+	 * is the same, so this is also cheap after a restart, when Freetalk does not know what it set before.
+	 * Must be called without holding a lock: It takes the one of the message manager.
+	 */
+	void publishMessageListIndices() {
+		if(mFreetalk == null || mFreetalk.getMessageManager() == null)
+			return; // Unit tests
+		final ArrayList<WoTOwnIdentity> ownIdentities = new ArrayList<WoTOwnIdentity>();
+		synchronized(this) {
+			for(WoTOwnIdentity ownIdentity : ownIdentityIterator())
+				ownIdentities.add(ownIdentity);
+		}
+		final long now = CurrentTimeUTC.getInMillis();
+		for(final WoTOwnIdentity ownIdentity : ownIdentities) {
+			final String ownIdentityID = ownIdentity.getID();
+			final Long failedAt = mMessageListIndexPublishFailures.get(ownIdentityID);
+			if(failedAt != null && now - failedAt < PUBLISH_RETRY_DELAY)
+				continue;
+			final long index = mFreetalk.getMessageManager().getLatestInsertedOwnMessageListIndex(ownIdentity);
+			final Long published = mPublishedMessageListIndices.get(ownIdentityID);
+			if(index < 0 || (published != null && published == index))
+				continue;
+			
+			final SimpleFieldSet params = new SimpleFieldSet(true);
+			params.putOverwrite("Message", "SetProperty");
+			params.putOverwrite("Identity", ownIdentityID);
+			params.putOverwrite("Property", MESSAGE_LIST_INDEX_PROPERTY);
+			params.putOverwrite("Value", Long.toString(index));
+			request(params, "PropertyAdded").whenComplete((reply, failure) -> {
+				if(failure != null) {
+					Logger.warning(this, "Publishing the message list index " + index + " of " + ownIdentityID + " failed, will retry in "
+						+ (PUBLISH_RETRY_DELAY / (60 * 1000)) + " minutes", unwrap(failure));
+					mMessageListIndexPublishFailures.put(ownIdentityID, CurrentTimeUTC.getInMillis());
+				} else {
+					Logger.normal(this, "Published the message list index " + index + " of " + ownIdentityID);
+					mPublishedMessageListIndices.put(ownIdentityID, index);
+					mMessageListIndexPublishFailures.remove(ownIdentityID);
+				}
+			});
+			return; // WoT is busy with it now
+		}
 	}
 	
 	/**
@@ -2759,6 +2835,8 @@ public final class WoTIdentityManager extends IdentityManager
 				// Without the own identities, the snapshot may miss identities which only a new own identity wants: do not import
 				// nor garbage collect then.
 				pollAgain = updateFetchedIdentities(snapshot, poll.mTrustChangeCount, poll.mStartTime, poll.mOwnIdentitiesFetched);
+				if(!pollAgain)
+					publishMessageListIndices();
 			} else {
 				final Throwable cause = unwrap(failure);
 				if(cause instanceof WoTBusyException)

@@ -410,7 +410,7 @@ public final class WoTMessageManager extends MessageManager {
 	/**
 	 * Returns the index of the latest {@link WoTOwnMessageList} of the given identity which was inserted successfully, or -1.
 	 */
-	private synchronized long getLatestInsertedOwnMessageListIndex(WoTOwnIdentity identity) {
+	public synchronized long getLatestInsertedOwnMessageListIndex(WoTOwnIdentity identity) {
 		final Query q = db.query();
 		q.constrain(WoTOwnMessageList.class);
 		q.descend("mAuthor").constrain(identity).identity();

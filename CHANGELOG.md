@@ -2,6 +2,65 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## 0.3 (version 26)
+
+A new user finds the recent messages of the other authors: their message lists are looked for from the
+index which the authors publish in WoT, or which a reply refers to, instead of from index 0 (#152, #153).
+Message lists and messages which stay not found are no longer retried forever (#154).
+
+### Change of behaviour
+
+- **Each own identity publishes the index of its latest message list in WoT**, as the identity property
+  `Freetalk.MessageListIndex`. WoT inserts it with the identity, 1 to 3 hours after a change. Older
+  versions ignore it.
+- A new Freetalk looked for the message lists of each author from index 0, and checked the authors who
+  had not posted for 30 days once per 12 hours, the first time at a random time. fred's lookup of a USK
+  only advances a few editions at a time, so the recent lists of an author whose first lists fell out
+  of the network were never found, and the first list of a new author was found up to 12 hours late.
+  Now:
+  - an author who publishes an index newer than its fetched lists is checked at once, before the other
+    due checks, from that index; the subscription of a recent author is told about the edition;
+  - for the authors who did not upgrade: a reply contains the address of the message list of its parent
+    message and of its thread, `SSK@<author>/Freetalk|MessageList-<N>`. An index of another author
+    which is newer than its fetched lists causes one check of that author from that index. The replier
+    wrote that index, not the author: it never becomes the start of the regular checks and does not
+    delay them. When the author is not known yet, which is common for a new user because the reply
+    makes it known, the index waits an hour for WoT to fetch the author.
+- **A message list or a message which failed 8 times with "Data not found"**, over at least 19 days
+  of which the last three failures are one week apart, **is lost**: it is not retried anymore. A fetch
+  which has been failing for weeks keeps its number of failures, so it is lost at its next failure.
+  Other failures are retried as before. The statistics page shows the numbers of lost message lists and
+  lost messages.
+
+### Compatibility
+
+- The database format stays version 4: 0.2 opens the database of 0.3. A lost fetch is stored as a date
+  of next retry which never comes, so 0.2 does not retry it either.
+- Only FCP messages which WoT 0.4.5 build0021 has are used: `SetProperty`, and the properties of the
+  identities in the replies of `GetIdentitiesByScore`.
+
+### Tested
+
+- Unit tests: 351 (CI on Linux and Windows, Java 8 to 25), 26 of them new.
+- On an isolated network of test nodes (Freetalk in FAST_DEBUG_MODE):
+  - an author posted 15 message lists, then the datastores were wiped so that lists 0 to 14 were gone,
+    and the author posted list 15. A new reader with 0.3 showed the message of list 15 after 4
+    minutes; a new reader with 0.2 showed nothing in 30 minutes (7 checks from index 0);
+  - the same with an author still on 0.2, to whose last message an author with 0.3 replied: a new
+    reader with 0.3 showed the reply after 5 minutes and the message replied to after 7 minutes; a new
+    reader with 0.2 showed nothing in 30 minutes.
+- A build of these changes runs on a real node with fred 1507 and WoT 0.4.5 build0021: the index of
+  the message lists of its identities was published in WoT.
+
+### Known limitations
+
+- An author with 0.2 or older whose first lists are gone, and to whose recent messages nobody with 0.3
+  replied, is still not found by a new user until it upgrades.
+- "Number of fetched message lists" on the statistics page still counts the empty lists which stand for
+  the lists which could not be fetched, lost ones included. The page of the messages which were not
+  fetched still lists the lost ones, and they cannot be retried by hand.
+- The known limitations of 0.2 remain.
+
 ## 0.2 (version 25)
 
 Messages are written in Markdown instead of BBCode (#121), and the pages of the web interface work on

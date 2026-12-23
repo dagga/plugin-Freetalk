@@ -61,6 +61,32 @@ public final class WoTMessageList extends MessageList {
 		return assembleURI(identity.getRequestURI(), index);
 	}
 	
+	/** The document name of the SSK of a message list without its index, see {@link #getIndexFromSSK(FreenetURI)}. */
+	private static final String SSK_DOCUMENT_NAME_PREFIX = Freetalk.PLUGIN_TITLE + "|" + "MessageList-";
+
+	/**
+	 * Gets the index of the message list of the given SSK, SSK@&lt;author&gt;/Freetalk|MessageList-&lt;index&gt;, as found in the
+	 * {@link WoTMessageURI} of the parent message or of the thread of a reply. That URI was written by the replier: Anything else than
+	 * the SSK of a message list, or an index above {@link Integer#MAX_VALUE}, gives -1: fred adds small numbers to the editions of a
+	 * USK, a huge index would overflow there.
+	 */
+	public static long getIndexFromSSK(FreenetURI uri) {
+		if(uri == null || !uri.isSSK())
+			return -1;
+		final String documentName = uri.getDocName();
+		if(documentName == null || !documentName.startsWith(SSK_DOCUMENT_NAME_PREFIX))
+			return -1;
+		final String index = documentName.substring(SSK_DOCUMENT_NAME_PREFIX.length());
+		if(index.isEmpty() || index.length() > 10) // Integer.MAX_VALUE has 10 digits
+			return -1;
+		for(int i = 0; i < index.length(); i++) {
+			if(index.charAt(i) < '0' || index.charAt(i) > '9')
+				return -1;
+		}
+		final long result = Long.parseLong(index);
+		return result <= Integer.MAX_VALUE ? result : -1;
+	}
+
 	public static FreenetURI assembleURI(FreenetURI baseURI, long index) {
 		baseURI = baseURI.setKeyType("USK");
 		baseURI = baseURI.setDocName(Freetalk.PLUGIN_TITLE + "|" + "MessageList");

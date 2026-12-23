@@ -41,6 +41,10 @@ import java.util.Random;
  * checked at the next update when that index is newer than the lists already fetched, before the other due checks: This finds the
  * lists of an author who posted, also when its first lists are not available anymore, which a lookup from index 0 cannot get past.
  * </li>
+ * <li>A reply tells the index of the message list of its parent message and of its thread, see
+ * {@link #onReferencedIndex(String, long)}: also for authors who do not publish their index in WoT. That index was written by the
+ * replier, not by the author, so it only causes one extra check from it, before the other due checks, and does not change the index
+ * from which the regular checks start nor their time.</li>
  * </ul>
  *
  * This class holds the state only, it does not fetch anything and does not depend on the node, so that it can be unit tested. It is
@@ -110,6 +114,26 @@ final class MessageListSubscriptionSchedule {
 
 	/** The due time of an urgent check, see {@link #mUrgentChecks}: before any other. */
 	private static final long URGENT = Long.MIN_VALUE;
+
+	/**
+	 * The index referenced by a reply from which each identity should be checked once, see {@link #onReferencedIndex(String, long)}:
+	 * Its next check is that one-shot check, due at once, unless its regular check is due, which goes first. One per identity, the
+	 * highest: Each costs a check.
+	 */
+	private final HashMap<String, Long> mOneShotIndices = new HashMap<String, Long>();
+
+	/** The identities whose running check is a one-shot check, with its index, see {@link #getOneShotIndex(String)}. */
+	private final HashMap<String, Long> mRunningOneShotIndices = new HashMap<String, Long>();
+
+	/**
+	 * The time of the next regular check of the identities whose next check is a one-shot check, or whose one-shot check runs: It is
+	 * due again at that time once the one-shot check finished, so that a replier cannot delay the regular checks of an author by
+	 * referencing indices which do not exist.
+	 */
+	private final HashMap<String, Long> mRegularCheckTimes = new HashMap<String, Long>();
+
+	/** The indices referenced by replies which were tried already for each identity: They are not checked again. */
+	private final HashMap<String, HashSet<Long>> mTriedOneShotIndices = new HashMap<String, HashSet<Long>>();
 
 	/**
 	 * @param activePeriod An identity whose newest message is at most this old gets a permanent subscription.
@@ -194,6 +218,62 @@ final class MessageListSubscriptionSchedule {
 	}
 
 	/**
+	 * Tells that a reply referenced the message list of the given identity with the given index, in the URI of its parent message or of
+	 * its thread: The identity has a list at that index, unless the replier lied. The caller must only call it if that index is not
+	 * older than the fetched lists of the identity.
+	 * The index was written by the replier, not by the identity: A malicious replier could reference an index which does not exist, to
+	 * make the checks of the identity miss its real lists. So it never becomes the start of the regular checks, as
+	 * {@link #getIndexHint(String)} does, it only causes one extra check of a dormant identity from it, due at once, after which the
+	 * regular checks go on as before, see {@link #getOneShotIndex(String)}.
+	 * Does nothing if the identity is not wanted, if the index was tried already for the identity, if it is not higher than the index
+	 * which the identity published in WoT (its checks start from there already), or if a higher one is pending.
+	 *
+	 * @return The state of the identity if the index is new, so the edition can be hinted to the subscription of a subscribed identity:
+	 *     That only fetches the edition if it exists, it does not change where the subscription looks. Null if the index is ignored.
+	 */
+	State onReferencedIndex(String identityID, long index) {
+		final State state = getState(identityID);
+		if(state == null || index < 0 || index <= getIndexHint(identityID))
+			return null;
+		final HashSet<Long> tried = mTriedOneShotIndices.get(identityID);
+		if(tried != null && tried.contains(index))
+			return null;
+		if(state == State.SUBSCRIBED) {
+			addTriedIndex(identityID, index);
+			return state;
+		}
+		final Long pending = mOneShotIndices.get(identityID);
+		if(pending != null && pending >= index)
+			return null;
+		mOneShotIndices.put(identityID, index);
+		if(state == State.WAITING && pending == null) {
+			mRegularCheckTimes.put(identityID, mNextCheckTimes.get(identityID));
+			mNextCheckTimes.put(identityID, URGENT);
+		}
+		// CHECKING: onCheckFinished() makes the next check due at once
+		return state;
+	}
+
+	/**
+	 * @return The index referenced by a reply from which the running check of the given identity must look, see
+	 *     {@link #onReferencedIndex(String, long)}, or -1 if it is a regular check. The fetcher calls it when {@link #update(long)} asks
+	 *     to start a check, and starts it from the higher of this index and the regular start index.
+	 */
+	long getOneShotIndex(String identityID) {
+		final Long result = mRunningOneShotIndices.get(identityID);
+		return result != null ? result : -1;
+	}
+
+	private void addTriedIndex(String identityID, long index) {
+		HashSet<Long> tried = mTriedOneShotIndices.get(identityID);
+		if(tried == null) {
+			tried = new HashSet<Long>();
+			mTriedOneShotIndices.put(identityID, tried);
+		}
+		tried.add(index);
+	}
+
+	/**
 	 * Removes an identity which is not wanted anymore, and forgets its messages.
 	 * @return Its state before, so the caller knows whether to cancel a subscription or a check, or null if it was not wanted.
 	 */
@@ -205,6 +285,10 @@ final class MessageListSubscriptionSchedule {
 		mNewestMessageDates.remove(identityID);
 		mIndexHints.remove(identityID);
 		mUrgentChecks.remove(identityID);
+		mOneShotIndices.remove(identityID);
+		mRunningOneShotIndices.remove(identityID);
+		mRegularCheckTimes.remove(identityID);
+		mTriedOneShotIndices.remove(identityID);
 		return state;
 	}
 
@@ -233,11 +317,26 @@ final class MessageListSubscriptionSchedule {
 
 	/**
 	 * Tells that the check of the given identity ended, whatever its result. Its next check is one check period later, or at once if
-	 * the identity published a newer hint meanwhile, see {@link #onIndexHint(String, long, boolean)}.
+	 * the identity published a newer hint meanwhile, see {@link #onIndexHint(String, long, boolean)}, or if a reply referenced a new
+	 * index, see {@link #onReferencedIndex(String, long)}. After a one-shot check, the next regular check is due when it was before.
 	 */
 	void onCheckFinished(String identityID, long now) {
-		if(mRunningChecks.remove(identityID) != null)
-			mNextCheckTimes.put(identityID, mUrgentChecks.contains(identityID) ? URGENT : now + mCheckPeriod);
+		if(mRunningChecks.remove(identityID) == null)
+			return;
+		mRunningOneShotIndices.remove(identityID);
+		final Long regularCheckTime = mRegularCheckTimes.remove(identityID); // Only after a one-shot check
+		long next;
+		if(mUrgentChecks.contains(identityID))
+			next = URGENT;
+		else if(regularCheckTime != null)
+			next = regularCheckTime;
+		else
+			next = now + mCheckPeriod;
+		if(mOneShotIndices.containsKey(identityID)) {
+			mRegularCheckTimes.put(identityID, next);
+			next = URGENT;
+		}
+		mNextCheckTimes.put(identityID, next);
 	}
 
 	/** @return True if the newest known message of the given identity is at most the active period old. */
@@ -278,6 +377,8 @@ final class MessageListSubscriptionSchedule {
 			if(postedRecently(identityID, now)) {
 				mNextCheckTimes.remove(identityID);
 				mUrgentChecks.remove(identityID); // The subscription starts from the hint
+				mOneShotIndices.remove(identityID);
+				mRegularCheckTimes.remove(identityID);
 				mSubscribed.add(identityID);
 				changes.subscribe.add(identityID);
 			} else if(entry.getValue() <= now)
@@ -292,10 +393,22 @@ final class MessageListSubscriptionSchedule {
 		for(Map.Entry<String, Long> entry : due) {
 			if(mRunningChecks.size() >= mMaxRunningChecks)
 				break;
-			mNextCheckTimes.remove(entry.getKey());
-			mUrgentChecks.remove(entry.getKey());
-			mRunningChecks.put(entry.getKey(), now);
-			changes.startChecks.add(entry.getKey());
+			final String identityID = entry.getKey();
+			mNextCheckTimes.remove(identityID);
+			final Long regularCheckTime = mRegularCheckTimes.get(identityID);
+			if(regularCheckTime != null && regularCheckTime > now) {
+				// The one-shot check. An urgent regular check stays due, see onCheckFinished().
+				final long oneShotIndex = mOneShotIndices.remove(identityID);
+				mRunningOneShotIndices.put(identityID, oneShotIndex);
+				addTriedIndex(identityID, oneShotIndex);
+			} else {
+				// The regular check is due: It goes first, so that new references cannot delay it for ever. A pending one-shot check
+				// follows at once, see onCheckFinished().
+				mRegularCheckTimes.remove(identityID);
+				mUrgentChecks.remove(identityID);
+			}
+			mRunningChecks.put(identityID, now);
+			changes.startChecks.add(identityID);
 		}
 
 		return changes;

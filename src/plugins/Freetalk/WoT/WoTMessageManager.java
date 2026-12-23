@@ -15,10 +15,12 @@ import plugins.Freetalk.Board;
 import plugins.Freetalk.FetchFailedMarker;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.Identity;
+import plugins.Freetalk.Identity.IdentityID;
 import plugins.Freetalk.IdentityManager;
 import plugins.Freetalk.IdentityStatistics;
 import plugins.Freetalk.Message;
 import plugins.Freetalk.Message.Attachment;
+import plugins.Freetalk.Message.MessageID;
 import plugins.Freetalk.MessageList;
 import plugins.Freetalk.MessageList.MessageListID;
 import plugins.Freetalk.MessageManager;
@@ -178,6 +180,38 @@ public final class WoTMessageManager extends MessageManager {
 			fetcher.onOwnMessageListInserted(getOwnMessageList(MessageListID.construct(uri).toString()).getAuthor().getID());
 	}
 	
+	/**
+	 * Also tells the {@link WoTNewMessageListFetcher} the message lists which the message references, in the URI of its parent message
+	 * and of its thread: An author who does not publish the index of its latest message list in WoT, and whose first lists are not
+	 * available anymore, cannot be found by a lookup from index 0, but a reply to one of its messages tells where its lists are.
+	 * The fetcher only queues them: It takes its own lock before the one of the message manager, which is held here.
+	 */
+	@Override
+	public synchronized void onMessageReceived(Message message) {
+		final ArrayList<FreenetURI> referencedLists = new ArrayList<FreenetURI>(2);
+		try {
+			referencedLists.add(message.getParentURI().getFreenetURI());
+		} catch(NoSuchMessageException e) { } // A thread
+		try {
+			referencedLists.add(message.getThreadURI().getFreenetURI());
+		} catch(NoSuchMessageException e) { } // A thread
+
+		super.onMessageReceived(message);
+
+		final WoTNewMessageListFetcher fetcher = mFreetalk != null ? mFreetalk.getNewMessageListFetcher() : null;
+		if(fetcher == null)
+			return;
+		final String replierID = MessageID.construct(message.getID()).getAuthorID().toString();
+		for(FreenetURI uri : referencedLists) {
+			final long index = WoTMessageList.getIndexFromSSK(uri);
+			if(index < 0)
+				continue;
+			final String authorID = IdentityID.constructFromURI(uri).toString();
+			if(!authorID.equals(replierID)) // The lists of the replier are fetched already, or will be
+				fetcher.onMessageListReferenced(authorID, index);
+		}
+	}
+
 	@Override
 	public synchronized void onMessageListInsertFailed(FreenetURI uri,boolean collision) throws NoSuchMessageListException {
 		synchronized(Persistent.transactionLock(db)) {

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import plugins.Freetalk.FetchFailedMarker;
 import plugins.Freetalk.Freetalk;
@@ -122,6 +123,32 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 	 * {@link #CHECK_PERIOD}. Synchronized on this fetcher.
 	 */
 	private boolean mFirstWantedIdentitiesAdded = false;
+
+	/**
+	 * The message list indices referenced by the replies received since the last {@link #updateSchedule()}, see
+	 * {@link #onMessageListReferenced(String, long)}: Key = ID of the referenced author, value = the highest index. Not synchronized
+	 * on this fetcher: The message manager tells them while holding its lock, which must be taken after the one of this fetcher.
+	 */
+	private final ConcurrentHashMap<String, Long> mReferencedIndices = new ConcurrentHashMap<String, Long>();
+
+	/**
+	 * When each author of {@link #mReferencedIndices} was queued. An author who is not wanted yet stays queued for
+	 * {@link #REFERENCED_INDEX_LIFETIME}: For a new user, the reply often makes the author known, so WoT fetches the author only after
+	 * the reply was received, and Freetalk adds it to the wanted identities at its next poll.
+	 */
+	private final ConcurrentHashMap<String, Long> mReferencedSince = new ConcurrentHashMap<String, Long>();
+
+	/**
+	 * See {@link #mReferencedSince}. Not shorter in {@link Freetalk#FAST_DEBUG_MODE}: It covers the time which WoT takes to fetch the
+	 * author, which is not shorter there. On test nodes, more than 15 minutes were seen.
+	 */
+	private static final long REFERENCED_INDEX_LIFETIME = 60 * 60 * 1000;
+
+	/**
+	 * At most this many authors are in {@link #mReferencedIndices}, the others are ignored: The replies are written by anyone, the
+	 * map must not grow without bound between two updates of the schedule.
+	 */
+	private static final int MAX_REFERENCED_INDICES = 1024;
 
 	/** True once {@link #stop()} was called: No subscription or check is started anymore. Synchronized on this fetcher. */
 	private boolean mStopped = false;
@@ -529,6 +556,7 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 			synchronized(mMessageManager) {
 				if(mStopped)
 					return;
+				processReferencedIndices();
 				final long now = CurrentTimeUTC.getInMillis();
 				final MessageListSubscriptionSchedule.Changes changes = mSchedule.update(now);
 				
@@ -582,7 +610,9 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		final long minEdition;
 		synchronized(mMessageManager) {
 			minEdition = mMessageManager.getUnavailableNewMessageListIndex(identity);
-			usk = USK.create(WoTMessageList.generateURI(identity, getStartIndex(identity)));
+			// A one-shot check from an index referenced by a reply, see onMessageListReferenced(), only changes this check
+			final long index = Math.max(getStartIndex(identity), mSchedule.getOneShotIndex(identity.getID()));
+			usk = USK.create(WoTMessageList.generateURI(identity, index));
 		}
 		final Check check = new Check(identity.getID(), usk, minEdition);
 		mChecks.put(identity.getID(), check);
@@ -642,6 +672,68 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		}
 		if(newCount != 0 || logMINOR)
 			Logger.normal(this, "Message list indices published in WoT: " + indices.size() + ", newer than the fetched lists: " + newCount);
+	}
+
+	/**
+	 * Called by the message manager when a reply was received, with the author and the index of the message list in the URI of its
+	 * parent message or of its thread, if that author is not the replier: The author has a list at that index, unless the replier lied.
+	 * This finds the lists of an author who does not publish its index in WoT, see {@link #onMessageListIndices(Map)}, once someone
+	 * replied to it, also when its first lists are not available anymore.
+	 * Only queues the index, the next {@link #updateSchedule()} processes it, see {@link #processReferencedIndices()}: The message
+	 * manager calls it while holding its lock, which must be taken after the one of this fetcher. Takes no lock.
+	 */
+	public void onMessageListReferenced(String authorID, long index) {
+		if(index < 0)
+			return;
+		if(mReferencedIndices.size() >= MAX_REFERENCED_INDICES && !mReferencedIndices.containsKey(authorID))
+			return;
+		mReferencedSince.putIfAbsent(authorID, CurrentTimeUTC.getInMillis());
+		mReferencedIndices.merge(authorID, index, Math::max);
+	}
+
+	/**
+	 * Tells {@link #mSchedule} the indices queued by {@link #onMessageListReferenced(String, long)} which are not older than the fetched
+	 * lists of their wanted author: A dormant author gets one check from the index, see
+	 * {@link MessageListSubscriptionSchedule#onReferencedIndex(String, long)}, the subscription of a subscribed author is told about the
+	 * edition, which only fetches it if it exists. The index was written by the replier: It never changes where the regular checks
+	 * and the subscription look.
+	 * Must be called while holding the locks of this fetcher, of the identity manager and of the message manager.
+	 */
+	private void processReferencedIndices() {
+		int count = 0;
+		final long now = CurrentTimeUTC.getInMillis();
+		for(Map.Entry<String, Long> entry : mReferencedIndices.entrySet()) {
+			final String identityID = entry.getKey();
+			final long index = entry.getValue();
+			if(mSchedule.getState(identityID) == null) {
+				// Not wanted, maybe not yet: kept for a while, see mReferencedSince. No lookup in the database.
+				final Long since = mReferencedSince.putIfAbsent(identityID, now); // Null if queued while it was processed
+				if(since != null && now - since > REFERENCED_INDEX_LIFETIME && mReferencedIndices.remove(identityID, index))
+					mReferencedSince.remove(identityID);
+				continue;
+			}
+			if(!mReferencedIndices.remove(identityID, index))
+				continue; // A higher index was queued meanwhile: processed at the next update
+			mReferencedSince.remove(identityID);
+			try {
+				final WoTIdentity identity = mIdentityManager.getIdentity(identityID);
+				if(index < mMessageManager.getUnavailableNewMessageListIndex(identity))
+					continue; // Fetched already
+				final MessageListSubscriptionSchedule.State state = mSchedule.onReferencedIndex(identityID, index);
+				if(state == null)
+					continue;
+				++count;
+				if(state == MessageListSubscriptionSchedule.State.SUBSCRIBED) {
+					final USKRetriever retriever = mRequests.get(identityID);
+					if(retriever != null)
+						updateEditionHint(retriever, index);
+				}
+			} catch(NoSuchIdentityException e) {
+				// Deleted meanwhile
+			}
+		}
+		if(count != 0 || logMINOR)
+			Logger.normal(this, "Message list indices referenced by replies, newer than the fetched lists: " + count);
 	}
 
 	/**

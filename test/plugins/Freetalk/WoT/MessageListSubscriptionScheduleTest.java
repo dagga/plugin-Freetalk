@@ -346,4 +346,174 @@ public final class MessageListSubscriptionScheduleTest {
 		assertEquals(-1, schedule.getIndexHint("a"));
 	}
 
+	/**
+	 * An index referenced by a reply causes one check from it, before the overdue ones, and changes neither the start index nor the time
+	 * of the regular checks.
+	 */
+	@Test public void testReferencedIndexCausesOneExtraCheck() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		for(int i = 0; i < 10; i++)
+			schedule.add("i" + i, START - CHECK_PERIOD, false); // Overdue for a whole period
+		schedule.add("a", START + HOUR, false);
+		assertNull(schedule.onReferencedIndex("unwanted", 50));
+
+		assertEquals(State.WAITING, schedule.onReferencedIndex("a", 50));
+		Changes changes = schedule.update(START);
+		assertEquals(MAX_RUNNING_CHECKS, changes.startChecks.size());
+		assertEquals("a", changes.startChecks.get(0));
+		assertEquals(50, schedule.getOneShotIndex("a"));
+		assertEquals(-1, schedule.getIndexHint("a")); // The regular checks do not start from it
+		assertEquals(-1, schedule.getOneShotIndex("i0"));
+
+		schedule.onCheckFinished("a", START + MINUTE);
+		assertEquals(State.WAITING, schedule.getState("a"));
+		assertEquals(-1, schedule.getOneShotIndex("a"));
+		for(int i = 0; i < 10; i++)
+			schedule.remove("i" + i);
+		assertTrue(schedule.update(START + HOUR - MINUTE).isEmpty());
+
+		// The regular check is due when it was before, not one check period after the one-shot check
+		changes = schedule.update(START + HOUR);
+		assertEquals(1, changes.startChecks.size());
+		assertEquals("a", changes.startChecks.get(0));
+		assertEquals(-1, schedule.getOneShotIndex("a"));
+	}
+
+	/** A replier who references new indices all the time does not delay the regular checks. */
+	@Test public void testReferencedIndicesDoNotDelayRegularChecks() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.add("a", START + HOUR, false);
+		long index = 1000;
+		int oneShotChecks = 0;
+		boolean regularCheck = false;
+		for(long time = START; time <= START + HOUR; time += MINUTE) {
+			schedule.onReferencedIndex("a", ++index);
+			for(String id : schedule.update(time).startChecks) {
+				if(schedule.getOneShotIndex(id) >= 0)
+					++oneShotChecks;
+				else {
+					assertEquals(START + HOUR, time);
+					regularCheck = true;
+				}
+				schedule.onCheckFinished(id, time);
+			}
+		}
+		assertTrue(regularCheck);
+		assertEquals(60, oneShotChecks);
+	}
+
+	@Test public void testReferencedIndexIsTriedOnce() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.add("a", START + HOUR, false);
+		schedule.onReferencedIndex("a", 50);
+		schedule.update(START);
+		schedule.onCheckFinished("a", START + MINUTE);
+
+		assertNull(schedule.onReferencedIndex("a", 50));
+		assertTrue(schedule.update(START + 2 * MINUTE).isEmpty());
+
+		// Another index is tried, also a lower one: a liar must not hide the real index behind a higher one
+		assertEquals(State.WAITING, schedule.onReferencedIndex("a", 20));
+		assertEquals("a", schedule.update(START + 3 * MINUTE).startChecks.get(0));
+		assertEquals(20, schedule.getOneShotIndex("a"));
+	}
+
+	@Test public void testOnlyTheHighestReferencedIndexIsPending() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.add("a", START + HOUR, false);
+		assertEquals(State.WAITING, schedule.onReferencedIndex("a", 50));
+		assertNull(schedule.onReferencedIndex("a", 40));
+		assertNull(schedule.onReferencedIndex("a", 50));
+		assertEquals(State.WAITING, schedule.onReferencedIndex("a", 60));
+
+		assertEquals(1, schedule.update(START).startChecks.size());
+		assertEquals(60, schedule.getOneShotIndex("a"));
+		schedule.onCheckFinished("a", START + MINUTE);
+		assertTrue(schedule.update(START + 2 * MINUTE).isEmpty()); // 40 and 50 were dropped
+	}
+
+	/** The checks start from the index which the identity published in WoT: A referenced index which is not higher is useless. */
+	@Test public void testReferencedIndexNotAboveHintIsIgnored() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.onIndexHint("a", 70, false);
+		schedule.add("a", START + HOUR, false);
+		assertNull(schedule.onReferencedIndex("a", 70));
+		assertNull(schedule.onReferencedIndex("a", -1));
+		assertTrue(schedule.update(START).isEmpty());
+		assertEquals(State.WAITING, schedule.onReferencedIndex("a", 71));
+	}
+
+	/** A reference during the regular check makes the next check the one-shot check, then the regular checks go on as before. */
+	@Test public void testReferencedIndexDuringCheck() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.add("a", START, false);
+		schedule.update(START);
+		assertEquals(State.CHECKING, schedule.onReferencedIndex("a", 50));
+		schedule.onCheckFinished("a", START + MINUTE);
+
+		assertEquals("a", schedule.update(START + 2 * MINUTE).startChecks.get(0));
+		assertEquals(50, schedule.getOneShotIndex("a"));
+		schedule.onCheckFinished("a", START + 3 * MINUTE);
+
+		assertTrue(schedule.update(START + MINUTE + CHECK_PERIOD - 1).isEmpty());
+		assertEquals(1, schedule.update(START + MINUTE + CHECK_PERIOD).startChecks.size());
+		assertEquals(-1, schedule.getOneShotIndex("a"));
+	}
+
+	/** A one-shot check does not use up the urgency of a new hint: The check from the hint follows at once. */
+	@Test public void testReferencedIndexAndNewHint() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.add("a", START + HOUR, false);
+		schedule.onReferencedIndex("a", 50);
+		schedule.onIndexHint("a", 30, true);
+		schedule.update(START);
+		assertEquals(50, schedule.getOneShotIndex("a"));
+		schedule.onCheckFinished("a", START + MINUTE);
+
+		assertEquals("a", schedule.update(START + 2 * MINUTE).startChecks.get(0));
+		assertEquals(-1, schedule.getOneShotIndex("a"));
+		schedule.onCheckFinished("a", START + 3 * MINUTE);
+		assertTrue(schedule.update(START + 4 * MINUTE).isEmpty());
+	}
+
+	/** A subscribed identity is not checked: The caller only hints the edition to its subscription, once per index. */
+	@Test public void testReferencedIndexOfSubscribedIdentity() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.onPosted("a", START - DAY, START);
+		schedule.add("a", START, false);
+		schedule.update(START);
+		assertEquals(State.SUBSCRIBED, schedule.onReferencedIndex("a", 50));
+		assertNull(schedule.onReferencedIndex("a", 50));
+		assertTrue(schedule.update(START + MINUTE).isEmpty());
+		assertEquals(-1, schedule.getIndexHint("a"));
+	}
+
+	/** An identity which becomes active is subscribed, its pending one-shot check is dropped. */
+	@Test public void testSubscriptionDropsPendingReferencedIndex() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.add("a", START + HOUR, false);
+		schedule.onReferencedIndex("a", 50);
+		schedule.onPosted("a", START, START);
+		final Changes changes = schedule.update(START);
+		assertEquals(1, changes.subscribe.size());
+		assertTrue(changes.startChecks.isEmpty());
+
+		assertEquals(1, schedule.update(START + ACTIVE_PERIOD + MINUTE).unsubscribe.size());
+		assertTrue(schedule.update(START + ACTIVE_PERIOD + 2 * MINUTE).isEmpty());
+	}
+
+	@Test public void testRemoveForgetsReferencedIndices() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.add("a", START + HOUR, false);
+		schedule.onReferencedIndex("a", 50);
+		schedule.update(START);
+		schedule.onReferencedIndex("a", 60);
+		schedule.remove("a");
+		assertEquals(-1, schedule.getOneShotIndex("a"));
+
+		schedule.add("a", START + HOUR, false);
+		assertTrue(schedule.update(START + MINUTE).isEmpty());
+		assertEquals(State.WAITING, schedule.onReferencedIndex("a", 50)); // Not tried anymore
+	}
+
 }

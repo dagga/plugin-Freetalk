@@ -263,4 +263,87 @@ public final class MessageListSubscriptionScheduleTest {
 		assertTrue("Running checks: " + maxRunning, maxRunning <= 32);
 	}
 
+	/** After a restart, an identity which published a newer index is checked at once, before the others, not within a check period. */
+	@Test public void testNewHintMakesFirstCheckUrgent() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		assertNull(schedule.onIndexHint("hinted", 20, true)); // Not wanted yet: kept for add()
+		for(int i = 0; i < 10; i++)
+			schedule.add("i" + i, START - CHECK_PERIOD, false); // Overdue for a whole period
+		schedule.add("hinted", START, true);
+
+		final Changes changes = schedule.update(START);
+		assertEquals(MAX_RUNNING_CHECKS, changes.startChecks.size());
+		assertEquals("hinted", changes.startChecks.get(0));
+		assertEquals(20, schedule.getIndexHint("hinted"));
+		assertEquals(-1, schedule.getIndexHint("i0"));
+
+		// The urgency is used up: the next check is one period later
+		schedule.onCheckFinished("hinted", START + MINUTE);
+		assertEquals(State.WAITING, schedule.getState("hinted"));
+		assertFalse(schedule.update(START + 2 * MINUTE).startChecks.contains("hinted"));
+	}
+
+	@Test public void testNewHintOfWaitingIdentity() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.add("a", START, false);
+		schedule.update(START);
+		schedule.onCheckFinished("a", START + MINUTE);
+		assertTrue(schedule.update(START + 2 * MINUTE).isEmpty());
+
+		assertEquals(State.WAITING, schedule.onIndexHint("a", 5, true));
+		assertEquals("a", schedule.update(START + 3 * MINUTE).startChecks.get(0));
+
+		// The same hint, or an older one, changes nothing
+		schedule.onCheckFinished("a", START + 4 * MINUTE);
+		assertNull(schedule.onIndexHint("a", 5, true));
+		assertNull(schedule.onIndexHint("a", 4, true));
+		assertTrue(schedule.update(START + 5 * MINUTE).isEmpty());
+		assertEquals(5, schedule.getIndexHint("a"));
+	}
+
+	@Test public void testNewHintDuringCheckChecksAgainAtOnce() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.add("a", START, false);
+		schedule.update(START);
+		assertEquals(State.CHECKING, schedule.onIndexHint("a", 7, true));
+		schedule.onCheckFinished("a", START + MINUTE);
+		assertEquals("a", schedule.update(START + 2 * MINUTE).startChecks.get(0));
+	}
+
+	/** A hint which is not newer than the fetched lists is kept, as start of the checks, but does not make a check urgent. */
+	@Test public void testHintWhichIsNotNew() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.add("a", START, false);
+		schedule.update(START);
+		schedule.onCheckFinished("a", START + MINUTE);
+		assertNull(schedule.onIndexHint("a", 3, false));
+		assertEquals(3, schedule.getIndexHint("a"));
+		assertTrue(schedule.update(START + 2 * MINUTE).isEmpty());
+	}
+
+	@Test public void testHintOfSubscribedIdentity() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.onPosted("a", START - DAY, START);
+		schedule.add("a", START, false);
+		schedule.update(START);
+		assertEquals(State.SUBSCRIBED, schedule.onIndexHint("a", 9, true));
+		assertTrue(schedule.update(START + MINUTE).isEmpty());
+	}
+
+	@Test public void testRemoveForgetsHint() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.onIndexHint("a", 9, true);
+		schedule.add("a", START, false);
+		schedule.remove("a");
+		assertEquals(-1, schedule.getIndexHint("a"));
+		schedule.add("a", START, true);
+		assertTrue(schedule.update(START).isEmpty()); // The spread first check, not an urgent one
+	}
+
+	@Test public void testNegativeHintIsIgnored() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		assertNull(schedule.onIndexHint("a", -1, true));
+		assertEquals(-1, schedule.getIndexHint("a"));
+	}
+
 }

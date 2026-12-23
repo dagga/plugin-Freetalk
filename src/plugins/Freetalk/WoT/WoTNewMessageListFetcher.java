@@ -9,6 +9,7 @@ import java.net.MalformedURLException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.Map;
 
 import plugins.Freetalk.FetchFailedMarker;
 import plugins.Freetalk.Freetalk;
@@ -572,18 +573,77 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		}
 	}
 	
-	/** Starts a {@link Check} of the given wanted identity, from the index after its latest fetched message list. */
+	/**
+	 * Starts a {@link Check} of the given wanted identity, from the index after its latest fetched message list, or from the index of
+	 * the latest message list which the identity published in WoT if that one is higher, see {@link #getStartIndex(WoTIdentity)}.
+	 */
 	private synchronized void startCheck(WoTIdentity identity) throws MalformedURLException {
 		final USK usk;
+		final long minEdition;
 		synchronized(mMessageManager) {
-			usk = USK.create(WoTMessageList.generateURI(identity, mMessageManager.getUnavailableNewMessageListIndex(identity)));
+			minEdition = mMessageManager.getUnavailableNewMessageListIndex(identity);
+			usk = USK.create(WoTMessageList.generateURI(identity, getStartIndex(identity)));
 		}
-		final Check check = new Check(identity.getID(), usk);
+		final Check check = new Check(identity.getID(), usk, minEdition);
 		mChecks.put(identity.getID(), check);
 		if(logDEBUG) Logger.debug(this, "Checking " + usk);
 		check.start();
 	}
 	
+	/**
+	 * Gets the index from which a {@link Check} looks for the new message lists of the given identity: the index after its latest
+	 * fetched message list, or the index of the latest message list which the identity published in WoT if that one is higher: The
+	 * lists before it may not be available anymore, a USK lookup cannot get past them. The lists between are fetched by the
+	 * {@link WoTOldMessageListFetcher} once the published one, or the one before it, was fetched.
+	 * Must be called while holding the locks of this fetcher and of the message manager.
+	 */
+	private long getStartIndex(WoTIdentity identity) {
+		return Math.max(mMessageManager.getUnavailableNewMessageListIndex(identity), mSchedule.getIndexHint(identity.getID()));
+	}
+
+	/**
+	 * Called by the identity manager after each poll of WoT with the index of the latest message list which each wanted identity
+	 * published in WoT, see {@link WoTIdentityManager#MESSAGE_LIST_INDEX_PROPERTY}. If the index is newer than the fetched message lists
+	 * of the identity, it is checked from that index at the next {@link #updateSchedule()}, before the other due checks, or its
+	 * subscription is told about the edition.
+	 * Must be called without holding the lock of the identity manager or of the message manager.
+	 *
+	 * @param indices Key = ID of the identity, value = the index which it published.
+	 */
+	public void onMessageListIndices(Map<String, Long> indices) {
+		int newCount = 0;
+		synchronized(this) {
+		synchronized(mIdentityManager) {
+		synchronized(mMessageManager) {
+			for(Map.Entry<String, Long> entry : indices.entrySet()) {
+				final String identityID = entry.getKey();
+				final long index = entry.getValue();
+				if(index <= mSchedule.getIndexHint(identityID))
+					continue; // Known already: only the changed ones are looked up in the database
+				try {
+					final WoTIdentity identity = mIdentityManager.getIdentity(identityID);
+					if(identity instanceof OwnIdentity)
+						continue;
+					final boolean isNew = index >= mMessageManager.getUnavailableNewMessageListIndex(identity);
+					final MessageListSubscriptionSchedule.State state = mSchedule.onIndexHint(identityID, index, isNew);
+					if(isNew)
+						++newCount;
+					if(state == MessageListSubscriptionSchedule.State.SUBSCRIBED) {
+						final USKRetriever retriever = mRequests.get(identityID);
+						if(retriever != null)
+							updateEditionHint(retriever, index);
+					}
+				} catch(NoSuchIdentityException e) {
+					// Not imported, for example because its nickname is invalid
+				}
+			}
+		}
+		}
+		}
+		if(newCount != 0 || logMINOR)
+			Logger.normal(this, "Message list indices published in WoT: " + indices.size() + ", newer than the fetched lists: " + newCount);
+	}
+
 	/**
 	 * A check of a wanted identity which did not post recently: a single USK lookup from the index after its latest fetched message list,
 	 * which ends when the node has searched, then the fetch of the latest edition if the lookup found one. Unlike a subscription, it
@@ -595,6 +655,13 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		
 		private final USK mUSK;
 		
+		/**
+		 * The lowest edition which the check fetches: the index after the latest fetched message list. The lookup starts from the
+		 * published index if it is higher, see {@link WoTNewMessageListFetcher#getStartIndex(WoTIdentity)}, and also probes the
+		 * edition before it: If the published list is not available anymore but the one before is, that one is fetched.
+		 */
+		private final long mMinEdition;
+		
 		/** Synchronized on the fetcher. */
 		private ClientGetState mLookup = null;
 		
@@ -604,9 +671,10 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		/** The edition which the lookup found. Synchronized on the fetcher. */
 		private long mEdition = -1;
 		
-		Check(String identityID, USK usk) {
+		Check(String identityID, USK usk, long minEdition) {
 			mIdentityID = identityID;
 			mUSK = usk;
+			mMinEdition = minEdition;
 		}
 		
 		/** Must be called while holding the lock of the fetcher. */
@@ -642,7 +710,7 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 			synchronized(WoTNewMessageListFetcher.this) {
 				if(!isRunning())
 					return;
-				if(edition >= mUSK.suggestedEdition) {
+				if(edition >= mMinEdition) {
 					if(logDEBUG) Logger.debug(WoTNewMessageListFetcher.this, "Check found edition " + edition + " of " + mUSK);
 					mEdition = edition;
 					final FetchContext fetchContext = mClient.getFetchContext();
@@ -719,8 +787,10 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		final long editionHint;
 		
 		synchronized(mMessageManager) { // Don't acquire the lock twice
+			// Not from the published index: The retriever ignores the editions below its start. The published one is a hint, which
+			// updateEditionHint() fetches if it exists.
 			usk = USK.create(WoTMessageList.generateURI(identity, mMessageManager.getUnavailableNewMessageListIndex(identity)));
-			editionHint = mMessageManager.getNewMessageListIndexEditionHint(identity);
+			editionHint = Math.max(mMessageManager.getNewMessageListIndexEditionHint(identity), mSchedule.getIndexHint(identity.getID()));
 		}
 			
 		final USKRetriever retriever = fetch(usk);

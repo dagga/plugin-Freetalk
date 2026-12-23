@@ -249,4 +249,41 @@ public final class WoTScoreSnapshotTest {
 	@Test(expected = FSParseException.class) public void testInvalidTrust() throws FSParseException {
 		new WoTScoreSnapshot().addReply("own1", reply("a", "1", "1000"));
 	}
+	/** The index which an identity published as WoT property, in the fields which WoT sends for each identity of the reply. */
+	@Test public void testMessageListIndex() throws FSParseException {
+		final SimpleFieldSet sfs = reply("a", "100", "null", "b", "0", "null", "c", "5", "null", "d", "5", "null", "e", "-5", "null");
+		sfs.putOverwrite("Properties0.Property0.Name", "Other");
+		sfs.putOverwrite("Properties0.Property0.Value", "x");
+		sfs.putOverwrite("Properties0.Property1.Name", WoTIdentityManager.MESSAGE_LIST_INDEX_PROPERTY);
+		sfs.putOverwrite("Properties0.Property1.Value", "42");
+		sfs.put("Properties0.Amount", 2);
+		// b published none
+		sfs.putOverwrite("Properties2.Property0.Name", WoTIdentityManager.MESSAGE_LIST_INDEX_PROPERTY);
+		sfs.putOverwrite("Properties2.Property0.Value", "not a number");
+		sfs.putOverwrite("Properties3.Property0.Name", WoTIdentityManager.MESSAGE_LIST_INDEX_PROPERTY);
+		sfs.putOverwrite("Properties3.Property0.Value", "-3");
+		sfs.putOverwrite("Properties4.Property0.Name", WoTIdentityManager.MESSAGE_LIST_INDEX_PROPERTY);
+		sfs.putOverwrite("Properties4.Property0.Value", "7");
+		sfs.putOverwrite("Identity5", "f");
+		sfs.putOverwrite("Score5", "5");
+		sfs.putOverwrite("Trust5", "null");
+		sfs.putOverwrite("Amount", "6");
+		sfs.putOverwrite("Properties5.Property0.Name", WoTIdentityManager.MESSAGE_LIST_INDEX_PROPERTY);
+		sfs.putOverwrite("Properties5.Property0.Value", Long.toString(Long.MAX_VALUE)); // Would overflow in fred
+
+		final WoTScoreSnapshot snapshot = new WoTScoreSnapshot();
+		snapshot.addReply("own1", sfs);
+		assertEquals(42, snapshot.getIdentityData("a").messageListIndex);
+		assertEquals(-1, snapshot.getIdentityData("b").messageListIndex);
+		assertEquals(-1, snapshot.getIdentityData("c").messageListIndex);
+		assertEquals(-1, snapshot.getIdentityData("d").messageListIndex);
+		assertEquals(7, snapshot.getIdentityData("e").messageListIndex);
+		assertEquals(-1, snapshot.getIdentityData("f").messageListIndex);
+
+		final HashMap<String, Long> expected = new HashMap<String, Long>();
+		expected.put("a", 42L);
+		// e published one, but no own identity wants its messages: not asked for
+		assertEquals(expected, snapshot.getMessageListIndices(snapshot.getWantedIdentityIDs()));
+	}
+
 }

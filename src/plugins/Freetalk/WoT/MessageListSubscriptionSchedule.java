@@ -37,6 +37,10 @@ import java.util.Random;
  * the order in which they are due, and a round takes about (number of dormant identities) &times; (average duration of a check) /
  * {@link #getMaxRunningChecks()}. A check is cancelled after {@link #getCheckTimeout()}.</li>
  * <li>An identity stays subscribed until its newest message is older than the active period.</li>
+ * <li>An identity which publishes in WoT the index of its latest message list, see {@link #onIndexHint(String, long, boolean)}, is
+ * checked at the next update when that index is newer than the lists already fetched, before the other due checks: This finds the
+ * lists of an author who posted, also when its first lists are not available anymore, which a lookup from index 0 cannot get past.
+ * </li>
  * </ul>
  *
  * This class holds the state only, it does not fetch anything and does not depend on the node, so that it can be unit tested. It is
@@ -93,6 +97,21 @@ final class MessageListSubscriptionSchedule {
 	private final HashMap<String, Long> mNextCheckTimes = new HashMap<String, Long>();
 
 	/**
+	 * The index of the latest message list which each identity published in WoT, see {@link #onIndexHint(String, long, boolean)}. Also
+	 * for identities which are not wanted yet: The identity manager tells the hints before the fetcher adds the identities.
+	 */
+	private final HashMap<String, Long> mIndexHints = new HashMap<String, Long>();
+
+	/**
+	 * The identities whose hint is newer than their fetched message lists and which were not checked from it yet: Their next check is
+	 * due at once, before the other due checks.
+	 */
+	private final HashSet<String> mUrgentChecks = new HashSet<String>();
+
+	/** The due time of an urgent check, see {@link #mUrgentChecks}: before any other. */
+	private static final long URGENT = Long.MIN_VALUE;
+
+	/**
 	 * @param activePeriod An identity whose newest message is at most this old gets a permanent subscription.
 	 * @param checkPeriod Each dormant identity is checked once per this period.
 	 * @param checkTimeout A check which runs longer than this is cancelled.
@@ -135,8 +154,43 @@ final class MessageListSubscriptionSchedule {
 	void add(String identityID, long now, boolean spreadFirstCheck) {
 		if(getState(identityID) != null)
 			return;
+		if(mUrgentChecks.contains(identityID)) {
+			mNextCheckTimes.put(identityID, URGENT);
+			return;
+		}
 		final long delay = spreadFirstCheck ? (long)(mRandom.nextDouble() * mCheckPeriod) : 0;
 		mNextCheckTimes.put(identityID, now + delay);
+	}
+
+	/**
+	 * Tells the index of the latest message list which the given identity published in WoT. May be called for identities which are not
+	 * wanted yet. Does nothing if the identity published the same index or a higher one before.
+	 *
+	 * @param isNew True if the index is newer than the message lists of the identity which were fetched: Its next check is due at once,
+	 *     before the other due checks, also if it is added later, and starts from that index, see {@link #getIndexHint(String)}.
+	 * @return The state of the identity if the hint is new, so a subscribed identity can be told the new edition, null if the hint is
+	 *     not new or the identity is not wanted.
+	 */
+	State onIndexHint(String identityID, long index, boolean isNew) {
+		final Long previous = mIndexHints.get(identityID);
+		if(index < 0 || (previous != null && previous >= index))
+			return null;
+		mIndexHints.put(identityID, index);
+		if(!isNew)
+			return null;
+		final State state = getState(identityID);
+		if(state != State.SUBSCRIBED)
+			mUrgentChecks.add(identityID);
+		if(state == State.WAITING)
+			mNextCheckTimes.put(identityID, URGENT);
+		// CHECKING: onCheckFinished() makes the next check due at once
+		return state;
+	}
+
+	/** @return The index of the latest message list which the identity published in WoT, or -1 if it did not publish one. */
+	long getIndexHint(String identityID) {
+		final Long result = mIndexHints.get(identityID);
+		return result != null ? result : -1;
 	}
 
 	/**
@@ -149,6 +203,8 @@ final class MessageListSubscriptionSchedule {
 		mRunningChecks.remove(identityID);
 		mNextCheckTimes.remove(identityID);
 		mNewestMessageDates.remove(identityID);
+		mIndexHints.remove(identityID);
+		mUrgentChecks.remove(identityID);
 		return state;
 	}
 
@@ -175,10 +231,13 @@ final class MessageListSubscriptionSchedule {
 			mNewestMessageDates.put(identityID, date);
 	}
 
-	/** Tells that the check of the given identity ended, whatever its result. Its next check is one check period later. */
+	/**
+	 * Tells that the check of the given identity ended, whatever its result. Its next check is one check period later, or at once if
+	 * the identity published a newer hint meanwhile, see {@link #onIndexHint(String, long, boolean)}.
+	 */
 	void onCheckFinished(String identityID, long now) {
 		if(mRunningChecks.remove(identityID) != null)
-			mNextCheckTimes.put(identityID, now + mCheckPeriod);
+			mNextCheckTimes.put(identityID, mUrgentChecks.contains(identityID) ? URGENT : now + mCheckPeriod);
 	}
 
 	/** @return True if the newest known message of the given identity is at most the active period old. */
@@ -218,6 +277,7 @@ final class MessageListSubscriptionSchedule {
 			final String identityID = entry.getKey();
 			if(postedRecently(identityID, now)) {
 				mNextCheckTimes.remove(identityID);
+				mUrgentChecks.remove(identityID); // The subscription starts from the hint
 				mSubscribed.add(identityID);
 				changes.subscribe.add(identityID);
 			} else if(entry.getValue() <= now)
@@ -233,6 +293,7 @@ final class MessageListSubscriptionSchedule {
 			if(mRunningChecks.size() >= mMaxRunningChecks)
 				break;
 			mNextCheckTimes.remove(entry.getKey());
+			mUrgentChecks.remove(entry.getKey());
 			mRunningChecks.put(entry.getKey(), now);
 			changes.startChecks.add(entry.getKey());
 		}

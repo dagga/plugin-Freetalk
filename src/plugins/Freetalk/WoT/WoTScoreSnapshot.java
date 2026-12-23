@@ -40,10 +40,20 @@ public final class WoTScoreSnapshot {
 		 * published an invalid one in its first inserts, until it publishes a valid one.
 		 */
 		public final String nickname;
+		/**
+		 * The index of the latest message list which the identity published in WoT, see
+		 * {@link WoTIdentityManager#MESSAGE_LIST_INDEX_PROPERTY}, or -1 if it did not publish a valid one.
+		 */
+		public final long messageListIndex;
 
 		IdentityData(final String requestURI, final String nickname) {
+			this(requestURI, nickname, -1);
+		}
+
+		IdentityData(final String requestURI, final String nickname, final long messageListIndex) {
 			this.requestURI = requestURI;
 			this.nickname = nickname;
+			this.messageListIndex = messageListIndex;
 		}
 
 		/** Whether the identity can be imported, see {@link #nickname}. */
@@ -161,11 +171,50 @@ public final class WoTScoreSnapshot {
 			} catch(NumberFormatException e) {
 				throw new FSParseException("Invalid score or trust of identity " + identityID, e);
 			}
-			mIdentities.put(identityID, new IdentityData(reply.get("RequestURI" + idx), reply.get("Nickname" + idx)));
+			mIdentities.put(identityID, new IdentityData(reply.get("RequestURI" + idx), reply.get("Nickname" + idx),
+				parseMessageListIndex(reply, idx)));
 		}
 
 		if(idx != amount)
 			throw new FSParseException("Parsed identity count does not match expected amount: expected: " + amount + "; actual amount: " + idx);
+	}
+
+	/**
+	 * Gets the index which the identity number {@code idx} of the reply published as {@link WoTIdentityManager#MESSAGE_LIST_INDEX_PROPERTY},
+	 * from the fields {@code Properties<idx>.Property<j>.Name} and {@code .Value} which WoT sends for each identity of the reply. The
+	 * identity chose the value: an invalid one, or one above {@link Integer#MAX_VALUE}, is ignored.
+	 *
+	 * @return The index, or -1 if the identity did not publish a valid one.
+	 */
+	static long parseMessageListIndex(final SimpleFieldSet reply, final int idx) {
+		for(int j = 0; ; j++) {
+			final String name = reply.get("Properties" + idx + ".Property" + j + ".Name");
+			if(name == null)
+				return -1;
+			if(!name.equals(WoTIdentityManager.MESSAGE_LIST_INDEX_PROPERTY))
+				continue;
+			try {
+				final long index = Long.parseLong(reply.get("Properties" + idx + ".Property" + j + ".Value"));
+				// fred adds small numbers to the editions of a USK: a huge index would overflow there
+				return index >= 0 && index <= Integer.MAX_VALUE ? index : -1;
+			} catch(NumberFormatException e) {
+				return -1;
+			}
+		}
+	}
+
+	/**
+	 * Gets the index of the latest message list which each of the given identities published in WoT, see
+	 * {@link IdentityData#messageListIndex}. The identities which did not publish one are not in the result.
+	 */
+	public HashMap<String, Long> getMessageListIndices(final Set<String> identityIDs) {
+		final HashMap<String, Long> result = new HashMap<String, Long>();
+		for(String identityID : identityIDs) {
+			final IdentityData identity = mIdentities.get(identityID);
+			if(identity != null && identity.messageListIndex >= 0)
+				result.put(identityID, identity.messageListIndex);
+		}
+		return result;
 	}
 
 	/**

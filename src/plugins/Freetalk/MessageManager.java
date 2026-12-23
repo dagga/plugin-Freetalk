@@ -105,6 +105,23 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	
 	public static final int MAXIMAL_MESSAGELIST_FETCH_RETRY_DELAY_AT_RETRY_COUNT = (int)(Math.log(MAXIMAL_MESSAGELIST_FETCH_RETRY_DELAY / MINIMAL_MESSAGELIST_FETCH_RETRY_DELAY) / Math.log(2));
 	
+	/**
+	 * After this number of retries of a {@link Message} or {@link MessageList} fetch, if the latest one failed with
+	 * {@link FetchFailedMarker.Reason#DataNotFound}, the data is considered lost: The fetch is not retried anymore, see
+	 * {@link FetchFailedMarker#isLost()}.
+	 * 
+	 * Many old message lists and messages fell out of the network for good. They were retried every
+	 * {@link #MAXIMAL_MESSAGELIST_FETCH_RETRY_DELAY} forever: one request each, the ghost list of a message list deleted and stored
+	 * again, a message back on the fetch queue until the fetch failed again.
+	 * 
+	 * A retry happens at the earliest when the delay computed at the previous failure has passed, so with the default delays the 8
+	 * failures until a fetch is lost span at least 4 + 8 + 16 + 32 + 64 + 168 + 168 hours, more than 19 days, of which the last three
+	 * are one week apart: A node which is badly connected for a few days does not lose data which is still in the network. Failures for
+	 * other reasons are retried as before: A list or a message which failed to parse exists, a new version of Freetalk may parse it.
+	 * Existing markers keep their number of retries, so the fetches which have been failing for weeks are lost at their next failure.
+	 */
+	public static final int DATA_NOT_FOUND_RETRIES_UNTIL_LOST = 7;
+	
 	/** Null in unit tests. */
 	protected final TrivialTicker mTicker;
 	private final Random mRandom;
@@ -953,7 +970,8 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 					failedMarker.storeWithoutCommit();
 				
 					
-					Logger.normal(this, "Marked message as download failed with reason " + reason + " (next retry is at " + failedMarker.getDateOfNextRetry()
+					Logger.normal(this, "Marked message as download failed with reason " + reason + " ("
+							+ (failedMarker.isLost() ? "lost, not retried anymore" : "next retry is at " + failedMarker.getDateOfNextRetry())
 							+ ", number of retries: " + failedMarker.getNumberOfRetries() + "): "
 							+  messageReference.getURI());
 				}
@@ -971,6 +989,9 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	protected Date calculateDateOfNextMessageFetchRetry(FetchFailedMarker.Reason reason, Date now, int numberOfRetries) {
 		switch(reason) {
 			case DataNotFound:
+				if(numberOfRetries >= DATA_NOT_FOUND_RETRIES_UNTIL_LOST)
+					return new Date(FetchFailedMarker.DATE_OF_NEXT_RETRY_IF_LOST);
+				// Fall through
 			// TODO: Optimization: Once we are sure that parsing failures do not happen randomly, set retry to a very high delay or limit to 3 retries or so....
 			case ParsingFailed:
 				// We need this check to prevent overflow causing negative Dates :)
@@ -987,6 +1008,9 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	protected Date calculateDateOfNextMessageListFetchRetry(FetchFailedMarker.Reason reason, Date now, int numberOfRetries) {
 		switch(reason) {
 			case DataNotFound:
+				if(numberOfRetries >= DATA_NOT_FOUND_RETRIES_UNTIL_LOST)
+					return new Date(FetchFailedMarker.DATE_OF_NEXT_RETRY_IF_LOST);
+				// Fall through
 			// TODO: Optimization: Once we are sure that parsing failures do not happen randomly, set retry to a very high delay or limit to 3 retries or so....
 			case ParsingFailed:
 				// We need this check to prevent overflow causing negative Dates :)
@@ -1056,7 +1080,8 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	 * lookups for each identity with statistics, and deletes nothing.
 	 * 
 	 * The ghost lists below a fetched list stay: They mark old lists which fell out of the network, and are retried when their marker
-	 * expires. The ghost lists of the other reasons stay too: Their list exists.
+	 * expires, unless the list is lost, see {@link #DATA_NOT_FOUND_RETRIES_UNTIL_LOST}. The ghost lists of the other reasons stay too:
+	 * Their list exists.
 	 * 
 	 * Called by {@link Freetalk} at startup, before the fetchers start.
 	 * 
@@ -1908,6 +1933,31 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		final Query query = db.query();
 		query.constrain(MessageList.MessageReference.class);
 		query.constrain(OwnMessageList.OwnMessageReference.class).not();
+		return query.execute().size();
+	}
+
+	/**
+	 * Counts the message list fetches which Freetalk gave up, see {@link FetchFailedMarker#isLost()}: Their ghost lists are counted by
+	 * {@link #countNonOwnMessageLists()} too.
+	 */
+	public final synchronized int countLostMessageLists() {
+		return countLostFetches(MessageList.MessageListFetchFailedMarker.class);
+	}
+	
+	/**
+	 * Counts the message fetches which Freetalk gave up, see {@link FetchFailedMarker#isLost()}: Like
+	 * {@link #countNonOwnMessageListMessageReferences()}, it counts a message once for each message list which lists it. They are not
+	 * on the fetch queue.
+	 */
+	public final synchronized int countLostMessages() {
+		return countLostFetches(MessageList.MessageFetchFailedMarker.class);
+	}
+	
+	/** Uses the index of the date of the next retry, see {@link FetchFailedMarker#DATE_OF_NEXT_RETRY_IF_LOST}. */
+	private int countLostFetches(final Class<? extends FetchFailedMarker> markerClass) {
+		final Query query = db.query();
+		query.constrain(markerClass);
+		query.descend("mDateOfNextRetry").constrain(new Date(FetchFailedMarker.DATE_OF_NEXT_RETRY_IF_LOST)).smaller().not();
 		return query.execute().size();
 	}
 

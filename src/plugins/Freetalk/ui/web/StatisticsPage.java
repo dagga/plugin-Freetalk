@@ -45,8 +45,10 @@ public final class StatisticsPage extends WebPageImpl {
 			HTMLNode statsbox = addContentBox(l10n().getString("StatisticsPage.MessageListStatistics.Title"));
 			statsbox.addChild("p", l10n().getString("StatisticsPage.MessageListStatistics.MessageListEditionSum") + " " + computeMessageListEditionSum());
 			statsbox.addChild("p", l10n().getString("StatisticsPage.MessageListStatistics.FetchedMessageListCount") + " " + messageManager.countNonOwnMessageLists());
+			statsbox.addChild("p", l10n().getString("StatisticsPage.MessageListStatistics.LostMessageListCount") + " " + messageManager.countLostMessageLists());
 			statsbox.addChild("p", l10n().getString("StatisticsPage.MessageListStatistics.KnownMessageCount") + " " + messageManager.countNonOwnMessageListMessageReferences());
 			statsbox.addChild("p", l10n().getString("StatisticsPage.MessageListStatistics.MessageFetchQueueSize") + " " + messageManager.notDownloadedMessageIterator().size());
+			statsbox.addChild("p", l10n().getString("StatisticsPage.MessageListStatistics.LostMessageCount") + " " + messageManager.countLostMessages());
 		
 		}
 		

@@ -5,6 +5,22 @@ your node ("Load a plugin from Freenet") with its key. The changes are listed in
 archives are for reading and comparing. To build a release, use a git clone of its tag: the Gradle build
 needs git.
 
+## 0.3 (2026-12-24)
+
+A new user finds the recent messages of the other authors: Freetalk publishes the index of the latest
+message list of each own identity in WoT (#152), and looks for the lists of the others from that index
+or from the one a reply refers to (#153), instead of from index 0. Message lists and messages not found
+8 times over at least 19 days are no longer retried (#154). The database format stays 4, see
+CHANGELOG.md.
+
+| File | SHA-256 | Hyphanet |
+|---|---|---|
+| Freetalk-0.3.jar (plugin) | `7e90df7313c77006f37a4c14bc1666ff3d23a3af4390d126c9ece37de47bc21f` | `CHK@joV970JnshxUPI-5w6YtoDbJG2RaBr2~pOMZ7KJNqeo,ho-kt~A1GqOafK59ddoXziss1MhjEtv~raIpgo~o7gc,AAMC--8/Freetalk-0.3.jar` |
+| Freetalk-0.3-src.zip (sources) | `b231968f560b750e0a5e271a5b55c9941bdf9deeab568fbbd0ac76e8607d9327` | `CHK@WpU-XPgRV2MT7w5u6vUYYERCJkWDNvQcdC7x21aHKQQ,FU0GPgCt7maP8br6dsRwAuGQTYeQcI2u07U2K0ncNs8,AAMC--8/Freetalk-0.3-src.zip` |
+| Freetalk-0.2-to-0.3.diff.zip (diff from 0.2) | `d460e82d22334935729ed95e407b482ab02aacd3272a5b767896791e1081561c` | `CHK@UOFIaXzLK8T-tjkTU29DXu~OgW73qdPzl2fuJ5JVUH8,HLpU5u2cxHsoPuMgl74wrEmbfS9j5F2S3QIWSoSAXWc,AAMC--8/Freetalk-0.2-to-0.3.diff.zip` |
+
+Tag `v0.3` (`77c253fd`). Diff from 0.2: 20 files changed, 1313 insertions(+), 19 deletions(-).
+
 ## 0.2 (2026-12-16)
 
 Messages are written in Markdown instead of BBCode (#121): headings, lists, tables, links, footnotes and

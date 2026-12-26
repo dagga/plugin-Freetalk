@@ -5,7 +5,6 @@ package plugins.Freetalk.tasks;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 import freenet.keys.FreenetURI;
@@ -16,7 +15,7 @@ import plugins.Freetalk.SubscribedBoard;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
 
 /** Tests the boards to which a new own identity is subscribed. */
-public final class SubscribeToTestBoardTaskTest extends DatabaseBasedTest {
+public final class SubscribeToDefaultBoardsTaskTest extends DatabaseBasedTest {
 
 	private WoTOwnIdentity addOwnIdentity(boolean autoSubscribe) throws Exception {
 		final FreenetURI requestURI = new FreenetURI(
@@ -45,12 +44,12 @@ public final class SubscribeToTestBoardTaskTest extends DatabaseBasedTest {
 		mFreetalk.getMessageManager().getOrCreateBoard("eng.other");
 		final WoTOwnIdentity identity = addOwnIdentity(false);
 		mFreetalk.getTaskManager().run();
-		assertEquals(Collections.singletonList(MessageManager.TEST_BOARD), getSubscriptions(identity));
+		assertEquals(Arrays.asList("eng.freenet", "eng.freenet.freetalk", "mul.test"), getSubscriptions(identity));
 
 		// The user does not want it: It must not come back
-		mFreetalk.getMessageManager().unsubscribeFromBoard(identity, MessageManager.TEST_BOARD);
+		mFreetalk.getMessageManager().unsubscribeFromBoard(identity, "mul.test");
 		mFreetalk.getTaskManager().run();
-		assertEquals(Collections.emptyList(), getSubscriptions(identity));
+		assertEquals(Arrays.asList("eng.freenet", "eng.freenet.freetalk"), getSubscriptions(identity));
 	}
 
 	/** The start page offers to choose languages while there are no messages yet. */
@@ -72,7 +71,7 @@ public final class SubscribeToTestBoardTaskTest extends DatabaseBasedTest {
 		mFreetalk.getTaskManager().run();
 		final List<String> subscriptions = getSubscriptions(identity);
 		assertEquals(MessageManager.DEFAULT_BOARDS.length, subscriptions.size());
-		assertTrue(subscriptions.containsAll(Arrays.asList(MessageManager.TEST_BOARD, "eng.freenet")));
+		assertTrue(subscriptions.containsAll(MessageManager.DEFAULT_SUBSCRIPTIONS));
 	}
 
 }

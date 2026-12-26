@@ -86,8 +86,8 @@
 }
 
 /*
- * A list, used by SelectBoardsPage: a table with a line below its header, and every second row slightly darker, or lighter on a dark
- * theme. "main-cell" takes the width which the others leave. On a small screen each row is a block, see the end of this file.
+ * A list, used by BoardsPage and SelectBoardsPage: a table with a line below its header, and every second row slightly darker, or
+ * lighter on a dark theme. "main-cell" takes the width which the others leave. On a small screen each row is a block, see the end of this file.
  * Some themes, for example winterfacey, make tables scroll and do not let their text wrap.
  */
 .freetalk .list-table {
@@ -143,6 +143,17 @@
 	white-space: nowrap;
 }
 
+/* BoardsPage: the date of the latest message, below it its subject and its author */
+.freetalk .list-table .latest-cell {
+	min-width: 20em;
+	overflow-wrap: anywhere;
+}
+
+/* The author: not cut after "by" */
+.freetalk .list-table .latest-cell .secondary {
+	display: inline-block;
+}
+
 .freetalk .list-table form, .freetalk .list-table form div {
 	display: inline;
 	margin: 0;
@@ -152,7 +163,7 @@
 	font-size: 1.05em;
 }
 
-.freetalk .list-table .name.subscribed {
+.freetalk .list-table .unread {
 	font-weight: bold;
 }
 
@@ -165,6 +176,19 @@
 .freetalk .secondary {
 	font-size: 0.9em;
 	opacity: 0.8;
+}
+
+/* Welcome: the Freetalk address is one long word */
+.freetalk .newsreader-help {
+	overflow-wrap: anywhere;
+}
+
+/* The version of Freetalk at the bottom of each page */
+.freetalk .version {
+	margin: 1em 0.6em;
+	font-size: 0.8em;
+	text-align: right;
+	opacity: 0.65;
 }
 
 /* SelectBoardsPage: the search and the links which choose what is shown */
@@ -234,38 +258,6 @@
 }
 
 .freetalk * .messages .messages-table .failure-reason {
-	text-align: center;
-}
-
-/* BoardsPage */
-
-.freetalk * .boards-table .language-cell {
-	text-align: left;
-	white-space: nowrap;
-}
-
-.freetalk * .boards-table .name-cell {
-	text-align: left;
-	word-wrap: break-word;
-	word-break: break-all; 
-	overflow: hidden;
-	max-width: 400px;
-}
-
-.freetalk * .boards-table .latest-message-cell {
-	text-align: center;
-	white-space: nowrap;
-}
-
-.freetalk * .boards-table .message-count-cell {
-	text-align: center;
-}
-
-.freetalk * .boards-table .unread-count-cell {
-	text-align: center;
-}
-
-.freetalk * .boards-table .unread-count-0-cell {
 	text-align: center;
 }
 
@@ -793,12 +785,11 @@
 }
 
 /*
- * BoardPage, BoardsPage: each row of the list is a block, the title or name on its own line, the other cells after it with the header
- * of their column, see WebPageImpl.setColumnLabel().
+ * BoardPage: each row of the list is a block, the title on its own line, the other cells after it with the header of their column, see
+ * WebPageImpl.setColumnLabel().
  */
 @media (max-width: 40em) {
-	.freetalk .threads .threads-table, .freetalk .threads .threads-table tbody, .freetalk .threads .threads-table tr,
-	.freetalk .boards .boards-table, .freetalk .boards .boards-table tbody, .freetalk .boards .boards-table tr {
+	.freetalk .threads .threads-table, .freetalk .threads .threads-table tbody, .freetalk .threads .threads-table tr {
 		display: block;
 		width: auto;
 	}
@@ -808,7 +799,7 @@
 	}
 
 	/* Hidden, but still read by screen readers */
-	.freetalk .threads .threads-table thead, .freetalk .boards .boards-table thead {
+	.freetalk .threads .threads-table thead {
 		position: absolute;
 		width: 1px;
 		height: 1px;
@@ -816,7 +807,7 @@
 		clip: rect(0 0 0 0);
 	}
 
-	.freetalk .threads .threads-table tr, .freetalk .threads .threads-table tr.thread-row, .freetalk .boards .boards-table tr {
+	.freetalk .threads .threads-table tr, .freetalk .threads .threads-table tr.thread-row {
 		height: auto;
 		padding: 0.4em 0;
 		border-bottom-style: solid;
@@ -824,7 +815,7 @@
 		border-bottom-color: rgba(128, 128, 128, 0.5);
 	}
 
-	.freetalk .threads .threads-table td, .freetalk .boards .boards-table td, .freetalk .boards .boards-table th {
+	.freetalk .threads .threads-table td {
 		display: inline-block;
 		border-style: none;
 		padding: 0 1em 0 0;
@@ -833,8 +824,7 @@
 		background: transparent;
 	}
 
-	.freetalk .threads .threads-table .title-read, .freetalk .threads .threads-table .title-unread,
-	.freetalk .boards .boards-table .name-cell {
+	.freetalk .threads .threads-table .title-read, .freetalk .threads .threads-table .title-unread {
 		display: block;
 		max-width: none;
 		word-break: normal;
@@ -842,7 +832,7 @@
 		word-wrap: break-word;
 	}
 
-	.freetalk .threads .threads-table [data-label]::before, .freetalk .boards .boards-table [data-label]::before {
+	.freetalk .threads .threads-table [data-label]::before {
 		content: attr(data-label) ": ";
 		font-weight: normal;
 	}
@@ -878,6 +868,11 @@
 	.freetalk .list-table tbody .main-cell {
 		display: block;
 		width: auto;
+	}
+
+	.freetalk .list-table tbody .latest-cell {
+		display: block;
+		min-width: 0;
 	}
 
 	.freetalk .list-table [data-label]::before {

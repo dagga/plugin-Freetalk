@@ -154,7 +154,7 @@ public final class Configuration extends Persistent {
 	public synchronized void storeAndCommit() {
 		synchronized(Persistent.transactionLock(mDB)) {
 			try {
-				// checkedActivate(4); // We fully activate the Config object when obtaining it from the database so we don't need this.
+				checkedActivate(4);
 				mDB.storeCollection(mStringParams, 3);
 				mDB.storeCollection(mIntParams, 3);
 				checkedStore();
@@ -167,12 +167,12 @@ public final class Configuration extends Persistent {
 	}
 	
 	public int getDatabaseFormatVersion() {
-		// checkedActivate(1); // We fully activate the Config object when obtaining it from the database so we don't need this.
+		checkedActivate(4);
 		return mDatabaseFormatVersion;
 	}
 	
 	protected void setDatabaseFormatVersion(int newVersion) {
-		// checkedActivate(1); // We fully activate the Config object when obtaining it from the database so we don't need this.
+		checkedActivate(4);
 		if(newVersion <= mDatabaseFormatVersion)
 			throw new RuntimeException("mDatabaseFormatVersion==" + mDatabaseFormatVersion + "; newVersion==" + newVersion);
 		
@@ -213,7 +213,7 @@ public final class Configuration extends Persistent {
 	 */
 	public synchronized void set(String key, String value) {
 		IfNull.thenThrow(key, "Key");
-		// checkedActivate(4); // We fully activate the Config object when obtaining it from the database so we don't need this.
+		checkedActivate(4);
 		if(value != null)
 			mStringParams.put(key, value);
 		else
@@ -228,7 +228,7 @@ public final class Configuration extends Persistent {
 	 */
 	public synchronized void set(String key, boolean value) {
 		IfNull.thenThrow(key, "Key");
-		// checkedActivate(4); // We fully activate the Config object when obtaining it from the database so we don't need this.
+		checkedActivate(4);
 	    mStringParams.put(key, Boolean.toString(value));
 	}
 	
@@ -240,7 +240,7 @@ public final class Configuration extends Persistent {
 	 */
 	public synchronized void set(String key, int value) {
 		IfNull.thenThrow(key, "Key");
-		// checkedActivate(4); // We fully activate the Config object when obtaining it from the database so we don't need this.
+		checkedActivate(4);
 		mIntParams.put(key, value);
 	}
 
@@ -248,7 +248,7 @@ public final class Configuration extends Persistent {
 	 * Gets a String configuration parameter.
 	 */
 	public synchronized String getString(String key) {
-		// checkedActivate(4); // We fully activate the Config object when obtaining it from the database so we don't need this.
+		checkedActivate(4);
 		return mStringParams.get(key);
 	}
 	
@@ -256,7 +256,7 @@ public final class Configuration extends Persistent {
 	 * Gets an Integer configuration parameter.
 	 */
 	public synchronized int getInt(String key) {
-		// checkedActivate(4); // We fully activate the Config object when obtaining it from the database so we don't need this.
+		checkedActivate(4);
 		return mIntParams.get(key);
 	}
 	
@@ -264,7 +264,7 @@ public final class Configuration extends Persistent {
 	 * Gets a boolean configuration parameter.
 	 */
 	public synchronized boolean getBoolean(String key) {
-		// checkedActivate(4); // We fully activate the Config object when obtaining it from the database so we don't need this.
+		checkedActivate(4);
 	    return Boolean.valueOf( mStringParams.get(key) );
 	}
 
@@ -279,7 +279,7 @@ public final class Configuration extends Persistent {
 	 * Check wheter a String config parameter exists.
 	 */
 	public synchronized boolean containsString(String key) {
-		// checkedActivate(4); // We fully activate the Config object when obtaining it from the database so we don't need this.
+		checkedActivate(4);
 		return mStringParams.containsKey(key);
 	}
 	
@@ -287,7 +287,7 @@ public final class Configuration extends Persistent {
 	 * Check wheter an Integer config parameter exists.
 	 */
 	public synchronized boolean containsInt(String key) {
-		// checkedActivate(4); // We fully activate the Config object when obtaining it from the database so we don't need this.
+		checkedActivate(4);
 		return mIntParams.containsKey(key);
 	}
 
@@ -307,7 +307,7 @@ public final class Configuration extends Persistent {
 		 * from the configuration.
 		 */
 		
-		// checkedActivate(4); // We fully activate the Config object when obtaining it from the database so we don't need this.
+		checkedActivate(4);
 		
 		// TODO: there is a null pointer somewhere in here. i don't have the
 		// time for fixing it right now
@@ -330,7 +330,7 @@ public final class Configuration extends Persistent {
 		 * from the configuration.
 		 */
 		
-		// checkedActivate(4); // We fully activate the Config object when obtaining it from the database so we don't need this.
+		checkedActivate(4);
 		
 		// TODO: there is a null pointer somewhere in here. i don't have the
 		// time for fixing it right now

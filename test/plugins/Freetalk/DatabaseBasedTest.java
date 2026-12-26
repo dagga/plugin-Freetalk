@@ -36,7 +36,7 @@ import freenet.crypt.DummyRandomSource;
 @Ignore("Is abstract.")
 public abstract class DatabaseBasedTest extends TestCase {
 
-	private static final boolean USE_H2 = "h2".equals(System.getProperty("FT_test_database"));
+	private static final boolean USE_H2 = !"db4o".equals(System.getProperty("FT_test_database"));
 
 	protected Freetalk mFreetalk;
 
@@ -60,7 +60,7 @@ public abstract class DatabaseBasedTest extends TestCase {
 	/**
 	 * Creates the Freetalk of the test, which opens the database, and creates the database if it does not exist. All instances which use
 	 * the database of the test are created here: Override this, and {@link #getDatabaseFiles()}, to run a test with a different
-	 * implementation of {@link Database}. The default one is {@link H2Database} if the system property "FT_test_database" is "h2".
+	 * implementation of {@link Database}. The default one is {@link H2Database}, or db4o if the system property "FT_test_database" is "db4o".
 	 */
 	protected Freetalk openFreetalk(String databaseFilename) {
 		return USE_H2 ? openFreetalkWithH2(databaseFilename) : new Freetalk(databaseFilename);

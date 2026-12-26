@@ -26,8 +26,11 @@ public interface Database {
 	Query query();
 
 	/**
-	 * Stores the current values of the fields of the object, whether it is stored already or not. The objects to which it refers are not
-	 * updated, they must be stored separately. Collections must be stored with {@link #storeCollection(Object, int)} before.
+	 * Stores the current values of the fields of the object, whether it is stored already or not. An object which was deleted can be stored
+	 * again. Collections must be stored with {@link #storeCollection(Object, int)} before.
+	 *
+	 * The objects to which it refers are stored too if they are not stored yet, and so on. Changes of those which are stored already must be
+	 * stored separately: It is undefined whether this function stores them.
 	 */
 	void store(Object object);
 
@@ -39,7 +42,10 @@ public interface Database {
 	 */
 	void storeCollection(Object collection, int depth);
 
-	/** Deletes the object. The objects to which it refers are not deleted. The fields which refer to it will be read as null. */
+	/**
+	 * Deletes the object. The objects to which it refers are not deleted. After the commit, the fields which refer to it are null for queries
+	 * and when they are read from the database. The objects in memory are not changed: Neither the deleted one nor those which refer to it.
+	 */
 	void delete(Object object);
 
 	/** Deletes a collection which was stored with {@link #storeCollection(Object, int)}. */
@@ -56,7 +62,10 @@ public interface Database {
 	/** @return True if the object is stored, including the uncommitted changes. */
 	boolean isStored(Object object);
 
-	/** @return The ID of the object in the database, or 0 if it is not stored. Not constant forever: It can change when Freetalk restarts. */
+	/**
+	 * @return The ID of the object in the database, or 0 if it is not stored. Not constant forever: It can change when Freetalk restarts.
+	 *     Undefined if the object was deleted, but this was not committed yet: Use {@link #isStored(Object)}.
+	 */
 	long getID(Object object);
 
 	/** Must be called while holding the lock {@link Persistent#transactionLock(Database)}. */
@@ -64,7 +73,9 @@ public interface Database {
 
 	/**
 	 * Undoes all changes since the last commit. Must be called while holding the lock {@link Persistent#transactionLock(Database)}.
-	 * The objects which were changed must be obtained from the database again.
+	 *
+	 * The objects in memory are not changed: While an object is in use, queries still return it with the values which were rolled back. It has
+	 * the stored values again if it is not in use anymore, and then obtained from the database again.
 	 */
 	void rollback();
 

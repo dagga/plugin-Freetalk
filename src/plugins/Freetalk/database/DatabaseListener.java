@@ -8,7 +8,7 @@ public interface DatabaseListener {
 
 	/**
 	 * Called before an object is stored, whether it is stored already or not. If this throws, the object is not stored, and the exception is
-	 * passed to the caller of {@link Database#store(Object)}.
+	 * passed to the caller of {@link Database#store(Object)}. Not called for the objects which are stored because the object refers to them.
 	 */
 	default void beforeStore(Object object) { }
 

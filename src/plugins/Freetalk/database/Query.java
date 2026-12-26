@@ -27,10 +27,13 @@ public interface Query {
 	/** @return A query for the field with the given name, of the class of this query or of the class to which its field refers. */
 	Query descend(String fieldName);
 
-	/** Sorts by the field on which this is called. */
+	/**
+	 * Sorts by the field on which this is called. Strings are sorted as by {@link String#compareTo(String)} if they are ASCII. The order of
+	 * other Strings, of equal values and of null is undefined.
+	 */
 	Query orderAscending();
 
-	/** Sorts by the field on which this is called. */
+	/** The reverse of {@link #orderAscending()}. */
 	Query orderDescending();
 
 	<Type> ObjectSet<Type> execute();

@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * The result of a {@link Query}: The matching objects at the time of {@link Query#execute()}. Their fields are read when they are obtained
- * from this set.
+ * from this set. The objects whose deletion was committed since then are skipped, {@link #size()} still counts them.
  *
  * It can be processed with {@link #hasNext()} and {@link #next()}, or with for() which always starts at the first object.
  */

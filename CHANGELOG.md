@@ -38,6 +38,9 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   first, and the list can be sorted by the number of messages or by the latest message.
 - **Your boards:** the list shows the description of each board, and the subject and author of its latest
   message. The names of boards with unread messages are bold and marked (#175).
+- **Start page:** it begins with your boards. Below them is what to enter in a newsreader, with your own
+  address. The messages waiting to be sent are those of the identity which is logged in, with a link to
+  the outbox (#175).
 - **New board:** the languages which boards use already are at the top of the list, then about 160 others. A
   link shows all of them (#175).
 - New identities are subscribed to `mul.test`, `eng.freenet` and `eng.freenet.freetalk`, so there is something to

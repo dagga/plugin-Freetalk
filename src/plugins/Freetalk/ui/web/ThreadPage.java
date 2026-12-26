@@ -109,7 +109,10 @@ public final class ThreadPage extends WebPageImpl {
             	// Mark as unread first, then display
             	if(mMarktThreadAsUnread)
         			mThread.markThreadAndRepliesAsUnreadAndCommit();
-           
+
+            	final List<BoardReplyLink> replies = getRepliesInDisplayOrder();
+            	final ThreadIndex index = makeIndex(replies);
+
             	try {
             		Message threadMessage = mThread.getMessage();
             		
@@ -118,19 +121,19 @@ public final class ThreadPage extends WebPageImpl {
             		else if(mBoard.contains(threadMessage) == false) // Do "else", one link to the original thread is enough.
             			addThreadBelongsToDifferentBoardWarning(threadMessage);
 
-            		addMessageBox(threadMessage, mThread, 1);
+            		addMessageBox(threadMessage, mThread, index.get(0));
             	}
             	catch(MessageNotFetchedException e) {
-            		addThreadNotDownloadedWarning(mThread, 1);
+            		addThreadNotDownloadedWarning(mThread, index.get(0));
             	}
 
-            	int number = 1;
-                for(BoardReplyLink reference : getRepliesInDisplayOrder()) {
-                	++number;
+                for(int i = 0; i < replies.size(); ++i) {
+                	final BoardReplyLink reference = replies.get(i);
+                	final ThreadIndex.Entry entry = index.get(i + 1);
                 	try {
-                		addMessageBox(reference.getMessage(), reference, number);
+                		addMessageBox(reference.getMessage(), reference, entry);
                 	} catch(MessageNotFetchedException e) {
-                		addReplyNotDownloadedWarning(reference, number);
+                		addReplyNotDownloadedWarning(reference, entry);
                 		// TODO: Ensure that the warning is not displayed before a message whose parent is present:
                 		// An attacker whose is trying to attack a message X might post a message A with an invalid parent ID and set the date 
                 		// of A to the date of X. The SubscribedBoard code will then guess the date of A's parent as its date minus 1
@@ -211,7 +214,7 @@ public final class ThreadPage extends WebPageImpl {
 	/**
 	 * Adds the date of the message, and its number in the thread as a link to it.
 	 *
-	 * @param number The position of the message on the page, starting at 1. It changes if an older message is downloaded later.
+	 * @param number See {@link ThreadIndex.Entry#getNumber()}.
 	 */
 	static void addDateAndNumber(HTMLNode title, Date date, int number, String uri, String linkTitle) {
 		final HTMLNode info = title.addChild("div", "class", "message-info");
@@ -221,14 +224,33 @@ public final class ThreadPage extends WebPageImpl {
 	}
 
 	/** Fills the line above the text of a message: an unread marker, the title, the date and the number. */
-	private void addTitle(HTMLNode title, String text, Date date, BoardMessageLink ref, int number) {
+	private void addTitle(HTMLNode title, String text, Date date, BoardMessageLink ref, ThreadIndex.Entry entry) {
 		if(!ref.wasRead())
 			addUnreadMarker(title, l10n());
 		addTitleText(title, text);
-		addDateAndNumber(title, date, number, getURI(mBoard, mThread) + "#" + ref.getMessageID(), l10n().getString("ThreadPage.LinkToMessage"));
+		addDateAndNumber(title, date, entry.getNumber(), getURI(mBoard, mThread) + "#" + ref.getMessageID(), l10n().getString("ThreadPage.LinkToMessage"));
+		addInReplyTo(title, entry, l10n());
 	}
 
-	private void addThreadNotDownloadedWarning(BoardThreadLink ref, int number) {
+	/** Tells to which message the given one is a reply, with a link to it. The first message of the thread is none, or to another thread. */
+	static void addInReplyTo(HTMLNode title, ThreadIndex.Entry entry, BaseL10n l10n) {
+		if(entry.getNumber() == 1 || !entry.isDownloaded())
+			return;
+
+		final HTMLNode node = title.addChild("div", "class", "in-reply-to secondary");
+		final ThreadIndex.Entry parent = entry.getParent();
+		if(parent == null) {
+			node.addChild("#", l10n.getString("ThreadPage.InReplyTo.NotInThread"));
+			return;
+		}
+
+		l10n.addL10nSubstitution(node, parent.isDownloaded() ? "ThreadPage.InReplyTo" : "ThreadPage.InReplyTo.NotDownloaded",
+			new String[] { "link", "number", "author" },
+			new HTMLNode[] { HTMLNode.link("#" + parent.mMessageID), HTMLNode.text(parent.getNumber()),
+				HTMLNode.text(parent.isDownloaded() ? parent.mAuthor : "") });
+	}
+
+	private void addThreadNotDownloadedWarning(BoardThreadLink ref, ThreadIndex.Entry entry) {
 		final MessageNodes nodes = addMessageNodes(mContentNode, ref.getMessageID(), ref.wasRead());
 
 		try {
@@ -237,7 +259,7 @@ public final class ThreadPage extends WebPageImpl {
 			nodes.author.addChild("b").addChild("i").addChild("#", l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Author"));
 		}
 
-		addTitle(nodes.title, l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Title"), ref.getMessageDate(), ref, number);
+		addTitle(nodes.title, l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Title"), ref.getMessageDate(), ref, entry);
 
 		// Body of the message
 		nodes.body.addChild("div", "class", "infobox-error", l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Content"));
@@ -245,7 +267,7 @@ public final class ThreadPage extends WebPageImpl {
 		addMarkThreadAsUnreadButton(addActions(nodes));
 	}
 
-	private void addReplyNotDownloadedWarning(BoardReplyLink ref, int number) {
+	private void addReplyNotDownloadedWarning(BoardReplyLink ref, ThreadIndex.Entry entry) {
 		final MessageNodes nodes = addMessageNodes(mContentNode, ref.getMessageID(), ref.wasRead());
 
 		try {
@@ -254,7 +276,7 @@ public final class ThreadPage extends WebPageImpl {
 			nodes.author.addChild("b").addChild("i").addChild("#", l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Author"));
 		}
 
-		addTitle(nodes.title, l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Title"), ref.getMessageDate(), ref, number);
+		addTitle(nodes.title, l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Title"), ref.getMessageDate(), ref, entry);
 
 		// Body of the message
 		nodes.body.addChild("div", "class", "infobox-error", l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Content"));
@@ -389,9 +411,8 @@ public final class ThreadPage extends WebPageImpl {
 	 * Shows the given message.
 	 *
 	 * @param ref The reference to the message in the board, which knows whether the message was read.
-	 * @param number See {@link #addDateAndNumber(HTMLNode, Date, int, String, String)}.
 	 */
-	private void addMessageBox(Message message, BoardMessageLink ref, int number) {
+	private void addMessageBox(Message message, BoardMessageLink ref, ThreadIndex.Entry entry) {
 		final WoTIdentity author = (WoTIdentity)message.getAuthor();
 
 		final MessageNodes nodes = addMessageNodes(mContentNode, ref.getMessageID(), ref.wasRead());
@@ -403,7 +424,7 @@ public final class ThreadPage extends WebPageImpl {
 		}
 
 		addAuthorNode(nodes.author, author);
-		addTitle(nodes.title, message.getTitle(), message.getDate(), ref, number);
+		addTitle(nodes.title, message.getTitle(), message.getDate(), ref, entry);
 
 		// Body of the message
 		Quoting.TextElement element = Quoting.parseText(message);
@@ -1047,6 +1068,28 @@ public final class ThreadPage extends WebPageImpl {
 		} catch (URISyntaxException e) {
 			throw new RuntimeException(e);
 		}
+	}
+
+	/** @return The index of the messages on the page: {@link #mThread}, then the given replies. */
+	private ThreadIndex makeIndex(List<BoardReplyLink> replies) {
+		final List<ThreadIndex.Entry> entries = new ArrayList<ThreadIndex.Entry>(replies.size() + 1);
+		entries.add(makeIndexEntry(mThread));
+		for(BoardReplyLink reply : replies)
+			entries.add(makeIndexEntry(reply));
+		return new ThreadIndex(entries);
+	}
+
+	private static ThreadIndex.Entry makeIndexEntry(BoardMessageLink ref) {
+		String parentID = null;
+		String author = null;
+		try {
+			final Message message = ref.getMessage();
+			author = message.getAuthor().getShortestUniqueName();
+			parentID = message.getParentID();
+		} catch(NoSuchMessageException e) {
+			// Not downloaded, or it is a thread, which has no parent
+		}
+		return new ThreadIndex.Entry(ref.getMessageID(), parentID, author);
 	}
 
 	/**

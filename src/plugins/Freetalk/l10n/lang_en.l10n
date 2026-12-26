@@ -227,6 +227,7 @@ SelectBoardsPage.BoardTable.UnsubscribeButton=Unsubscribe
 SelectBoardsPage.SearchButton=Search
 SelectBoardsPage.Search=Search boards:
 SelectBoardsPage.ShowAll=Show all boards
+SelectBoardsPage.LostMessages=(${count} lost)
 SelectBoardsPage.NoMatch=No board matches.
 SelectBoardsPage.View=Show:
 SelectBoardsPage.View.All=All

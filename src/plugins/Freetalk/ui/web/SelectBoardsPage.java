@@ -237,8 +237,19 @@ public class SelectBoardsPage extends WebPageImpl {
 			}
 		} else {
 			// The messages of the board are not downloaded, only the message lists tell about them.
-			messagesCell.addChild("#", l10n().getString("Common.EstimationPrefix") + " " + mFreetalk.getMessageManager().getDownloadableMessageCount(board));
-			latestCell.addChild("#", "\u2013");
+			final MessageManager.BoardEstimate estimate = mFreetalk.getMessageManager().estimateMessages(board);
+			messagesCell.addChild("#", estimate.mAvailableCount > 0
+				? l10n().getString("Common.EstimationPrefix") + " " + estimate.mAvailableCount : "0");
+			final int lostCount = estimate.mKnownCount - estimate.mAvailableCount;
+			if(lostCount > 0) {
+				messagesCell.addChild("#", " ");
+				messagesCell.addChild("span", "class", "secondary",
+					l10n().getString("SelectBoardsPage.LostMessages", "count", Integer.toString(lostCount)));
+			}
+			if(estimate.mNewestDate != null)
+				addDay(latestCell, estimate.mNewestDate);
+			else
+				latestCell.addChild("#", "\u2013");
 		}
 
 		final String action = subscription != null ? "Unsubscribe" : "Subscribe";

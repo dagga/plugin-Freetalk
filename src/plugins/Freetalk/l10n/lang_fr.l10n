@@ -227,6 +227,7 @@ SelectBoardsPage.BoardTable.UnsubscribeButton=Se désabonner
 SelectBoardsPage.SearchButton=Rechercher
 SelectBoardsPage.Search=Rechercher un forum :
 SelectBoardsPage.ShowAll=Afficher tous les forums
+SelectBoardsPage.LostMessages=(${count} perdus)
 SelectBoardsPage.NoMatch=Aucun forum ne correspond.
 SelectBoardsPage.View=Afficher :
 SelectBoardsPage.View.All=Tous

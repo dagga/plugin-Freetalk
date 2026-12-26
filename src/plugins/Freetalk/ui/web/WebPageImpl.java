@@ -392,6 +392,13 @@ public abstract class WebPageImpl implements WebPage {
 		return parent.addChild("time", "datetime", utc.format(date), formatDate(date));
 	}
 
+	/** Adds a date of a message list, which has only the day, in UTC. */
+	static HTMLNode addDay(HTMLNode parent, Date date) {
+		final SimpleDateFormat utc = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
+		utc.setTimeZone(TimeZone.getTimeZone("UTC"));
+		return parent.addChild("time", "datetime", utc.format(date), utc.format(date));
+	}
+
 	protected static String maxLength(String s, int max) {
 		if(s.length() > max) {
 			s = s.substring(0, max-3) + "...";

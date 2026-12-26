@@ -3,6 +3,9 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk;
 
+import java.time.YearMonth;
+import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -31,7 +34,15 @@ public final class MessageStatistics {
 
 	private final Map<String, Author> mAuthors = new HashMap<String, Author>();
 
-	void add(String authorID, Date date) {
+	private final Map<String, Integer> mBoards = new HashMap<String, Integer>();
+	private final Map<YearMonth, Integer> mMonths = new HashMap<YearMonth, Integer>();
+
+	void add(String authorID, Date date, Collection<String> boardNames) {
+		mMonths.merge(YearMonth.from(date.toInstant().atZone(ZoneOffset.UTC)), 1, Integer::sum);
+		for(String board : boardNames)
+			mBoards.merge(board, 1, Integer::sum);
+
+
 		Author author = mAuthors.get(authorID);
 		if(author == null)
 			mAuthors.put(authorID, author = new Author());
@@ -43,6 +54,16 @@ public final class MessageStatistics {
 	/** @return The authors of at least one message, by the ID of the identity. */
 	public Map<String, Author> getAuthors() {
 		return Collections.unmodifiableMap(mAuthors);
+	}
+
+	/** @return The number of messages by the name of the board. A message counts for each board to which it was sent. */
+	public Map<String, Integer> getBoards() {
+		return Collections.unmodifiableMap(mBoards);
+	}
+
+	/** @return The number of messages by the month in UTC in which they were written. Months without messages are missing. */
+	public Map<YearMonth, Integer> getMonths() {
+		return Collections.unmodifiableMap(mMonths);
 	}
 
 }

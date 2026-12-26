@@ -311,6 +311,7 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		return unsentCount;
 	}
 	
+	/** Counts the messages without the {@link OwnMessage}s. */
 	public synchronized int countMessages() {
 		final Query q = db.query();
 		q.constrain(Message.class);
@@ -324,8 +325,12 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		query.constrain(Message.class);
 		query.constrain(OwnMessage.class).not();
 		final MessageStatistics result = new MessageStatistics();
-		for(Message message : new Persistent.InitializingObjectSet<Message>(mFreetalk, query))
-			result.add(message.getAuthor().getID(), message.getDate());
+		for(Message message : new Persistent.InitializingObjectSet<Message>(mFreetalk, query)) {
+			final List<String> boards = new ArrayList<String>();
+			for(Board board : message.getBoards())
+				boards.add(board.getName());
+			result.add(message.getAuthor().getID(), message.getDate(), boards);
+		}
 		return result;
 	}
 

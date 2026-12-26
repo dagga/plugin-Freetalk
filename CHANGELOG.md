@@ -49,6 +49,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 - **Identities:** the page listed all known identities at once, several thousands. It shows 50 per page, with the number
   of messages and the date of the latest one. It can be searched and sorted, and begins with those which wrote messages
   (#175).
+- **Statistics:** charts show the messages per month, the state of the known messages, and the authors and boards with
+  the most messages (#175).
 - **Thread:** each message has a line with its title, date and number, for example #3, which is a link to
   the message. The buttons are together below the text (#175).
 - "Headers" below a message shows its ID, address, boards and other data, as newsreaders do (#175).
@@ -74,6 +76,7 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 ### Fixes
 
 - The notice about a message which is not downloaded can be read with dark themes, too.
+- The statistics counted too few messages of others: Your own messages were subtracted twice.
 - The web interface adapts to small screens on the official version of the node, too. The node removed these
   rules from the stylesheet of Freetalk (#175).
 - After a commit to the database failed, for example because the disk was full, Freetalk continues with

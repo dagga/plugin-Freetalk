@@ -5,6 +5,7 @@ package plugins.Freetalk.WoT;
 
 import java.net.MalformedURLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.Hashtable;
@@ -740,6 +741,42 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		q.constrain(MessageListFetchFailedMarker.class);
 		q.descend("mRetryAllowedNow").constrain(false);
 		assertEquals(0, q.execute().size());
+	}
+
+	/**
+	 * The NNTP command NEWGROUPS lists the boards which the user subscribed to after a date: Not the older ones, not the ones of the other
+	 * own identities, the oldest one first.
+	 */
+	public void testSubscribedBoardIteratorSortedByDate() throws Exception {
+		// constructBoards() subscribed mOwnIdentities[0] to eng.test
+		final Date first = mMessageManager.getSubscription(mOwnIdentities[0], "eng.test").getCreationDate();
+		waitUntilAfter(first);
+		mMessageManager.getOrCreateBoard("eng.zebra");
+		final Date second = mMessageManager.subscribeToBoard(mOwnIdentities[0], "eng.zebra").getCreationDate();
+		waitUntilAfter(second);
+		mMessageManager.getOrCreateBoard("eng.ant");
+		mMessageManager.subscribeToBoard(mOwnIdentities[0], "eng.ant");
+		mMessageManager.getOrCreateBoard("eng.other");
+		mMessageManager.subscribeToBoard(mOwnIdentities[1], "eng.other");
+
+		assertEquals(Arrays.asList("eng.test", "eng.zebra", "eng.ant"), boardNamesSince(new Date(first.getTime() - 1)));
+		assertEquals(Arrays.asList("eng.zebra", "eng.ant"), boardNamesSince(first));
+		assertEquals(Arrays.asList("eng.ant"), boardNamesSince(second));
+	}
+
+	private List<String> boardNamesSince(final Date date) {
+		final List<String> result = new ArrayList<String>();
+		synchronized(mMessageManager) {
+			for(SubscribedBoard board : mMessageManager.subscribedBoardIteratorSortedByDate(mOwnIdentities[0], date))
+				result.add(board.getName());
+		}
+		return result;
+	}
+
+	/** Waits until a new object gets a later creation date than the given one. */
+	private static void waitUntilAfter(final Date date) throws InterruptedException {
+		while(!CurrentTimeUTC.get().after(date))
+			Thread.sleep(1);
 	}
 
 	/**

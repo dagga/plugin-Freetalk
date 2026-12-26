@@ -182,13 +182,18 @@ public final class H2DatabaseTest extends TestCase {
 	}
 
 	public void testCommitWithoutChangesDoesNotWrite() throws Exception {
+		final String countWrites = "SELECT SETTING_VALUE FROM INFORMATION_SCHEMA.SETTINGS WHERE SETTING_NAME = 'info.FILE_WRITE'";
 		storeBoard("eng.a");
 		mDatabase.commit();
-		final byte[] content = Files.readAllBytes(mFile.toPath());
+		final long writes = Long.parseLong(select(countWrites));
 		mDatabase.commit();
 		assertNames("eng.a");
 		mDatabase.commit();
-		assertTrue(Arrays.equals(content, Files.readAllBytes(mFile.toPath())));
+		assertEquals(writes, Long.parseLong(select(countWrites)));
+
+		storeBoard("eng.b");
+		mDatabase.commit();
+		assertTrue(Long.parseLong(select(countWrites)) > writes);
 	}
 
 	/** Freetalk interrupts its threads to stop them. This must neither close the file nor be forgotten. */

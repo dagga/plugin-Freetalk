@@ -115,7 +115,7 @@ public final class H2BundleTest extends TestCase {
 		try(Connection connection = connect(); Statement statement = connection.createStatement();
 				ResultSet version = statement.executeQuery("SELECT H2VERSION()")) {
 			assertTrue(version.next());
-			assertEquals("2.2.224", version.getString(1));
+			assertEquals("2.6.260", version.getString(1));
 		}
 	}
 

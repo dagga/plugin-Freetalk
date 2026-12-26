@@ -76,7 +76,7 @@ compiling it with Eclipse use the [below instructions](#compiling-with-eclipse).
 
 Gradle downloads the [H2 database engine](https://h2database.com) from Maven Central, checks its
 SHA-256 and bundles it in `Freetalk.jar`.  
-To use a JAR which you already have add `-Ph2Jar=/path/to/h2-2.2.224.jar` to the command line of
+To use a JAR which you already have add `-Ph2Jar=/path/to/h2-2.6.260.jar` to the command line of
 Gradle, its SHA-256 is checked as well.  
 The Ant build script does not bundle H2 yet.
 

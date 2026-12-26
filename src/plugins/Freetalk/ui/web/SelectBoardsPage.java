@@ -215,6 +215,10 @@ public class SelectBoardsPage extends WebPageImpl {
 		final HTMLNode row = body.addChild("tr", "id", board.getName());
 
 		final HTMLNode nameCell = row.addChild("td", "class", "main-cell");
+		if(subscription != null && subscription.getUnreadMessageCount() > 0) {
+			addUnreadMarker(nameCell, l10n());
+			nameCell.addChild("#", " ");
+		}
 		nameCell.addChild("a", new String[] { "class", "href", "title" }, new String[] { subscription != null ? "name subscribed" : "name",
 			subscription != null ? BoardPage.getURI(board) : NotFetchedMessagesPage.getURI(board),
 			l10n().getString("SelectBoardsPage.BoardTableHeader.FirstSeen") + ": " + formatDate(board.getFirstSeenDate()) }, board.getName());

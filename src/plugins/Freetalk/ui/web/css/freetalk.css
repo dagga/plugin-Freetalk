@@ -156,6 +156,11 @@
 	font-weight: bold;
 }
 
+/* Something in it is not read yet. The colour is readable on light and dark themes. */
+.freetalk .unread-marker {
+	color: rgb(224, 112, 0);
+}
+
 /* Text which is less important than the text beside it */
 .freetalk .secondary {
 	font-size: 0.9em;

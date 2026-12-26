@@ -157,7 +157,11 @@
 					to='translator.getClass().getName().replace("plugins.Freetalk.db4o.", "com.db4o.")'/>
 				<replacestring from="_typeHandler.getClass().getName()"
 					to='_typeHandler.getClass().getName().replace("plugins.Freetalk.db4o.", "com.db4o.")'/>
-				<!-- Do not set the fields of java.lang.Enum, see build.gradle. -->
+				<!-- Do not access the private fields of java.lang.Enum, see build.gradle. -->
+				<replacestring from="        Platform4.setAccessible(field);"
+					to="if(field.getDeclaringClass() != Enum.class) Platform4.setAccessible(field);"/>
+				<replacestring from="return field.get(onObject);"
+					to='if(field.getDeclaringClass() == Enum.class) return field.getName().equals("name") ? ((Enum)onObject).name() : (Object)Integer.valueOf(field.getName().equals("ordinal") ? ((Enum)onObject).ordinal() : 0); return field.get(onObject);'/>
 				<replacestring from="field.set(onObject, attribute);"
 					to="if(field.getDeclaringClass() != Enum.class) field.set(onObject, attribute);"/>
 			</filterchain>

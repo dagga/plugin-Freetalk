@@ -82,11 +82,28 @@ tasks.register('relocateDb4oSources', Copy) {
 	// fields into the constants. The fields name and ordinal are final: Java 26 warns about changing
 	// them by reflection, a later Java will deny it, see JEP 500. And Enum.hash of Java >= 21 would
 	// get the value of a previous run. So db4o doesn't set the fields of java.lang.Enum anymore,
-	// the JVM has set them. The database format is unchanged. In JdkField.set().
-	def enumFieldSet = 'field.set(onObject, attribute);'
-	def enumFieldSetFound = 0
+	// the JVM has set them. The database format is unchanged.
+	// Java >= 16 also denies reading the private fields, unless it is started with "--add-opens".
+	// The wrapper.conf of nodes which were installed before 2022 doesn't contain that, and plugins
+	// cannot change it. So db4o gets the values from the public functions of the enum.
+	// All of this is in JdkField.
+	def isEnumField = 'field.getDeclaringClass() == Enum.class'
+	def enumChanges = [
+		'        Platform4.setAccessible(field);': // Reflection4 also contains it, but with tabs
+			"if(!($isEnumField)) Platform4.setAccessible(field);",
+		'return field.get(onObject);':
+			"if($isEnumField) return field.getName().equals(\"name\") ? ((Enum)onObject).name() : " +
+			"(Object)Integer.valueOf(field.getName().equals(\"ordinal\") ? ((Enum)onObject).ordinal() : 0); " +
+			"return field.get(onObject);",
+		'field.set(onObject, attribute);':
+			"if(!($isEnumField)) field.set(onObject, attribute);"
+	]
+	def enumChangesFound = [:]
 
-	doFirst { fieldNames.each { fieldNamesFound[it] = 0 } ; enumFieldSetFound = 0 }
+	doFirst {
+		fieldNames.each { fieldNamesFound[it] = 0 }
+		enumChanges.keySet().each { enumChangesFound[it] = 0 }
+	}
 	filter { line ->
 		line = line.replace('com.db4o', db4oPackage)
 		fieldNames.each { name ->
@@ -95,18 +112,19 @@ tasks.register('relocateDb4oSources', Copy) {
 				line = line.replace(name, name + ".replace(\"${db4oPackage}.\", \"com.db4o.\")")
 			}
 		}
-		if(line.contains(enumFieldSet)) {
-			enumFieldSetFound++
-			line = line.replace(enumFieldSet,
-				"if(field.getDeclaringClass() != Enum.class) ${enumFieldSet}")
+		enumChanges.each { from, to ->
+			if(line.contains(from)) {
+				enumChangesFound[from]++
+				line = line.replace(from, to)
+			}
 		}
 		return line
 	}
 	doLast {
 		if(fieldNamesFound.values().any { it != 1 })
 			throw new GradleException("db4o changed, check renaming of fields: $fieldNamesFound")
-		if(enumFieldSetFound != 1)
-			throw new GradleException("db4o changed, check JdkField.set(): $enumFieldSetFound")
+		if(enumChangesFound.values().any { it != 1 })
+			throw new GradleException("db4o changed, check JdkField: $enumChangesFound")
 	}
 }
 
@@ -291,15 +309,10 @@ test {
 	// TODO: Enable once my distribution ships a more recent Gradle which supports this.
 	// failFast = true
 	
-	// Workaround for db4o breaking, and thus unit tests failing, with Java >= 16:
-	// Java 16 disallows using reflection to look into JRE's core classes. But db4o needs that to
-	// fulfill its purpose of being a database which can store Java classes without adding any
-	// code to them. Thus we allow it by a command line option.
-	//
-	// We run this on Java 9 and above, not just 16 and above, to support old Gradle versions which
-	// won't be able to detect Java 16 as such. 9 is the minimum needed to support '--add-opens'.
-	if(JavaVersion.current().getMajorVersion().toInteger() >= 9)
-		jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED'
+	// Do not add '--add-opens' here: Freetalk must work without it because the wrapper.conf of old
+	// nodes doesn't contain it. Java 11 to 15 only warn about what later ones deny, so deny it.
+	if(JavaVersion.current().getMajorVersion().toInteger() < 17)
+		jvmArgs '--illegal-access=deny'
 	
 	// db4o sets the stored fields by reflection. Java 26 warns if that changes a final field, a
 	// later Java will deny it, see JEP 500. Deny it in the tests already, so PersistentFieldsTest

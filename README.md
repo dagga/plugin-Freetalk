@@ -67,7 +67,10 @@ You can:
 ### Dependencies
 
 Freetalk needs Java 11 or later, for compiling and for the node which runs it. (fred alone also runs
-with Java 8.)
+with Java 8.) It does not need any option of the JVM, so an unchanged `wrapper.conf` of the official
+installers is enough, also an old one without `--add-opens`. But WebOfTrust, which Freetalk needs, does
+not start without `--add-opens=java.base/java.lang=ALL-UNNAMED` with Java 16 or later. The installers
+set this since 2022. A node which is older than that needs Java 11 to 15.
 
 Clone the [fred](https://github.com/freenet/fred) and plugin-Freetalk repositories into the same
 parent directory.  

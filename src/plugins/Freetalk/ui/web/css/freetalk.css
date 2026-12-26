@@ -178,6 +178,11 @@
 	opacity: 0.8;
 }
 
+/* Welcome: the Freetalk address is one long word */
+.freetalk .newsreader-help {
+	overflow-wrap: anywhere;
+}
+
 /* SelectBoardsPage: the search and the links which choose what is shown */
 .freetalk .filter {
 	margin: 0.5em 0;

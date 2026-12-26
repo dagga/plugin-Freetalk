@@ -122,8 +122,12 @@ public abstract class PersistentTask extends Persistent {
 	
 	protected synchronized void storeAndCommit() {
 		synchronized(Persistent.transactionLock(mDB)) {
-			storeWithoutCommit();
-			checkedCommit(this);
+			try {
+				storeWithoutCommit();
+				checkedCommit(this);
+			} catch(RuntimeException e) {
+				checkedRollbackAndThrow(e);
+			}
 		}
 	}
 

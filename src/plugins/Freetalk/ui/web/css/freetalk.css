@@ -528,6 +528,32 @@
 	margin-left: auto;
 }
 
+/* The headers of a message, closed at first: the names on the left, the values, which are long keys, on the right */
+.freetalk .message .message-headers {
+	padding: 0 0.6em 0.4em 0.6em;
+}
+
+.freetalk .message .message-headers summary {
+	cursor: pointer;
+}
+
+.freetalk .message .message-headers dl {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 0.2em 0.8em;
+	margin: 0.4em 0 0 0;
+}
+
+.freetalk .message .message-headers dt, .freetalk .message .message-headers dd {
+	margin: 0;
+	padding: 0;
+	overflow-wrap: anywhere;
+}
+
+.freetalk .message .message-headers dd {
+	font-family: monospace;
+}
+
 .freetalk .post .body {
 	padding: 0.6em;
 	overflow-wrap: break-word;

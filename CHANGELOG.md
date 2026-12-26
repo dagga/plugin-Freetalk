@@ -4,6 +4,12 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 
 ## Unreleased
 
+### Change of behaviour
+
+- **Freetalk needs Java 11 or later.** A node which runs with Java 8 cannot load it anymore, and says
+  that the plugin seems to require a later Java version. The page "Statistics" of the node shows its
+  version of Java.
+
 ### Fixes
 
 - **After a loss of the database of Freetalk, new messages are not published at old indices anymore.**

@@ -2,7 +2,7 @@ apply plugin: 'java'
 defaultTasks 'jar', 'test'
 sourceSets.main.java.srcDirs = ['src/']
 sourceSets.test.java.srcDirs = ['test/']
-sourceCompatibility = targetCompatibility = 8
+sourceCompatibility = targetCompatibility = 11 // Also in README.md, build.xml and ci-tests.yml
 tasks.withType(JavaCompile) { options.encoding = "UTF-8" }
 javadoc.enabled = false
 
@@ -123,6 +123,7 @@ db4oParts.eachWithIndex { part, index ->
 		source = fileTree(relocatedDb4oSources) { include "$part/**/*.java" }
 		classpath = files(db4oParts.take(index).collect(db4oClasses))
 		destinationDirectory = layout.buildDirectory.dir("db4o/classes/$part")
+		sourceCompatibility = targetCompatibility = 8 // It uses sun.nio.ch, which the compiler hides for Java >= 9.
 		options.compilerArgs += '-nowarn' // It's third-party code which we only rename.
 	}
 }

@@ -196,7 +196,7 @@ public final class ThreadIndexTest {
 		// Not to "c", which is not downloaded
 		assertTrue(nextUnread(index.get(1)), nextUnread(index.get(1)).contains("<a href=\"#d\">Next unread message: #5</a>"));
 		assertFalse("Was read", nextUnread(index.get(2)).contains("<a"));
-		assertTrue(nextUnread(index.get(4)), nextUnread(index.get(4)).contains("<a href=\"/Freetalk/showBoard?name=eng.test#FirstUnreadThread\">"
+		assertTrue(nextUnread(index.get(4)), nextUnread(index.get(4)).contains("<a href=\"/Freetalk/showBoard?name=eng.test&amp;View=Unread#FirstUnreadThread\">"
 			+ "No more unread messages, back to eng.test</a>"));
 	}
 

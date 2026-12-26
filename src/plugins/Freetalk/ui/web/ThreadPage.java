@@ -219,7 +219,7 @@ public final class ThreadPage extends WebPageImpl {
 	static void addFirstUnreadLink(HTMLNode parent, ThreadIndex index, BaseL10n l10n) {
 		final ThreadIndex.Entry first = index.getFirstUnread();
 		if(first != null)
-			parent.addChild("p", "class", "first-unread").addChild("a", "href", "#" + first.mMessageID,
+			Icon.Next.addLinkTo(parent.addChild("p", "class", "first-unread"), "#" + first.mMessageID,
 				l10n.getString("ThreadPage.FirstUnread", "number", Integer.toString(first.getNumber())));
 	}
 
@@ -231,7 +231,7 @@ public final class ThreadPage extends WebPageImpl {
 		final HTMLNode node = actions.addChild("div", "class", "next-unread");
 		final ThreadIndex.Entry next = entry.getNextUnread();
 		if(next != null)
-			node.addChild("a", "href", "#" + next.mMessageID, l10n.getString("ThreadPage.NextUnread", "number", Integer.toString(next.getNumber())));
+			Icon.Next.addLinkTo(node, "#" + next.mMessageID, l10n.getString("ThreadPage.NextUnread", "number", Integer.toString(next.getNumber())));
 		else // To the next unread thread of the board, if there is one
 			node.addChild("a", "href", BoardPage.getFirstUnreadURI(boardName), l10n.getString("ThreadPage.NoMoreUnread", "board", boardName));
 	}
@@ -309,6 +309,7 @@ public final class ThreadPage extends WebPageImpl {
 			return;
 
 		final HTMLNode node = title.addChild("div", "class", "in-reply-to secondary");
+		Icon.Reply.addTo(node);
 		final ThreadIndex.Entry parent = entry.getParent();
 		if(parent == null) {
 			node.addChild("#", l10n.getString("ThreadPage.InReplyTo.NotInThread"));
@@ -333,7 +334,7 @@ public final class ThreadPage extends WebPageImpl {
 		addTitle(nodes.title, l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Title"), ref.getMessageDate(), ref, entry);
 
 		// Body of the message
-		nodes.body.addChild("div", "class", "infobox-error", l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Content"));
+		addNotDownloadedText(nodes.body, l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Content"));
 
 		addMarkThreadAsUnreadButton(addActions(nodes));
 	}
@@ -350,7 +351,13 @@ public final class ThreadPage extends WebPageImpl {
 		addTitle(nodes.title, l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Title"), ref.getMessageDate(), ref, entry);
 
 		// Body of the message
-		nodes.body.addChild("div", "class", "infobox-error", l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Content"));
+		addNotDownloadedText(nodes.body, l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Content"));
+	}
+
+	private static void addNotDownloadedText(HTMLNode body, String text) {
+		final HTMLNode box = body.addChild("div", "class", "infobox-error");
+		Icon.Waiting.addTo(box);
+		box.addChild("#", text);
 	}
 
 	private void addThreadIsNoThreadWarning(Message threadWhichIsNoThread) {

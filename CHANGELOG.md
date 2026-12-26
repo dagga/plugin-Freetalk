@@ -57,6 +57,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 - Quotes have a bar on the left for each level, in different colours, instead of dashed boxes (#175).
 - New identities are subscribed to `mul.test`, `eng.freenet` and `eng.freenet.freetalk`, so there is something to
   read and a place to try writing.
+- A few small icons, in the colour of the text, mark the search, replies, the next unread message, messages which
+  wait to be sent, and what is not downloaded yet.
 - The release and build of Freetalk are at the bottom of each page.
 - The button "Cancel" of the page which deletes empty boards works again.
 

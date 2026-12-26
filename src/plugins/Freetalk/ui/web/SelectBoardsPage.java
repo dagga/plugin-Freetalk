@@ -153,7 +153,9 @@ public class SelectBoardsPage extends WebPageImpl {
 			addHiddenInput(form, "View", filter.mView.name());
 		if(filter.mSort != BoardFilter.Sort.Name)
 			addHiddenInput(form, "Sort", filter.mSort.name());
-		form.addChild("label", "for", "Search", l10n().getString("SelectBoardsPage.Search") + " ");
+		final HTMLNode label = form.addChild("label", "for", "Search");
+		Icon.Search.addTo(label);
+		label.addChild("#", l10n().getString("SelectBoardsPage.Search") + " ");
 		form.addChild("input", new String[] { "type", "name", "id", "size", "maxlength", "value" },
 			new String[] { "text", "Search", "Search", "30", "128", filter.mText });
 		form.addChild("#", " ");

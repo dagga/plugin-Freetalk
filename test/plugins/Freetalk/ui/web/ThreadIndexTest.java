@@ -182,7 +182,7 @@ public final class ThreadIndexTest {
 	private static String nextUnread(Entry entry) {
 		final HTMLNode node = new HTMLNode("p");
 		ThreadPage.addNextUnreadLink(node, entry, "eng.test", NewReplyPageTest.english());
-		return node.generate();
+		return IconTest.withoutIcons(node.generate());
 	}
 
 	/** From the top to the first unread message, from each to the next one, from the last one to the board. */
@@ -190,7 +190,7 @@ public final class ThreadIndexTest {
 		final ThreadIndex index = index("t", "a*<t", "b<a", "c?*", "d*<c");
 		final HTMLNode top = new HTMLNode("div");
 		ThreadPage.addFirstUnreadLink(top, index, NewReplyPageTest.english());
-		assertTrue(top.generate(), top.generate().contains("<a href=\"#a\">First unread message: #2</a>"));
+		assertTrue(top.generate(), IconTest.withoutIcons(top.generate()).contains("<a href=\"#a\">First unread message: #2</a>"));
 
 		assertFalse("Was read", nextUnread(index.get(0)).contains("<a"));
 		// Not to "c", which is not downloaded

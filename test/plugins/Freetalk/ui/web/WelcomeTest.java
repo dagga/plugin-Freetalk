@@ -25,7 +25,7 @@ public final class WelcomeTest {
 	private static String messagesWaiting(int count) {
 		final HTMLNode parent = new HTMLNode("div");
 		Welcome.addMessagesWaiting(parent, count, NewReplyPageTest.english());
-		return parent.generate();
+		return IconTest.withoutIcons(parent.generate());
 	}
 
 	private static String newsreaderHelp(boolean serverEnabled, String nickname) {

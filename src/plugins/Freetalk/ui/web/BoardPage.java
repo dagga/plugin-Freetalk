@@ -31,12 +31,14 @@ import freenet.support.api.HTTPRequest;
 public final class BoardPage extends WebPageImpl {
 
 	private final SubscribedBoard mBoard;
+	private final ThreadFilter mFilter;
     private final boolean mMarkAllThreadsAsRead;
     private final boolean mMarkAllThreadsAsUnread;
 	
 	public BoardPage(WebInterface myWebInterface, OwnIdentity viewer, HTTPRequest request, BaseL10n _baseL10n) throws NoSuchBoardException {
 		super(myWebInterface, viewer, request, _baseL10n);
 		mBoard = mFreetalk.getMessageManager().getSubscription(viewer, request.getParam("name"));
+		mFilter = ThreadFilter.parse(mBoard.getName(), request);
 		mMarkAllThreadsAsRead = mRequest.isPartSet("MarkAllThreadsAsRead");
 		mMarkAllThreadsAsUnread = mRequest.isPartSet("MarkAllThreadsAsUnread");
 	}
@@ -52,14 +54,25 @@ public final class BoardPage extends WebPageImpl {
 		// if we do not lock the identity manager before the board.
 		synchronized(mFreetalk.getIdentityManager()) {
 		synchronized(mBoard) {
-			final ObjectSet<BoardThreadLink> threads = mBoard.getThreads();
-			if(mMarkAllThreadsAsRead || mMarkAllThreadsAsUnread)
-				markThreads(threads);
+			// Independent of the filter
+			if(mMarkAllThreadsAsRead) {
+				for(BoardThreadLink thread : mBoard.getUnreadThreads())
+					thread.markThreadAndRepliesAsReadAndCommit();
+			} else if(mMarkAllThreadsAsUnread) {
+				for(BoardThreadLink thread : mBoard.getThreads())
+					thread.markThreadAndRepliesAsUnreadAndCommit();
+			}
 
+			final ObjectSet<BoardThreadLink> allThreads = mBoard.getThreads();
+			final ObjectSet<BoardThreadLink> unreadThreads = mBoard.getUnreadThreads();
+			if(!allThreads.isEmpty())
+				addFilter(threadsBox, l10n(), mFilter, allThreads.size(), unreadThreads.size());
+
+			final ObjectSet<BoardThreadLink> threads = mFilter.mView == ThreadFilter.View.Unread ? unreadThreads : allThreads;
 			if(!threads.isEmpty())
 				makeThreadsTable(threadsBox, threads);
 			else
-				threadsBox.addChild("p", l10n().getString("BoardPage.NoThreads"));
+				threadsBox.addChild("p", l10n().getString(allThreads.isEmpty() ? "BoardPage.NoThreads" : "BoardPage.NoUnreadThreads"));
 		}
 		}
 
@@ -81,19 +94,18 @@ public final class BoardPage extends WebPageImpl {
 	}
 
 	private void addMarkAllButton(HTMLNode buttonRow, String action) {
-		final HTMLNode form = addFormChild(buttonRow.addChild("div", "class", "button-row-button"), getURI(mBoard), "BoardPage");
+		final HTMLNode form = addFormChild(buttonRow.addChild("div", "class", "button-row-button"), mFilter.getURI(), "BoardPage");
 		form.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "name", mBoard.getName() });
 		form.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", action, "true" });
 		form.addChild("input", new String[] { "type", "name", "value" },
 			new String[] { "submit", "submit", l10n().getString("BoardPage." + action + "Button") });
 	}
 
-	private void markThreads(Iterable<BoardThreadLink> threads) {
-		for(BoardThreadLink thread : threads) {
-			if(mMarkAllThreadsAsRead)
-				thread.markThreadAndRepliesAsReadAndCommit();
-			else
-				thread.markThreadAndRepliesAsUnreadAndCommit();
+	static void addFilter(HTMLNode parent, BaseL10n l10n, ThreadFilter filter, int threadCount, int unreadThreadCount) {
+		final HTMLNode views = addFilterLinks(parent, l10n.getString("BoardPage.View"));
+		for(ThreadFilter.View view : ThreadFilter.View.values()) {
+			addFilterLink(views, l10n.getString("BoardPage.View." + view) + " (" + (view == ThreadFilter.View.All ? threadCount : unreadThreadCount) + ")",
+				filter.withView(view).getURI(), view == filter.mView);
 		}
 	}
 

@@ -374,6 +374,21 @@ public abstract class WebPageImpl implements WebPage {
 		return cell;
 	}
 
+	/** Adds a group for links which choose what a page shows, see {@link #addFilterLink(HTMLNode, String, String, boolean)}. */
+	static HTMLNode addFilterLinks(HTMLNode parent, String label) {
+		final HTMLNode links = parent.addChild("div", new String[] { "class", "role", "aria-label" }, new String[] { "filter-links", "group", label });
+		links.addChild("span", "class", "filter-label", label);
+		return links;
+	}
+
+	/** @param isCurrent True if the page shows this already. */
+	static void addFilterLink(HTMLNode links, String text, String uri, boolean isCurrent) {
+		links.addChild("#", " ");
+		final HTMLNode link = links.addChild("a", "href", uri, text);
+		if(isCurrent)
+			link.addAttribute("aria-current", "true");
+	}
+
 	/** Adds the marker of a board, thread or message which has something the user did not read yet: the same one on all pages. */
 	static HTMLNode addUnreadMarker(HTMLNode parent, BaseL10n l10n) {
 		final String text = l10n.getString("Common.Unread");

@@ -18,8 +18,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   - What was saved is kept if the node is killed, if the power fails or if the disk is full. This was
     tested with 660 kills and 19,200 simulated power failures.
   - Do not replace H2 in the JAR by another version: older ones lost data in these tests.
-  - db4o is only contained for this copy. A later version will be without it, so do not skip this one if
-    you want to keep your data.
+  - **Do not skip this version if you want to keep your data:** db4o is only contained for this copy, and
+    0.5 will be without it (#208). To update from 0.3 to 0.5, start 0.4 once before.
 - **Freetalk needs Java 11 or later.** A node which runs with Java 8 cannot load it anymore, and says
   that the plugin seems to require a later Java version. The page "Statistics" of the node shows its
   version of Java. The option `--add-opens` in the `wrapper.conf` of the node is not needed by Freetalk

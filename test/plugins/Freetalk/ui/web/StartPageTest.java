@@ -17,14 +17,14 @@ import org.junit.Test;
 
 import freenet.support.HTMLNode;
 
-/** Tests the start page, {@link Welcome}. Its list of boards is tested by {@link BoardsPageTest}. */
-public final class WelcomeTest {
+/** Tests the start page, {@link BoardsPage}. Its list of boards is tested by {@link BoardsPageTest}. */
+public final class StartPageTest {
 
 	private static final String ADDRESS = "Alice@WcOyByjhHpYE-GeA4f0QTm8WxIMLeuTeHH0OvoIySLI.freetalk";
 
 	private static String messagesWaiting(int count) {
 		final HTMLNode parent = new HTMLNode("div");
-		Welcome.addMessagesWaiting(parent, count, NewReplyPageTest.english());
+		BoardsPage.addMessagesWaiting(parent, count, NewReplyPageTest.english());
 		return IconTest.withoutIcons(parent.generate());
 	}
 
@@ -37,13 +37,13 @@ public final class WelcomeTest {
 	/** After the installation: The language of the web interface is selected, and all common ones can be chosen. */
 	@Test public void testLanguageChoice() {
 		final HTMLNode form = new HTMLNode("form");
-		Welcome.addLanguageChoice(form, new LanguageNames(Locale.FRENCH, "Plusieurs langues"), NewReplyPageTest.english());
+		BoardsPage.addLanguageChoice(form, new LanguageNames(Locale.FRENCH, "Plusieurs langues"), NewReplyPageTest.english());
 		final String html = form.generate();
 		assertTrue(html, html.contains("<label for=\"BoardLanguage\">"));
 		assertTrue(html, html.contains("<option value=\"fra\" selected=\"selected\">Fran"));
 		assertTrue(html, html.contains("value=\"cmn\""));
 		assertFalse("No start boards", html.contains("value=\"mul\""));
-		assertFalse(html, html.contains("Welcome.Loading"));
+		assertFalse(html, html.contains("BoardsPage.Loading"));
 	}
 
 	@Test public void testInterfaceLanguage() {
@@ -77,7 +77,7 @@ public final class WelcomeTest {
 
 	/** The breadcrumbs are the first, the boards come before the link to the help. The page needs a running node, so this checks its source code. */
 	@Test public void testOrder() throws IOException {
-		final String code = new String(Files.readAllBytes(new File(NoInlineStylesTest.findPages(), "Welcome.java").toPath()), StandardCharsets.UTF_8);
+		final String code = new String(Files.readAllBytes(new File(NoInlineStylesTest.findPages(), "BoardsPage.java").toPath()), StandardCharsets.UTF_8);
 		final int breadcrumbs = code.indexOf("\t\tmakeBreadcrumbs();"), boards = code.indexOf("\t\tmakeBoardsBox();"),
 			newsreader = code.indexOf("\t\tmakeNewsreaderLink();");
 		assertTrue(0 < breadcrumbs && breadcrumbs < boards && boards < newsreader);

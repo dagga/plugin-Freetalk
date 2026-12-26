@@ -38,9 +38,9 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   first, and the list can be sorted by the number of messages or by the latest message.
 - **Your boards:** the list shows the description of each board, and the subject and author of its latest
   message. The names of boards with unread messages are bold and marked (#175).
-- **Start page:** it begins with your boards. A link below them leads to the settings, which tell what to enter in a
-  newsreader, with your own address. The messages waiting to be sent are those of the identity which is logged in, with a link to
-  the outbox (#175).
+- **Start page:** "Home" and "Your Boards" are one page now, "Your Boards". The old address of the list leads to it. A
+  link below the list leads to the settings, which tell what to enter in a newsreader, with your own address.
+  The messages waiting to be sent are those of the identity which is logged in, with a link to the outbox (#175).
 - **After the installation** the start page says that Freetalk is loading, and offers to choose a language. This
   subscribes to the board for new users and to the test board of the language, for example `fra.accueil` and
   `fra.test`.

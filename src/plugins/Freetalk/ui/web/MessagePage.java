@@ -87,7 +87,6 @@ public class MessagePage extends WebPageImpl {
 	
     private void makeBreadcrumbs() {
         BreadcrumbTrail trail = new BreadcrumbTrail(l10n());
-        Welcome.addBreadcrumb(trail);
         BoardsPage.addBreadcrumb(trail);
         if(mBoard != null)
         	BoardPage.addBreadcrumb(trail, mBoard);

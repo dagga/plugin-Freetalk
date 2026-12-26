@@ -113,7 +113,7 @@ public final class WebInterface {
 			if(!mSessionManager.sessionExists(context))
 				throw new RedirectException(logIn);
 			
-			return new Welcome(webInterface, getLoggedInOwnIdentity(context), req, l10n());
+			return new BoardsPage(webInterface, getLoggedInOwnIdentity(context), req, l10n());
 		}
 
 		@Override
@@ -124,6 +124,7 @@ public final class WebInterface {
 
 	}
 	
+	/** The list of the boards was a page of its own. Bookmarks of it lead to the start page, which shows the same list. */
 	class SubscribedBoardsWebInterfaceToadlet extends WebInterfaceToadlet {
 
 		protected SubscribedBoardsWebInterfaceToadlet(HighLevelSimpleClient client, WebInterface wi, NodeClientCore core, String pageTitle) {
@@ -132,9 +133,7 @@ public final class WebInterface {
 
 		@Override
 		WebPage makeWebPage(HTTPRequest req, ToadletContext context) throws RedirectException {
-			if(!mFreetalk.wotConnected())
-				return new WoTIsMissingPage(webInterface, req, mFreetalk.wotOutdated(), l10n());
-			return new BoardsPage(webInterface, getLoggedInOwnIdentity(context), req, l10n());
+			throw new RedirectException(URI.create(Freetalk.PLUGIN_URI + "/"));
 		}
 		
 		@Override
@@ -634,7 +633,7 @@ public final class WebInterface {
 				throws RedirectException {
 			
 			// not expected to make it here
-			return new Welcome(webInterface, getLoggedInOwnIdentity(context), req, l10n());
+			return new BoardsPage(webInterface, getLoggedInOwnIdentity(context), req, l10n());
 		}
 	}
 	
@@ -826,9 +825,8 @@ public final class WebInterface {
 		statisticsToadlet = new StatisticsToadlet(null, this, clientCore, "Statistics");
 		logOutToadlet = new LogOutWebInterfaceToadlet(null, this, clientCore, "LogOut");
 
-		mPages.register(homeToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/", "WebInterface.DiscussionMenuItem.Home", "WebInterface.DiscussionMenuItem.Home.Tooltip");
+		mPages.register(homeToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/", "WebInterface.DiscussionMenuItem.SubscribedBoards", "WebInterface.DiscussionMenuItem.SubscribedBoards.Tooltip");
 		mPages.register(logInToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/LogIn", "WebInterface.DiscussionMenuItem.LogIn", "WebInterface.DiscussionMenuItem.LogIn.Tooltip");
-		mPages.register(subscribedBoardsToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/SubscribedBoards", "WebInterface.DiscussionMenuItem.SubscribedBoards", "WebInterface.DiscussionMenuItem.SubscribedBoards.Tooltip");
 		mPages.register(selectBoardsToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/SelectBoards", "WebInterface.DiscussionMenuItem.SelectBoards", "WebInterface.DiscussionMenuItem.SelectBoards.Tooltip");
 		mPages.register(outboxToadlet, "WebInterface.DiscussionMenuName", OutboxPage.getURI(), "WebInterface.DiscussionMenuItem.Outbox", "WebInterface.DiscussionMenuItem.Outbox.Tooltip");
 		mPages.register(identitiesToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/identities", "WebInterface.DiscussionMenuItem.Identities", "WebInterface.DiscussionMenuItem.Identities.Tooltip");
@@ -852,6 +850,7 @@ public final class WebInterface {
 		
 		// FIXME: Why is LogInToadlet registered both as visible and invisible?
 		mPages.register(logInToadlet, Freetalk.PLUGIN_URI + "/LogIn");
+		mPages.register(subscribedBoardsToadlet, Freetalk.PLUGIN_URI + "/SubscribedBoards");
 		mPages.register(createIdentityToadlet, Freetalk.PLUGIN_URI + "/CreateIdentity");
 		mPages.register(newThreadToadlet, Freetalk.PLUGIN_URI + "/NewThread");
 		mPages.register(showBoardToadlet, Freetalk.PLUGIN_URI + "/showBoard");

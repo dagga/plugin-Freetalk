@@ -9,7 +9,9 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.Test;
 
@@ -81,5 +83,22 @@ public final class ThreadPageLayoutTest {
 		assertEquals("/Freetalk/showThread?BoardName=eng.test&ThreadID=thread@a#message@b", link.getAttribute("href"));
 		assertTrue(link.generate(), link.generate().endsWith(">#3</a>"));
 		assertTrue(link.generate(), link.generate().contains("Link &quot;to&quot; it"));
+	}
+
+	/** The headers are closed at first, and their values, which strangers wrote, are text. */
+	@Test public void testHeaders() {
+		final Map<String, String> headers = new LinkedHashMap<String, String>();
+		headers.put("ThreadPage.Headers.Boards", "eng.<script>alert(1)</script>, eng.b");
+		headers.put("ThreadPage.Headers.MessageID", "id@a");
+		final HTMLNode main = new HTMLNode("div");
+		ThreadPage.addHeaders(main, headers, NewReplyPageTest.english());
+
+		final HTMLNode details = main.getChildren().get(0);
+		assertEquals("details", details.getFirstTag());
+		assertFalse(details.getAttributes().containsKey("open"));
+		final String html = details.generate();
+		assertTrue(html, html.contains("<summary>Headers</summary>"));
+		assertTrue(html, html.contains("<dt>Boards:</dt><dd>eng.&lt;script&gt;alert(1)&lt;/script&gt;, eng.b</dd>"));
+		assertTrue(html, html.contains("<dt>Message ID:</dt><dd>id@a</dd>"));
 	}
 }

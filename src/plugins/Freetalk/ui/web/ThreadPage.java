@@ -7,16 +7,20 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.security.MessageDigest;
+import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.NoSuchElementException;
+import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -504,6 +508,8 @@ public final class ThreadPage extends WebPageImpl {
 		if(ref instanceof BoardThreadLink)
 			addMarkThreadAsUnreadButton(actions);
 		addNextUnreadLink(actions, entry, mBoard.getName(), l10n());
+
+		addHeaders(nodes.main, getHeaders(message), l10n());
 	}
 
 	private void addRatingButtons(HTMLNode actions, Message message, WoTIdentity author) {
@@ -1088,23 +1094,44 @@ public final class ThreadPage extends WebPageImpl {
 		markAsUnreadButton.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "submit", l10n().getString("ThreadPage.MarkAsUnreadButton") });
 	}
 
-	private void addDebugInfo(HTMLNode messageBox, Message message) {
-		messageBox = messageBox.addChild("font", new String[] { "size" }, new String[] { "-2" });
+	/**
+	 * @return The headers of the message by the key of their name: What its author published, as others see it too. Nothing which only this
+	 *     node knows, as when the message was downloaded.
+	 */
+	private static Map<String, String> getHeaders(Message message) {
+		final Map<String, String> headers = new LinkedHashMap<String, String>();
+		headers.put("ThreadPage.Headers.Author", message.getAuthor().getFreetalkAddress());
+		final SimpleDateFormat utc = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.ROOT);
+		utc.setTimeZone(TimeZone.getTimeZone("UTC"));
+		headers.put("ThreadPage.Headers.Date", utc.format(message.getDate()));
 
-		messageBox.addChild("#", "uri: " + message.getURI());
-		messageBox.addChild("br", "ID: " + message.getID());
+		final StringBuilder boards = new StringBuilder();
+		for(Board board : message.getBoards())
+			boards.append(boards.length() > 0 ? ", " : "").append(board.getName());
+		headers.put("ThreadPage.Headers.Boards", boards.toString());
 		try {
-			messageBox.addChild("br", "threadID: " + message.getThreadID());
-		}
-		catch (NoSuchMessageException e) {
-			messageBox.addChild("br", "threadID: null");
-		}
+			headers.put("ThreadPage.Headers.ReplyToBoard", message.getReplyToBoard().getName());
+		} catch(NoSuchBoardException e) { }
 
+		headers.put("ThreadPage.Headers.MessageID", message.getID());
 		try {
-			messageBox.addChild("br", "parentID: " + message.getParentID());
-		}
-		catch(NoSuchMessageException e) {
-			messageBox.addChild("br", "parentID: null");
+			headers.put("ThreadPage.Headers.ThreadID", message.getThreadID());
+		} catch(NoSuchMessageException e) { }
+		try {
+			headers.put("ThreadPage.Headers.ParentID", message.getParentID());
+		} catch(NoSuchMessageException e) { }
+		headers.put("ThreadPage.Headers.URI", message.getURI().toString());
+		return headers;
+	}
+
+	/** Adds the headers of a message, which newsreaders show on request, closed. */
+	static void addHeaders(HTMLNode parent, Map<String, String> headers, BaseL10n l10n) {
+		final HTMLNode details = parent.addChild("details", "class", "message-headers secondary");
+		details.addChild("summary", l10n.getString("ThreadPage.Headers"));
+		final HTMLNode list = details.addChild("dl");
+		for(Map.Entry<String, String> header : headers.entrySet()) {
+			list.addChild("dt", l10n.getString(header.getKey()));
+			list.addChild("dd", header.getValue());
 		}
 	}
 

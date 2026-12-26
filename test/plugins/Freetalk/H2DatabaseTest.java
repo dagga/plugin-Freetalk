@@ -299,6 +299,21 @@ public final class H2DatabaseTest extends TestCase {
 		assertEquals("2", select("SELECT COUNT(*) FROM \"BOARD\" WHERE \"DESCRIPTION\" IS NULL AND NOT \"HAS_SUBSCRIPTIONS\""));
 	}
 
+	/** H2 replaces the table by a copy with this name to add a column. The node may be killed before it renames the copy. */
+	public void testInterruptedAdditionOfColumnIsFinished() throws Exception {
+		storeBoard("eng.a");
+		mDatabase.commit();
+		execute("ALTER TABLE \"BOARD\" DROP COLUMN \"DESCRIPTION\"");
+		execute("ALTER TABLE \"BOARD\" RENAME TO \"BOARD_COPY_12_0\"");
+		crashAndOpen();
+		assertNames("eng.a");
+
+		execute("CREATE TABLE \"BOARD_COPY_13_0\"(\"OBJECT_ID\" BIGINT)");
+		crashAndOpen();
+		assertNames("eng.a");
+		assertEquals("0", select("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME LIKE '%COPY%'"));
+	}
+
 	/** After a new version of Freetalk was used, which added a column. */
 	public void testUnknownColumnIsIgnored() throws Exception {
 		execute("ALTER TABLE \"BOARD\" ADD COLUMN \"NEW\" BIGINT DEFAULT 0 NOT NULL");
@@ -311,8 +326,21 @@ public final class H2DatabaseTest extends TestCase {
 
 	/** The queries of Freetalk must use the indices, otherwise it gets slow with many messages. */
 	public void testIndexIsUsed() throws Exception {
-		final String plan = select("EXPLAIN SELECT \"OBJECT_ID\" FROM \"BOARD\" WHERE \"NAME\" = 'eng.a'");
-		assertTrue(plan, plan.contains("INDEX_BOARD_NAME"));
+		assertIndexIsUsed("BOARD", "NAME", "'eng.a'");
+		// These also have an index for the class of the object, or for a reference
+		assertIndexIsUsed("MESSAGE", "ID", "'a'");
+		assertIndexIsUsed("WOT_IDENTITY", "ID", "'a'");
+	}
+
+	private void assertIndexIsUsed(String table, String column, String value) throws Exception {
+		final String plan = select("EXPLAIN SELECT \"OBJECT_ID\" FROM \"" + table + "\" WHERE \"OBJECT_CLASS\" IN ('a', 'b') AND \"" + column + "\" = " + value);
+		assertTrue(plan, plan.contains("INDEX_" + table + "_" + column));
+	}
+
+	/** They would not use SafeFilePath. */
+	public void testLargeResultsAreNotWrittenToTemporaryFiles() throws Exception {
+		assertEquals(Integer.toString(Integer.MAX_VALUE),
+			select("SELECT SETTING_VALUE FROM INFORMATION_SCHEMA.SETTINGS WHERE SETTING_NAME = 'MAX_MEMORY_ROWS'"));
 	}
 
 	/** Such a file remains if the node was killed while it created the database. */

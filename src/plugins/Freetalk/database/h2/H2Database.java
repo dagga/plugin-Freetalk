@@ -59,9 +59,11 @@ public final class H2Database implements Database {
 	 * <li>DB_CLOSE_ON_EXIT=FALSE: Freetalk closes the database when the node shuts down.</li>
 	 * <li>TRACE_LEVEL_FILE=0: No log file. Errors are thrown as exceptions, which Freetalk logs.</li>
 	 * <li>CACHE_SIZE: In KiB.</li>
+	 * <li>MAX_MEMORY_ROWS: No limit. H2 would write larger results to the directory for temporary files, without {@link SafeFilePath}.</li>
 	 * </ul>
 	 */
-	private static final String SETTINGS = ";WRITE_DELAY=0;DB_CLOSE_ON_EXIT=FALSE;TRACE_LEVEL_FILE=0;CACHE_SIZE=16384";
+	private static final String SETTINGS = ";WRITE_DELAY=0;DB_CLOSE_ON_EXIT=FALSE;TRACE_LEVEL_FILE=0;CACHE_SIZE=16384;MAX_MEMORY_ROWS="
+		+ Integer.MAX_VALUE;
 
 	/** The IDs of new objects are taken from this sequence. An ID is never used again, so a reference to a deleted object stays invalid. */
 	private static final String ID_SEQUENCE = "OBJECT_ID_SEQUENCE";
@@ -92,6 +94,12 @@ public final class H2Database implements Database {
 
 	/** Key = ID of an object which was stored or deleted since the last commit. Value = whether it was stored at the last commit. */
 	private final Map<Long, Boolean> mStoredBeforeTransaction = new HashMap<Long, Boolean>();
+
+	/**
+	 * Key = ID. The objects which were deleted since the last commit: The objects which refer to them must get them until then, because the
+	 * deletion can be undone by {@link #rollback()}.
+	 */
+	private final Map<Long, Persistent> mDeletedObjects = new HashMap<Long, Persistent>();
 
 	private final List<DatabaseListener> mListeners = new CopyOnWriteArrayList<DatabaseListener>();
 
@@ -199,6 +207,7 @@ public final class H2Database implements Database {
 
 	/** Also adds the columns and indices which are missing because the table was created by an older version of Freetalk. */
 	private static void createTable(Statement statement, Table table) throws SQLException {
+		final boolean isNew = !finishAddingColumn(statement, table);
 		final StringBuilder sql = new StringBuilder("CREATE TABLE IF NOT EXISTS \"" + table.mName + "\"(\"" + Table.ID_COLUMN
 			+ "\" BIGINT PRIMARY KEY, \"" + Table.CLASS_COLUMN + "\" VARCHAR NOT NULL");
 		for(Column column : table.mColumns.values())
@@ -215,9 +224,56 @@ public final class H2Database implements Database {
 				statement.execute("ALTER TABLE \"" + table.mName + "\" ADD COLUMN \"" + column.mName + "\" " + column.mSQLType);
 		}
 
+		if(isNew) {
+			// Until H2 has statistics it would prefer the index of the class to better ones, and queries which were prepared then keep it.
+			setSelectivity(statement, table, Table.CLASS_COLUMN, 1);
+			for(Column column : table.mIndexedColumns) {
+				if(column.hasReferences())
+					setSelectivity(statement, table, column.mName, 10); // The default is 50
+			}
+		}
+
 		createIndex(statement, table, Table.CLASS_COLUMN);
 		for(Column column : table.mIndexedColumns)
 			createIndex(statement, table, column.mName);
+	}
+
+	/**
+	 * To add a column H2 copies the table to a new one with a temporary name, deletes the old one, and renames the new one. These are separate
+	 * transactions. So if the node was killed the table may have the temporary name.
+	 *
+	 * @return False if the table does not exist.
+	 */
+	private static boolean finishAddingColumn(Statement statement, Table table) throws SQLException {
+		boolean exists = false;
+		final List<String> copies = new ArrayList<String>();
+		final ResultSet tables = statement.executeQuery("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC'");
+		while(tables.next()) {
+			final String name = tables.getString(1);
+			if(name.equals(table.mName))
+				exists = true;
+			else if(name.matches(table.mName + "_COPY_[0-9]+_[0-9]+"))
+				copies.add(name);
+		}
+		tables.close();
+
+		if(!exists && copies.size() > 1)
+			throw new DatabaseException("The table " + table.mName + " is missing, and there is more than one copy of it: " + copies);
+
+		for(String copy : copies) {
+			if(exists)
+				statement.execute("DROP TABLE \"" + copy + '"'); // It may be incomplete
+			else {
+				Logger.error(H2Database.class, "Adding a column was interrupted, using the copy of the table: " + copy);
+				statement.execute("ALTER TABLE \"" + copy + "\" RENAME TO \"" + table.mName + '"');
+				exists = true;
+			}
+		}
+		return exists;
+	}
+
+	private static void setSelectivity(Statement statement, Table table, String column, int percent) throws SQLException {
+		statement.execute("ALTER TABLE \"" + table.mName + "\" ALTER COLUMN \"" + column + "\" SELECTIVITY " + percent);
 	}
 
 	private static void createIndex(Statement statement, Table table, String column) throws SQLException {
@@ -277,6 +333,7 @@ public final class H2Database implements Database {
 		mStoredBeforeTransaction.putIfAbsent(state.mID, true);
 		executeUpdate(getMapping(object.getClass()).mDeleteSQL, state.mID);
 		state.mStored = false;
+		mDeletedObjects.put(state.mID, (Persistent)object);
 	}
 
 	@Override public void activate(Object object, int depth) {
@@ -362,6 +419,7 @@ public final class H2Database implements Database {
 			throw new DatabaseException(e);
 		}
 		mStoredBeforeTransaction.clear();
+		mDeletedObjects.clear();
 
 		for(DatabaseListener listener : mListeners)
 			listener.afterCommit();
@@ -414,6 +472,7 @@ public final class H2Database implements Database {
 				removeFromMemory(state);
 		}
 		mStoredBeforeTransaction.clear();
+		mDeletedObjects.clear();
 	}
 
 	@Override public synchronized void purge() {
@@ -595,13 +654,13 @@ public final class H2Database implements Database {
 
 	/**
 	 * @param type The type of the field which refers to the object.
-	 * @return The object with the given ID, which is not active if it was not in memory. Null if it was deleted.
+	 * @return The object with the given ID, which is not active if it was not in memory. Null if it was deleted, after the commit.
 	 */
 	synchronized Persistent getObject(Class<?> type, long id) {
 		final StoredObject state = mObjects.get(id);
 		final Persistent object = state != null ? state.get() : null;
 		if(object != null)
-			return state.mStored ? object : null;
+			return state.mStored || mDeletedObjects.containsKey(id) ? object : null;
 
 		final Table table = getTable(type);
 		final String className;
@@ -631,6 +690,8 @@ public final class H2Database implements Database {
 	/** @return The active object with the given ID, which a query returned. Null if it was deleted since then. */
 	synchronized Persistent getActiveObject(ClassMapping mapping, long id) {
 		final Persistent object = getObject(mapping.mClass, id);
+		if(!isStored(object))
+			return null;
 		activate(object, 1);
 		return object;
 	}

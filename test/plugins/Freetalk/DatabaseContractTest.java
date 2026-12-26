@@ -1595,6 +1595,23 @@ public abstract class DatabaseContractTest extends DatabaseBasedTest {
 		assertResult(queryReferring(IdentityStatistics.class, "mIdentity", identity), statistics);
 	}
 
+	/** An object which was read while the deletion was not committed must not lose its reference to the deleted object. */
+	public void testRollbackOfDeleteKeepsReferences() throws Exception {
+		db.store(newStatistics(newIdentity("a")));
+		commitAndReopen();
+
+		final WoTIdentity identity = single(WoTIdentity.class);
+		db.delete(identity);
+		final IdentityStatistics statistics = single(IdentityStatistics.class);
+		db.activate(statistics, 1);
+		rollback();
+		assertSame(identity, get(statistics, "mIdentity"));
+
+		db.store(statistics);
+		commitAndReopen();
+		assertNotNull(get(single(IdentityStatistics.class), "mIdentity"));
+	}
+
 	/**
 	 * {@link MessageManager#clearExpiredFetchFailedMarkers()} deletes and stores each marker, and tries again with the same objects after a
 	 * rollback: This must update the old object, not store a second one.

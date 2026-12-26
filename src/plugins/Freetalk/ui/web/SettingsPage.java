@@ -22,6 +22,11 @@ import freenet.support.api.HTTPRequest;
  */
 public class SettingsPage extends WebPageImpl {
 
+	private static final String NEWSREADER_HELP_ID = "Newsreader";
+
+	/** The part of this page which tells what to enter in a newsreader. */
+	static final String NEWSREADER_HELP_URI = Freetalk.PLUGIN_URI + "/Settings#" + NEWSREADER_HELP_ID;
+
     public SettingsPage(WebInterface myWebInterface, OwnIdentity viewer, HTTPRequest request, BaseL10n _baseL10n) {
         super(myWebInterface, viewer, request, _baseL10n);
     }
@@ -97,7 +102,28 @@ public class SettingsPage extends WebPageImpl {
         makeGlobalSettingsBox(formNode);
         
         formNode.addChild("input", new String[] { "type", "name", "value" }, new String[] { "submit", "submit", l10n().getString("SettingsPage.SaveButton")});
+        makeNewsreaderBox();
     }
+
+	private void makeNewsreaderBox() {
+		final Configuration config = mFreetalk.getConfig();
+		addNewsreaderHelp(addContentBox(l10n().getString("SettingsPage.Newsreader.Header")), config.getBoolean(Configuration.NNTP_SERVER_ENABLED),
+			config.getInt(Configuration.NNTP_SERVER_PORT), mOwnIdentity.getNickname(), mOwnIdentity.getFreetalkAddress(), l10n());
+	}
+
+	/** Adds what the user has to enter in a newsreader. */
+	static void addNewsreaderHelp(HTMLNode parent, boolean serverEnabled, int port, String nickname, String address, BaseL10n l10n) {
+		parent.addChild("p", "id", NEWSREADER_HELP_ID, l10n.getString("SettingsPage.Newsreader.Text"));
+		if(!serverEnabled)
+			parent.addChild("p", l10n.getString("SettingsPage.Newsreader.Disabled"));
+		final HTMLNode list = parent.addChild("ul", "class", "newsreader-help");
+		list.addChild("li", l10n.getString("SettingsPage.Newsreader.Server", "port", Integer.toString(port)));
+		l10n.addL10nSubstitution(list.addChild("li"), "SettingsPage.Newsreader.Name", new String[] { "nickname" },
+			new HTMLNode[] { new HTMLNode("code", nickname) });
+		l10n.addL10nSubstitution(list.addChild("li"), "SettingsPage.Newsreader.Address", new String[] { "address" },
+			new HTMLNode[] { new HTMLNode("code", address) });
+		list.addChild("li", l10n.getString("SettingsPage.Newsreader.Thunderbird"));
+	}
 
     private final void makeOwnSettingsBox(HTMLNode formNode) {
 

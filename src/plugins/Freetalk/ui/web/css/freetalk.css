@@ -312,6 +312,10 @@
 }
 
 /* Welcome: the Freetalk address is one long word */
+.freetalk .newsreader-link {
+	margin: 0.5em 0.6em;
+}
+
 .freetalk .newsreader-help {
 	overflow-wrap: anywhere;
 }

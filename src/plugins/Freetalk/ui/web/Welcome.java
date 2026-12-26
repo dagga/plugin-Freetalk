@@ -6,7 +6,6 @@ package plugins.Freetalk.ui.web;
 import java.util.Map;
 
 import plugins.Freetalk.Board;
-import plugins.Freetalk.Configuration;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.MessageManager;
 import plugins.Freetalk.OwnIdentity;
@@ -18,7 +17,7 @@ import freenet.support.Logger;
 import freenet.support.api.HTTPRequest;
 
 /**
- * The start page: the boards of the user, and how to read them with a newsreader.
+ * The start page: the boards of the user.
  * 
  * @author xor, saces
  */
@@ -38,7 +37,7 @@ public final class Welcome extends WebPageImpl {
 		if(!mFreetalk.getMessageManager().hasMessagesInSubscribedBoards(mOwnIdentity))
 			makeLoadingBox();
 		makeBoardsBox();
-		makeNewsreaderBox();
+		makeNewsreaderLink();
 	}
 
 	/** After the installation the first messages take hours. Meanwhile the user can choose a language, instead of searching for boards. */
@@ -103,26 +102,10 @@ public final class Welcome extends WebPageImpl {
 			Icon.Outbox.addLinkTo(parent.addChild("p"), OutboxPage.getURI(), l10n.getString("Welcome.MessagesWaiting", "count", Integer.toString(count)));
 	}
 
-	private void makeNewsreaderBox() {
-		final Configuration config = mFreetalk.getConfig();
-		addNewsreaderHelp(addContentBox(l10n().getString("Welcome.Newsreader.Header")), config.getBoolean(Configuration.NNTP_SERVER_ENABLED),
-			config.getInt(Configuration.NNTP_SERVER_PORT), mOwnIdentity.getNickname(), mOwnIdentity.getFreetalkAddress(), l10n());
-	}
-
-	/** Adds what the user has to enter in a newsreader. */
-	static void addNewsreaderHelp(HTMLNode parent, boolean serverEnabled, int port, String nickname, String address, BaseL10n l10n) {
-		parent.addChild("p", l10n.getString("Welcome.Newsreader.Text"));
-		if(!serverEnabled) {
-			l10n.addL10nSubstitution(parent.addChild("p"), "Welcome.Newsreader.Disabled", new String[] { "link" },
-				new HTMLNode[] { HTMLNode.link(Freetalk.PLUGIN_URI + "/Settings") });
-		}
-		final HTMLNode list = parent.addChild("ul", "class", "newsreader-help");
-		list.addChild("li", l10n.getString("Welcome.Newsreader.Server", "port", Integer.toString(port)));
-		l10n.addL10nSubstitution(list.addChild("li"), "Welcome.Newsreader.Name", new String[] { "nickname" },
-			new HTMLNode[] { new HTMLNode("code", nickname) });
-		l10n.addL10nSubstitution(list.addChild("li"), "Welcome.Newsreader.Address", new String[] { "address" },
-			new HTMLNode[] { new HTMLNode("code", address) });
-		list.addChild("li", l10n.getString("Welcome.Newsreader.Thunderbird"));
+	/** Most users read it once at most, so it is not on this page. */
+	private void makeNewsreaderLink() {
+		mContentNode.addChild("p", "class", "secondary newsreader-link").addChild("a", "href", SettingsPage.NEWSREADER_HELP_URI,
+			l10n().getString("SettingsPage.Newsreader.Header"));
 	}
 
 	private void makeBreadcrumbs() {

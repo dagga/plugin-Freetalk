@@ -49,6 +49,9 @@ public final class StatisticsPage extends WebPageImpl {
 		final WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
 		final WoTMessageManager messageManager = mFreetalk.getMessageManager();
 		
+		// Also at the bottom of each page, but here users look for it when they report a problem
+		mContentNode.addChild("p", "class", "running-version", VERSION);
+
 		// Without the lock of the identity manager: a background task which holds it for long, for example the garbage collection of
 		// the identities, must not block this page, which the user opens to see what Freetalk is doing.
 		{

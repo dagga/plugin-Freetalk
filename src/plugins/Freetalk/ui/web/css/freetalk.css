@@ -196,6 +196,11 @@
 	opacity: 0.8;
 }
 
+.freetalk .running-version {
+	margin: 0.5em 0.6em;
+	font-weight: bold;
+}
+
 /* StatisticsPage. Some themes make every second row darker, which disturbs the bars. */
 .freetalk .numbers-table, .freetalk .bar-chart {
 	border-collapse: collapse;

@@ -160,7 +160,7 @@ public abstract class WebPageImpl implements WebPage {
 	}
 
 	/** Computed only once: The revision is read from a file in the JAR. */
-	private static final String VERSION = describeVersion(Version.getMarketingVersion(), Version.getRealVersion());
+	static final String VERSION = describeVersion(Version.getMarketingVersion(), Version.getRealVersion());
 
 	/**
 	 * @param version Release and Git revision, see {@link Version#getMarketingVersion()}.

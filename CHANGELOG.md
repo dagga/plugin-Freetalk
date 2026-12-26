@@ -41,6 +41,9 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 - **Start page:** it begins with your boards. Below them is what to enter in a newsreader, with your own
   address. The messages waiting to be sent are those of the identity which is logged in, with a link to
   the outbox (#175).
+- **After the installation** the start page says that Freetalk is loading, and offers to choose a language. This
+  subscribes to the board for new users and to the test board of the language, for example `fra.accueil` and
+  `fra.test`.
 - **New board:** the languages which boards use already are at the top of the list, then about 160 others. A
   link shows all of them (#175).
 - New identities are subscribed to `mul.test`, `eng.freenet` and `eng.freenet.freetalk`, so there is something to

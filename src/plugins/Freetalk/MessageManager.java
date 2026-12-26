@@ -2174,6 +2174,35 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	public static final List<String> DEFAULT_SUBSCRIPTIONS = Collections.unmodifiableList(Arrays.asList("mul.test", "eng.freenet", "eng.freenet.freetalk"));
 
 	/**
+	 * The boards with which somebody who reads the given language can start: the one where new users are welcome, and one for trying to write.
+	 *
+	 * Most languages use "freenet" for all topics, see the boards which exist on the network. No new names are invented here: They would
+	 * split the few messages among even more boards.
+	 *
+	 * @param language The first part of the name of a board, for example "fra".
+	 */
+	public static List<String> getStartBoards(String language) {
+		return Arrays.asList(language + (language.equals("fra") ? ".accueil" : ".freenet"), language + ".test");
+	}
+
+	/** Subscribes the identity to the {@link #getStartBoards(String)}, and creates those which are not known yet. */
+	public synchronized void subscribeToStartBoards(OwnIdentity identity, String language) throws Exception {
+		for(String name : getStartBoards(language)) {
+			getOrCreateBoard(name);
+			subscribeToBoard(identity, name); // Does not throw if the subscription exists
+		}
+	}
+
+	/** @return True if a board to which the identity is subscribed has a message. */
+	public synchronized boolean hasMessagesInSubscribedBoards(OwnIdentity identity) {
+		for(SubscribedBoard board : subscribedBoardIteratorSortedByName(identity)) {
+			if(board.messageCount() > 0)
+				return true;
+		}
+		return false;
+	}
+
+	/**
 	 * A list of boards which is automatically created in new Freetalk databases.
 	 * The goal of this list is:
 	 * - to be useful from the perspective of a user: Names an categories shall be chosen in a way that they make sense to a user, even if a better naming for developers exists

@@ -3,6 +3,7 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.ui.web;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -10,6 +11,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Locale;
 
 import org.junit.Test;
 
@@ -30,6 +32,26 @@ public final class WelcomeTest {
 		final HTMLNode parent = new HTMLNode("div");
 		Welcome.addNewsreaderHelp(parent, serverEnabled, 1234, nickname, ADDRESS, NewReplyPageTest.english());
 		return parent.generate();
+	}
+
+	/** After the installation: The language of the web interface is selected, and all common ones can be chosen. */
+	@Test public void testLanguageChoice() {
+		final HTMLNode form = new HTMLNode("form");
+		Welcome.addLanguageChoice(form, new LanguageNames(Locale.FRENCH, "Plusieurs langues"), NewReplyPageTest.english());
+		final String html = form.generate();
+		assertTrue(html, html.contains("<label for=\"BoardLanguage\">"));
+		assertTrue(html, html.contains("<option value=\"fra\" selected=\"selected\">Fran"));
+		assertTrue(html, html.contains("value=\"cmn\""));
+		assertFalse("No start boards", html.contains("value=\"mul\""));
+		assertFalse(html, html.contains("Welcome.Loading"));
+	}
+
+	@Test public void testInterfaceLanguage() {
+		assertEquals("deu", new LanguageNames(Locale.GERMAN, "").getInterfaceLanguage());
+		assertEquals("cmn", new LanguageNames(Locale.forLanguageTag("zh-cn"), "").getInterfaceLanguage());
+		assertEquals("nob", new LanguageNames(Locale.forLanguageTag("nb-no"), "").getInterfaceLanguage());
+		assertEquals("por", new LanguageNames(Locale.forLanguageTag("pt-PT"), "").getInterfaceLanguage());
+		assertEquals("eng", new LanguageNames(Locale.forLanguageTag("unlisted"), "").getInterfaceLanguage());
 	}
 
 	@Test public void testMessagesWaiting() {

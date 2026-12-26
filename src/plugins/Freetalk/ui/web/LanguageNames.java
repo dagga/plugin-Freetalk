@@ -3,11 +3,15 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.ui.web;
 
+import java.text.Collator;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.SortedMap;
+import java.util.TreeMap;
 
+import plugins.Freetalk.Board;
 import freenet.l10n.BaseL10n;
 import freenet.l10n.ISO639_3.LanguageCode;
 
@@ -43,6 +47,25 @@ final class LanguageNames {
 
 	Locale getLocale() {
 		return mLocale;
+	}
+
+	/** @return The languages with a code of two letters by their name, sorted. Not "multiple languages". */
+	SortedMap<String, String> getCommonLanguages() {
+		final SortedMap<String, String> result = new TreeMap<String, String>(Collator.getInstance(mLocale));
+		for(LanguageCode language : Board.getAllowedLanguages().values()) {
+			if(getShortCode(language) != null)
+				result.put(get(language) + " (" + language.id + ")", language.id);
+		}
+		return result;
+	}
+
+	/** @return The language of the web interface as the first part of the name of a board, for example "fra". "eng" if there is none. */
+	String getInterfaceLanguage() {
+		for(LanguageCode language : Board.getAllowedLanguages().values()) {
+			if(mLocale.getLanguage().equals(getShortCode(language)))
+				return language.id;
+		}
+		return "eng";
 	}
 
 	/** @return The code in ISO 639-1, for example "fr", or null for the thousands of languages without one. */

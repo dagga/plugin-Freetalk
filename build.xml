@@ -24,10 +24,10 @@
 	<property name="junit.location" value="/usr/share/java/junit4.jar"/>
 	<!-- Optional, only needed if using "ant -Dtest.coverage=true"                              -->
 	<property name="cobertura.location" value="/usr/share/java/cobertura.jar"/>
-	<!-- Minimum Java version which fred officially requires
-	   = Maximum version which Freetalk's code can use features of. -->
-	<property name="source-version" value="8"/>
-	<property name="target-version" value="8"/>
+	<!-- Minimum Java version of Freetalk. It is higher than the one of fred, because current versions
+	     of MVStore, which will replace db4o, need it. -->
+	<property name="source-version" value="11"/>
+	<property name="target-version" value="11"/>
 	<!-- To allow you to restart your debug node after recompiling without manually reloading
 	     the Freetalk plugin you can specifiy this property to point to the node's Freetalk.jar.
 	     The Ant builder will delete it automatically as part of the "clean" target. -->

@@ -66,6 +66,9 @@ You can:
 
 ### Dependencies
 
+Freetalk needs Java 11 or later, for compiling and for the node which runs it. (fred alone also runs
+with Java 8.)
+
 Clone the [fred](https://github.com/freenet/fred) and plugin-Freetalk repositories into the same
 parent directory.  
 Compile fred by command line using `( cd fred && ./gradlew jar copyRuntimeLibs )`, or for

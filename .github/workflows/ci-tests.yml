@@ -34,10 +34,10 @@ jobs:
         # few macOS runners, jobs were often never started ("not acquired by Runner of type hosted")
         # and the CI of pushes and pull requests failed although no test did.
         os: [ubuntu-latest]
-        # 8 is $FREENET_MINIMUM_JAVA_VERSION currently.
-        # Unmaintained versions between 8 and 25 have been excluded.
-        java-version: [8, 11, 17, 21, 25]
-        include: ${{ fromJSON(inputs.macos && '[{"os":"windows-latest","java-version":8},{"os":"windows-latest","java-version":25},{"os":"macos-latest","java-version":8},{"os":"macos-latest","java-version":25}]' || '[{"os":"windows-latest","java-version":8},{"os":"windows-latest","java-version":25}]') }}
+        # 11 is the minimum version of Freetalk, see build.gradle. The one of fred is lower.
+        # Unmaintained versions between 11 and 25 have been excluded.
+        java-version: [11, 17, 21, 25]
+        include: ${{ fromJSON(inputs.macos && '[{"os":"windows-latest","java-version":11},{"os":"windows-latest","java-version":25},{"os":"macos-latest","java-version":11},{"os":"macos-latest","java-version":25}]' || '[{"os":"windows-latest","java-version":11},{"os":"windows-latest","java-version":25}]') }}
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }}, Java ${{ matrix.java-version }}
     

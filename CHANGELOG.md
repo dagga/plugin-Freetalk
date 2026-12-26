@@ -41,6 +41,7 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 - The release and build of Freetalk are at the bottom of each page.
 - **Threads of a board:** a clearer list, with an orange dot and bold text for threads with unread messages.
   Long subjects wrap between words instead of within them (#175).
+- **Threads of a board:** the link "Unread" shows only the threads with unread messages (#175).
 - The button "Cancel" of the page which deletes empty boards works again.
 
 ### Fixes

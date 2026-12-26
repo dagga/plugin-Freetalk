@@ -936,6 +936,18 @@ public final class SubscribedBoard extends Board {
     	return new Persistent.InitializingObjectSet<BoardThreadLink>(mFreetalk, q);
     }
 
+    /**
+     * Like {@link #getThreads()}, but only the threads which contain an unread message.
+     */
+    public synchronized ObjectSet<BoardThreadLink> getUnreadThreads() {
+    	final Query q = mDB.query();
+    	q.constrain(BoardThreadLink.class);
+    	q.descend("mBoard").constrain(this).identity();
+    	q.descend("mWasThreadRead").constrain(false);
+    	q.descend("mLastReplyDate").orderDescending();
+    	return new Persistent.InitializingObjectSet<BoardThreadLink>(mFreetalk, q);
+    }
+
     public synchronized ObjectSet<BoardMessageLink> getAllMessages(final boolean sortByMessageIndexAscending) {
     	final Query q = mDB.query();
         q.constrain(BoardMessageLink.class);

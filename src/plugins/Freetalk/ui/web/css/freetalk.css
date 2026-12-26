@@ -3,7 +3,7 @@
 /* General stuff */
 
 /*
- * A row of buttons, each in its own form: BoardPage, SelectBoardsPage, DeleteEmptyBoardsPage, the rating buttons of ThreadPage. A flex
+ * A row of buttons, each in its own form: BoardPage, SelectBoardsPage, DeleteEmptyBoardsPage, the buttons of a message of ThreadPage. A flex
  * row which wraps on a small screen and stays inside its box, in the order of the HTML, which is also the order of the keyboard focus.
  */
 .freetalk .button-row {
@@ -376,6 +376,7 @@
 	}
 
 	.freetalk .post > .author {
+		position: relative;
 		min-width: 0;
 		border-right-style: none;
 		border-bottom-style: solid;
@@ -383,13 +384,15 @@
 		border-bottom-color: rgba(128, 128, 128, 0.5);
 	}
 
-	.freetalk .post .identicon img {
-		width: 64px;
+	/* Beside the trust values, there is room */
+	.freetalk .post .identicon {
+		position: absolute;
+		top: 0.4em;
+		right: 0.4em;
 	}
 
-	/* Below the date and the buttons: there is no room beside them */
-	.freetalk .post .title .text {
-		clear: both;
+	.freetalk .post .identicon img {
+		width: 64px;
 	}
 }
 
@@ -407,23 +410,29 @@
 	color: #d33;
 }
 
-/* Holds the floating date and buttons */
+/* The message to which a link jumped, for example the number of a message */
+.freetalk .post:target {
+	border-color: rgba(224, 112, 0, 0.8);
+}
+
+/* The title, the date and the number of the message in one line, or in two if there is no room */
 .freetalk .message .title {
-	display: flow-root;
-	padding: 0.4em;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 0.6em;
+	padding: 0.4em 0.6em;
+	border-bottom: 1px solid rgba(128, 128, 128, 0.25);
 }
 
 .freetalk .message .title.unread {
 	background-color: rgba(128, 128, 128, 0.25);
 }
 
-.freetalk .message .title .date {
-	float: right;
-	margin-left: 1ex;
-}
-
 /* A heading for screen readers, but as large as the text */
 .freetalk .message .title .text {
+	flex: 1 1 15em;
+	min-width: 0;
 	font-size: inherit;
 	font-weight: bold;
 	margin: 0;
@@ -432,19 +441,28 @@
 	word-wrap: break-word;
 }
 
-.freetalk .message .title .mark-unread-button {
-	float: right;
+.freetalk .message .title .message-info {
+	font-size: 0.9em;
+	white-space: nowrap;
 }
 
-/* The rating buttons: on the left of the title, beside the date */
-.freetalk .message .title .button-row {
-	float: left;
-	margin-right: 1ex;
-	margin-bottom: 0;
+.freetalk .message .title .message-number {
+	margin-left: 0.4em;
+}
+
+/* The buttons of a message, below its text. Some themes give buttons a large margin. */
+.freetalk .message .message-actions {
+	margin: 0;
+	padding: 0.4em 0.6em;
+	border-top: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.freetalk .message .message-actions input[type="submit"] {
+	margin: 0;
 }
 
 .freetalk .post .body {
-	padding: 0.4em;
+	padding: 0.6em;
 	overflow-wrap: break-word;
 	word-wrap: break-word;
 }
@@ -452,10 +470,6 @@
 .freetalk .content img {
 	max-width: 100%;
 	height: auto;
-}
-
-.freetalk .message .reply-button {
-	text-align: right;
 }
 
 /*

@@ -8,6 +8,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Date;
 import java.util.List;
 
 import org.junit.Test;
@@ -41,6 +42,11 @@ public final class ThreadPageLayoutTest {
 		assertSame(nodes.body, main.getChildren().get(1));
 		assertEquals("title read", nodes.title.getAttribute("class"));
 		assertEquals("body", nodes.body.getAttribute("class"));
+		assertEquals("No buttons unless they are added", 2, main.getChildren().size());
+
+		final HTMLNode actions = ThreadPage.addActions(nodes);
+		assertSame("Below the text", actions, main.getChildren().get(2));
+		assertEquals("button-row message-actions", actions.getAttribute("class"));
 
 		final String html = page.generate();
 		assertFalse(html, html.contains("<table"));
@@ -59,5 +65,21 @@ public final class ThreadPageLayoutTest {
 		assertEquals("h2", text.getFirstTag());
 		assertEquals("text", text.getAttribute("class"));
 		assertTrue(text.generate(), text.generate().contains("Hello &lt;world&gt;"));
+	}
+
+	/** The date, and the number of the message as a link to it, whose address can be given to others. */
+	@Test public void testDateAndNumber() {
+		final HTMLNode title = new HTMLNode("div");
+		final String uri = ThreadPage.getURI("eng.test", "thread@a") + "#message@b";
+		ThreadPage.addDateAndNumber(title, new Date(0), 3, uri, "Link \"to\" it");
+
+		final List<HTMLNode> info = title.getChildren().get(0).getChildren();
+		assertEquals("time", info.get(0).getFirstTag());
+		assertEquals("1970-01-01T00:00Z", info.get(0).getAttribute("datetime"));
+		final HTMLNode link = info.get(2);
+		assertEquals("a", link.getFirstTag());
+		assertEquals("/Freetalk/showThread?BoardName=eng.test&ThreadID=thread@a#message@b", link.getAttribute("href"));
+		assertTrue(link.generate(), link.generate().endsWith(">#3</a>"));
+		assertTrue(link.generate(), link.generate().contains("Link &quot;to&quot; it"));
 	}
 }

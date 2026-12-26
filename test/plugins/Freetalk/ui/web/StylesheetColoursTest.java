@@ -10,6 +10,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -45,6 +47,18 @@ public final class StylesheetColoursTest {
 			assertTrue(m.group(), value.startsWith("rgba(") || value.equals("transparent") || value.equals("inherit"));
 		}
 		assertTrue("The stylesheet was parsed", count > 0);
+	}
+
+	/** The levels of quotes have different colours. */
+	@Test public void testQuoteLevelsDiffer() throws IOException {
+		final Set<String> colours = new HashSet<String>();
+		String selector = ".freetalk .content";
+		for(int level = 1; level <= 4; ++level) {
+			selector += " .quote";
+			final Matcher m = Pattern.compile("\\n" + Pattern.quote(selector) + " \\{[^}]*border-left(?:-color)?:[^;]*(rgba\\([^)]*\\));").matcher(stylesheet());
+			assertTrue(selector, m.find());
+			assertTrue(selector, colours.add(m.group(1)));
+		}
 	}
 
 	/** The stylesheet is sent as it is, not filtered: It must not load anything, which could tell others who reads Freetalk. */

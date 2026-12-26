@@ -1,6 +1,7 @@
-Freetalk.jar contains the H2 database engine, version 2.2.224, in the package org.h2.
+Freetalk.jar contains MVStore, the storage engine of the H2 database, version 2.6.260, in the
+package org.h2.
 
-Copyright (C) 2004-2023 H2 Group.
+Copyright (C) 2004-2026 H2 Group.
 
 It is dual-licensed under the Mozilla Public License, version 2.0, and the Eclipse Public License,
 version 1.0:
@@ -8,9 +9,9 @@ https://www.mozilla.org/MPL/2.0/
 https://www.eclipse.org/legal/epl-v10.html
 https://h2database.com/html/license.html
 
-The classes are the unmodified ones of h2-2.2.224.jar at Maven Central. Its directory META-INF is
-not included.
+The classes are the unmodified ones of h2-mvstore-2.6.260.jar at Maven Central. Its directory
+META-INF is not included.
 
 Source code:
-https://github.com/h2database/h2database/tree/version-2.2.224
-https://repo.maven.apache.org/maven2/com/h2database/h2/2.2.224/h2-2.2.224-sources.jar
+https://github.com/h2database/h2database/tree/version-2.6.260
+https://repo.maven.apache.org/maven2/com/h2database/h2-mvstore/2.6.260/h2-mvstore-2.6.260-sources.jar

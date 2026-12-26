@@ -11,8 +11,8 @@ repositories {
 		println 'WARNING: Download of dependencies is enabled! Watch out for supply chain attacks!'
 		mavenCentral()
 	} else {
-		// H2 is always needed, and in exactly one version, so unlike JUnit it is not taken from the
-		// packages of the distribution. The task bundleH2 checks its hash. Nothing else is
+		// MVStore is always needed, and in exactly one version, so unlike JUnit it is not taken from
+		// the packages of the distribution. The task bundleMVStore checks its hash. Nothing else is
 		// downloaded.
 		mavenCentral { content { includeGroup 'com.h2database' } }
 	}
@@ -145,45 +145,43 @@ dependencies {
 	testCompileOnly files(compileDb4o)
 }
 
-// The H2 database engine, which will replace db4o, see
+// MVStore, the storage engine of the H2 database, which will replace db4o, see
 // https://github.com/dagga/plugin-Freetalk/issues/81
-// 2.2.224 is the last version for Java 8.
 //
 // Unlike db4o its package is not renamed: The class loader of plugins asks the node first, but fred
-// does not contain H2, so Freetalk gets the H2 of its own JAR, which other plugins don't see.
+// does not contain H2, so Freetalk gets the MVStore of its own JAR, which other plugins don't see.
 // If fred ever bundles H2 the package has to be renamed as well.
-configurations { h2 }
+configurations { mvstore }
 dependencies {
-	// Use "-Ph2Jar=/path/to/h2-2.2.224.jar" to build without downloading it.
-	if(findProperty('h2Jar'))
-		h2 files(findProperty('h2Jar'))
+	// Use "-PmvstoreJar=/path/to/h2-mvstore-2.6.260.jar" to build without downloading it.
+	if(findProperty('mvstoreJar'))
+		mvstore files(findProperty('mvstoreJar'))
 	else
-		h2('com.h2database:h2:2.2.224') { transitive = false }
+		mvstore('com.h2database:h2-mvstore:2.6.260') { transitive = false }
 }
-def h2Sha256 = 'b9d8f19358ada82a4f6eb5b174c6cfe320a375b5a9cb5a4fe456d623e6e55497'
+def mvstoreSha256 = '37c260cd10f4fe5f6a6f6a996d3182a2a87fba5a28e3976319a7ab77c2cec0dd'
 
-// Checks the hash of the JAR of H2 and makes the JAR of what we bundle of it. Only use the output
-// of this task, not the configuration "h2", so H2 is never used without the check.
-task bundleH2(type: Jar) {
-	archiveFileName = 'h2.jar'
-	destinationDirectory = layout.buildDirectory.dir('h2')
+// Checks the hash of the JAR of MVStore and makes the JAR of what we bundle of it. Only use the
+// output of this task, not the configuration "mvstore", so it is never used without the check.
+task bundleMVStore(type: Jar) {
+	archiveFileName = 'mvstore.jar'
+	destinationDirectory = layout.buildDirectory.dir('mvstore')
 	preserveFileTimestamps = false
 	reproducibleFileOrder = true
 	duplicatesStrategy = "fail"
-	inputs.property('sha256', h2Sha256)
-	from({ zipTree(configurations.h2.singleFile) }) {
-		// - The manifest is the one of H2, not of Freetalk.
-		// - services/java.sql.Driver is for java.sql.DriverManager, which we don't need to use H2.
-		// - versions/ contains classes for Java >= 9. The class loader of plugins does not support
-		//   that, it always uses the regular classes, which are for Java 8 and above.
+	inputs.property('sha256', mvstoreSha256)
+	from({ zipTree(configurations.mvstore.singleFile) }) {
+		// - The manifest is the one of MVStore, not of Freetalk.
+		// - versions/ contains classes for newer versions of Java. The class loader of plugins does not
+		//   support that, it always uses the regular classes.
 		exclude 'META-INF/**'
 	}
 	doFirst {
-		def file = configurations.h2.singleFile
+		def file = configurations.mvstore.singleFile
 		def sha256 = java.security.MessageDigest.getInstance('SHA-256').digest(file.bytes)
 			.encodeHex().toString()
-		if(sha256 != h2Sha256)
-			throw new GradleException("Wrong SHA-256 of $file: $sha256, expected: $h2Sha256")
+		if(sha256 != mvstoreSha256)
+			throw new GradleException("Wrong SHA-256 of $file: $sha256, expected: $mvstoreSha256")
 	}
 }
 
@@ -238,7 +236,7 @@ tasks.create("testJar", Jar) // TODO: Performance: Use register() once my Gradle
 		from(sourceSets.main.java.srcDirs) { include 'plugins/Freetalk/l10n/*.l10n' }
 		from(sourceSets.main.java.srcDirs) { include 'plugins/Freetalk/ui/web/css/*.css' }
 		from zipTree(compileDb4o.archiveFile)
-		from zipTree(bundleH2.archiveFile)
+		from zipTree(bundleMVStore.archiveFile)
 		from('licenses') { into 'licenses' }
 		
 		// Code which uses com.db4o by mistake would compile against the freenet-ext.jar of fred and

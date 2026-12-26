@@ -179,6 +179,15 @@ public final class ThreadIndexTest {
 			assertTrue(css.contains(".thread-tree .depth-" + depth + " { --depth: " + depth + "; }"));
 	}
 
+	/** The picture is small and not read by screen readers, which read the name. */
+	@Test public void testAvatarAndName() {
+		final HTMLNode node = new HTMLNode("div");
+		ThreadPage.addAvatarAndName(node, "id", "<name>");
+		final String html = node.generate();
+		assertTrue(html, html.contains("aria-hidden=\"true\""));
+		assertTrue(html, html.indexOf("<svg") < html.indexOf("&lt;name&gt;"));
+	}
+
 	private static String nextUnread(Entry entry) {
 		final HTMLNode node = new HTMLNode("p");
 		ThreadPage.addNextUnreadLink(node, entry, "eng.test", NewReplyPageTest.english());

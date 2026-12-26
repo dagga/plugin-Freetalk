@@ -53,6 +53,7 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   to the board (#175).
 - Above the messages of a thread is the tree of its replies, as in a newsreader, with the author, the date and
   a marker for unread messages. It is closed if the thread has more than 20 messages (#175).
+- The authors have small and plain pictures beside their name, instead of the large ones of WoT (#175).
 - Each reply says to which message it is the answer, with a link to it (#175).
 - Quotes have a bar on the left for each level, in different colours, instead of dashed boxes (#175).
 - New identities are subscribed to `mul.test`, `eng.freenet` and `eng.freenet.freetalk`, so there is something to

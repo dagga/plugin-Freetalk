@@ -25,6 +25,10 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   version of Java. The option `--add-opens` in the `wrapper.conf` of the node is not needed by Freetalk
   anymore, but still by WebOfTrust with Java 16 or later.
 
+### Web interface
+
+- The French translation is complete, and its old texts were corrected (#175).
+
 ### Fixes
 
 - After a commit to the database failed, for example because the disk was full, Freetalk continues with

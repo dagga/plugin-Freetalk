@@ -34,9 +34,31 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   unsubscribing. An orange dot marks boards with unread messages (#175).
 - **Choose boards:** the number of messages of boards which are not subscribed counts only those which can
   probably be read. Messages whose download failed, or which are older than two years, are shown as lost. The
-  date of the newest message shows whether a board is in use.
+  date of the newest message shows whether a board is in use. Boards without readable messages are hidden at
+  first, and the list can be sorted by the number of messages or by the latest message.
+- **Your boards:** the list shows the description of each board, and the subject and author of its latest
+  message. The names of boards with unread messages are bold and marked (#175).
+- **Start page:** it begins with your boards. Below them is what to enter in a newsreader, with your own
+  address. The messages waiting to be sent are those of the identity which is logged in, with a link to
+  the outbox (#175).
+- **After the installation** the start page says that Freetalk is loading, and offers to choose a language. This
+  subscribes to the board for new users and to the test board of the language, for example `fra.accueil` and
+  `fra.test`.
 - **New board:** the languages which boards use already are at the top of the list, then about 160 others. A
   link shows all of them (#175).
+- **Thread:** each message has a line with its title, date and number, for example #3, which is a link to
+  the message. The buttons are together below the text (#175).
+- "Headers" below a message shows its ID, address, boards and other data, as newsreaders do (#175).
+- A link leads to the first unread message of a thread, from there to the next one, and from the last one back
+  to the board (#175).
+- Above the messages of a thread is the tree of its replies, as in a newsreader, with the author, the date and
+  a marker for unread messages. It is closed if the thread has more than 20 messages (#175).
+- Each reply says to which message it is the answer, with a link to it (#175).
+- Quotes have a bar on the left for each level, in different colours, instead of dashed boxes (#175).
+- New identities are subscribed to `mul.test`, `eng.freenet` and `eng.freenet.freetalk`, so there is something to
+  read and a place to try writing.
+- A few small icons, in the colour of the text, mark the search, replies, the next unread message, messages which
+  wait to be sent, and what is not downloaded yet.
 - The release and build of Freetalk are at the bottom of each page.
 - **Threads of a board:** a clearer list, with an orange dot and bold text for threads with unread messages.
   Long subjects wrap between words instead of within them (#175).
@@ -45,6 +67,7 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 
 ### Fixes
 
+- The notice about a message which is not downloaded can be read with dark themes, too.
 - The web interface adapts to small screens on the official version of the node, too. The node removed these
   rules from the stylesheet of Freetalk (#175).
 - After a commit to the database failed, for example because the disk was full, Freetalk continues with

@@ -144,7 +144,7 @@
 	white-space: nowrap;
 }
 
-.freetalk .list-table .date-cell, .freetalk .list-table .action-cell {
+.freetalk .list-table .date-cell, .freetalk .list-table .state-cell, .freetalk .list-table .action-cell {
 	white-space: nowrap;
 }
 
@@ -193,6 +193,107 @@
 /* Text which is less important than the text beside it */
 .freetalk .secondary {
 	font-size: 0.9em;
+	opacity: 0.8;
+}
+
+/* StatisticsPage. Some themes make every second row darker, which disturbs the bars. */
+.freetalk .numbers-table, .freetalk .bar-chart {
+	border-collapse: collapse;
+}
+
+.freetalk .numbers-table tr, .freetalk .numbers-table tr > *, .freetalk .bar-chart tr, .freetalk .bar-chart tr > *,
+.freetalk .month-chart tr, .freetalk .month-chart tr > * {
+	background: transparent;
+}
+
+.freetalk .numbers-table th, .freetalk .bar-chart th {
+	padding: 0.15em 1em 0.15em 0;
+	font-weight: normal;
+	text-align: left;
+}
+
+.freetalk .numbers-table .number-cell, .freetalk .bar-chart .number-cell, .freetalk .month-chart .number-cell {
+	padding: 0.15em 0.6em;
+	text-align: right;
+}
+
+/* See Charts.java. One colour: The labels tell what a bar is. It is visible on light and dark themes. */
+.freetalk .bar {
+	display: block;
+	fill: #3b82d0;
+}
+
+.freetalk .bar-chart {
+	width: 100%;
+	max-width: 50em;
+	margin-top: 1.5em;
+}
+
+.freetalk .bar-chart caption, .freetalk .month-chart figcaption {
+	margin-bottom: 0.4em;
+	font-weight: bold;
+	text-align: left;
+}
+
+.freetalk .bar-chart thead th {
+	font-size: 0.9em;
+	opacity: 0.8;
+}
+
+.freetalk .bar-chart tbody th {
+	overflow-wrap: break-word;
+}
+
+.freetalk .bar-chart .bar-cell {
+	width: 70%;
+	padding: 0.15em 0;
+}
+
+.freetalk .bar-chart .bar {
+	width: 100%;
+	height: 0.9em;
+}
+
+.freetalk .month-chart {
+	max-width: 50em;
+	margin: 1.5em 0 0;
+}
+
+.freetalk .month-chart .columns {
+	display: flex;
+	gap: 2px;
+}
+
+/* The whole height shows the tooltip, not only the bar */
+.freetalk .month-chart .column {
+	flex: 1 1 0;
+	min-width: 0;
+	font-size: 0.75em;
+	text-align: center;
+	white-space: nowrap;
+}
+
+.freetalk .month-chart .column:hover {
+	background: rgba(128, 128, 128, 0.15);
+}
+
+.freetalk .month-chart .column span {
+	display: block;
+	overflow: visible;
+}
+
+.freetalk .month-chart .bar {
+	width: 100%;
+	max-width: 24px;
+	height: 8em;
+	margin: 0 auto;
+}
+
+.freetalk .month-chart .month {
+	border-top: 1px solid rgba(128, 128, 128, 0.5);
+}
+
+.freetalk .month-chart .month, .freetalk .month-chart .year {
 	opacity: 0.8;
 }
 
@@ -331,7 +432,7 @@
 }
 
 /* The small picture of the author on the left, the name beside it. Long names wrap. */
-.freetalk .author .avatar-and-name {
+.freetalk .avatar-and-name {
 	display: flex;
 	align-items: center;
 	margin-bottom: 0.3em;
@@ -364,7 +465,7 @@
 .freetalk .avatar-10 { fill: #7f7f34; }
 .freetalk .avatar-11 { fill: #4a7fb5; }
 
-.freetalk .author .avatar-and-name .identity-link {
+.freetalk .avatar-and-name .identity-link {
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
@@ -777,40 +878,30 @@
 }
 
 
-/* Outbox page */
-
-.freetalk * .outbox .outbox-table {
-	width: 100%;
-}
-
-.freetalk * .outbox .outbox-table .message-row {
-	height: 1.1em;
-}
-
-.freetalk * .outbox .outbox-table .message-row .boards {
-	text-align: left;
-}
-.freetalk * .outbox .outbox-table .message-row .title {
-	text-align: left;
-}
-
-.freetalk * .outbox .outbox-table .message-row .date {
-	text-align: center;
-	white-space: nowrap;
-}
-
-.freetalk * .outbox .outbox-table .message-row .delete {
-	text-align: center;
-}
 
 
 
 /* Lists on small screens */
 
-/* OutboxPage, NotFetchedMessagesPage: the table scrolls instead of widening the page */
+/* NotFetchedMessagesPage: the table scrolls instead of widening the page */
 .freetalk .table-scroll {
 	overflow-x: auto;
 	max-width: 100%;
+}
+
+/* More room for the names */
+@media (max-width: 40em) {
+	.freetalk .bar-chart {
+		table-layout: fixed;
+	}
+
+	.freetalk .bar-chart thead th:first-child {
+		width: 45%;
+	}
+
+	.freetalk .bar-chart .bar-cell {
+		width: auto;
+	}
 }
 
 /* All lists with the class "list-table", in the same way */

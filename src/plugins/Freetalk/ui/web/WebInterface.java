@@ -34,7 +34,6 @@ import freenet.clients.http.RedirectException;
 import freenet.clients.http.SessionManager;
 import freenet.clients.http.SessionManager.Session;
 import freenet.clients.http.Toadlet;
-import freenet.clients.http.ToadletContainer;
 import freenet.clients.http.ToadletContext;
 import freenet.clients.http.ToadletContextClosedException;
 import freenet.l10n.BaseL10n;
@@ -56,6 +55,7 @@ public final class WebInterface {
 	private final Freetalk mFreetalk;
 	
 	private final PageMaker mPageMaker;
+	private final RegisteredPages mPages;
 	
 	private final SessionManager mSessionManager;
 
@@ -807,7 +807,7 @@ public final class WebInterface {
 		mFreetalk = myFreetalk;
 		mPageMaker = mFreetalk.getPluginRespirator().getPageMaker();
 
-		ToadletContainer container = mFreetalk.getPluginRespirator().getToadletContainer();
+		mPages = new RegisteredPages(mFreetalk.getPluginRespirator().getToadletContainer());
 		
 		mSessionManager = mFreetalk.getPluginRespirator().getSessionManager(Freetalk.WEB_OF_TRUST_NAME);
 		
@@ -826,15 +826,15 @@ public final class WebInterface {
 		statisticsToadlet = new StatisticsToadlet(null, this, clientCore, "Statistics");
 		logOutToadlet = new LogOutWebInterfaceToadlet(null, this, clientCore, "LogOut");
 
-		container.register(homeToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/", true, "WebInterface.DiscussionMenuItem.Home", "WebInterface.DiscussionMenuItem.Home.Tooltip", true, homeToadlet);
-		container.register(logInToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/LogIn", true, "WebInterface.DiscussionMenuItem.LogIn", "WebInterface.DiscussionMenuItem.LogIn.Tooltip", true, logInToadlet);
-		container.register(subscribedBoardsToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/SubscribedBoards", true, "WebInterface.DiscussionMenuItem.SubscribedBoards", "WebInterface.DiscussionMenuItem.SubscribedBoards.Tooltip", true, subscribedBoardsToadlet);
-		container.register(selectBoardsToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/SelectBoards", true, "WebInterface.DiscussionMenuItem.SelectBoards", "WebInterface.DiscussionMenuItem.SelectBoards.Tooltip", true, selectBoardsToadlet);
-		container.register(outboxToadlet, "WebInterface.DiscussionMenuName", OutboxPage.getURI(), true, "WebInterface.DiscussionMenuItem.Outbox", "WebInterface.DiscussionMenuItem.Outbox.Tooltip", true, outboxToadlet);
-		container.register(identitiesToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/identities", true, "WebInterface.DiscussionMenuItem.Identities", "WebInterface.DiscussionMenuItem.Identities.Tooltip", true, identitiesToadlet);
-		container.register(settingsToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/Settings", true, "WebInterface.DiscussionMenuItem.Settings", "WebInterface.DiscussionMenuItem.Settings.Tooltip", true, settingsToadlet);
-		container.register(statisticsToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/Statistics", true, "WebInterface.DiscussionMenuItem.Statistics", "WebInterface.DiscussionMenuItem.Statistics.Tooltip", true, statisticsToadlet);
-		container.register(logOutToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/LogOut", true, "WebInterface.DiscussionMenuItem.LogOut", "WebInterface.DiscussionMenuItem.LogOut.Tooltip", true, logOutToadlet);
+		mPages.register(homeToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/", "WebInterface.DiscussionMenuItem.Home", "WebInterface.DiscussionMenuItem.Home.Tooltip");
+		mPages.register(logInToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/LogIn", "WebInterface.DiscussionMenuItem.LogIn", "WebInterface.DiscussionMenuItem.LogIn.Tooltip");
+		mPages.register(subscribedBoardsToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/SubscribedBoards", "WebInterface.DiscussionMenuItem.SubscribedBoards", "WebInterface.DiscussionMenuItem.SubscribedBoards.Tooltip");
+		mPages.register(selectBoardsToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/SelectBoards", "WebInterface.DiscussionMenuItem.SelectBoards", "WebInterface.DiscussionMenuItem.SelectBoards.Tooltip");
+		mPages.register(outboxToadlet, "WebInterface.DiscussionMenuName", OutboxPage.getURI(), "WebInterface.DiscussionMenuItem.Outbox", "WebInterface.DiscussionMenuItem.Outbox.Tooltip");
+		mPages.register(identitiesToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/identities", "WebInterface.DiscussionMenuItem.Identities", "WebInterface.DiscussionMenuItem.Identities.Tooltip");
+		mPages.register(settingsToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/Settings", "WebInterface.DiscussionMenuItem.Settings", "WebInterface.DiscussionMenuItem.Settings.Tooltip");
+		mPages.register(statisticsToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/Statistics", "WebInterface.DiscussionMenuItem.Statistics", "WebInterface.DiscussionMenuItem.Statistics.Tooltip");
+		mPages.register(logOutToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/LogOut", "WebInterface.DiscussionMenuItem.LogOut", "WebInterface.DiscussionMenuItem.LogOut.Tooltip");
 		
 		// Invisible pages
 		createIdentityToadlet = new CreateIdentityWebInterfaceToadlet(null, this, clientCore, "CreateIdentity");
@@ -851,19 +851,19 @@ public final class WebInterface {
 		cssToadlet = new CSSWebInterfaceToadlet(null, this, clientCore, "CSS");
 		
 		// FIXME: Why is LogInToadlet registered both as visible and invisible?
-		container.register(logInToadlet, null, Freetalk.PLUGIN_URI + "/LogIn", true, true);
-		container.register(createIdentityToadlet, null, Freetalk.PLUGIN_URI + "/CreateIdentity", true, true);
-		container.register(newThreadToadlet, null, Freetalk.PLUGIN_URI + "/NewThread", true, true);
-		container.register(showBoardToadlet, null, Freetalk.PLUGIN_URI + "/showBoard", true, true);
-		container.register(showThreadToadlet, null, Freetalk.PLUGIN_URI + "/showThread", true, true);
-		container.register(showNotFetchedMessagesToadlet, null, Freetalk.PLUGIN_URI + "/showNotFetchedMessages", true, true);
-		container.register(newReplyToadlet, null, Freetalk.PLUGIN_URI + "/NewReply", true, true);
-		container.register(newBoardToadlet, null, Freetalk.PLUGIN_URI + "/NewBoard", true, true);
-		container.register(deleteEmptyBoardsToadlet, null, Freetalk.PLUGIN_URI + "/DeleteEmptyBoards", true, true);
-		container.register(changeTrustToadlet, null, Freetalk.PLUGIN_URI + "/ChangeTrust", true, true);
-		container.register(getPuzzleToadlet, null, Freetalk.PLUGIN_URI + "/GetPuzzle", true, true);
-		container.register(introduceIdentityToadlet, null, Freetalk.PLUGIN_URI + "/IntroduceIdentity", true, true);
-		container.register(cssToadlet, null, Freetalk.PLUGIN_URI + "/css/", true, true);
+		mPages.register(logInToadlet, Freetalk.PLUGIN_URI + "/LogIn");
+		mPages.register(createIdentityToadlet, Freetalk.PLUGIN_URI + "/CreateIdentity");
+		mPages.register(newThreadToadlet, Freetalk.PLUGIN_URI + "/NewThread");
+		mPages.register(showBoardToadlet, Freetalk.PLUGIN_URI + "/showBoard");
+		mPages.register(showThreadToadlet, Freetalk.PLUGIN_URI + "/showThread");
+		mPages.register(showNotFetchedMessagesToadlet, Freetalk.PLUGIN_URI + "/showNotFetchedMessages");
+		mPages.register(newReplyToadlet, Freetalk.PLUGIN_URI + "/NewReply");
+		mPages.register(newBoardToadlet, Freetalk.PLUGIN_URI + "/NewBoard");
+		mPages.register(deleteEmptyBoardsToadlet, Freetalk.PLUGIN_URI + "/DeleteEmptyBoards");
+		mPages.register(changeTrustToadlet, Freetalk.PLUGIN_URI + "/ChangeTrust");
+		mPages.register(getPuzzleToadlet, Freetalk.PLUGIN_URI + "/GetPuzzle");
+		mPages.register(introduceIdentityToadlet, Freetalk.PLUGIN_URI + "/IntroduceIdentity");
+		mPages.register(cssToadlet, Freetalk.PLUGIN_URI + "/css/");
 	}
 	
 	
@@ -876,29 +876,7 @@ public final class WebInterface {
 	}
 	
 	public void terminate() {
-		ToadletContainer container = mFreetalk.getPluginRespirator().getToadletContainer();
-		for(Toadlet t : new Toadlet[] { 
-				homeToadlet,
-				subscribedBoardsToadlet,
-				selectBoardsToadlet,
-				outboxToadlet,
-				identitiesToadlet,
-				settingsToadlet,
-				statisticsToadlet,
-				logOutToadlet,
-				logInToadlet,
-				createIdentityToadlet,
-				newThreadToadlet,
-				showBoardToadlet,
-				showThreadToadlet,
-				showNotFetchedMessagesToadlet,
-				newReplyToadlet,
-				newBoardToadlet,
-				deleteEmptyBoardsToadlet,
-				getPuzzleToadlet,
-				introduceIdentityToadlet,
-				cssToadlet,
-		}) container.unregister(t);
+		mPages.unregisterAll();
 		mPageMaker.removeNavigationCategory("WebInterface.DiscussionMenuName");
 	}
 }

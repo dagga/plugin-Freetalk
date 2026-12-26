@@ -13,16 +13,11 @@ import plugins.Freetalk.Identity;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.SubscribedBoard;
 import plugins.Freetalk.SubscribedBoard.BoardThreadLink;
-import plugins.Freetalk.WoT.WoTIdentity;
-import plugins.Freetalk.WoT.WoTOwnIdentity;
 import plugins.Freetalk.database.ObjectSet;
 import plugins.Freetalk.exceptions.NoSuchBoardException;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
-import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
-import plugins.Freetalk.exceptions.NotInTrustTreeException;
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
-import freenet.support.Logger;
 import freenet.support.api.HTTPRequest;
 
 /**
@@ -169,17 +164,8 @@ public final class BoardPage extends WebPageImpl {
 			final Identity author = mFreetalk.getIdentityManager().getIdentity(thread.getAuthorID());
 			name = author.getShortestUniqueName();
 
-			// TODO: Get rid of the cast somehow, we should maybe call this WoTBoardPage :|
-			final int score = ((WoTOwnIdentity)mOwnIdentity).getScoreFor((WoTIdentity)author);
-			trust = score == Integer.MAX_VALUE ? l10n().getString("Common.WebOfTrust.Score.Infinite") : Integer.toString(score);
-		} catch(NoSuchIdentityException e) {
-		} catch(NotInTrustTreeException e) {
-			trust = l10n().getString("Common.WebOfTrust.ScoreNull");
-		} catch(NotFetchedFromWoTYetException e) {
-			// Shown as "?": Being fetched in the background, it must not be fetched while holding the locks.
-		} catch(Exception e) {
-			Logger.error(this, "getScoreFor() failed", e);
-		}
+			trust = getScoreText(author);
+		} catch(NoSuchIdentityException e) { }
 		return new String[] { name, trust };
 	}
 

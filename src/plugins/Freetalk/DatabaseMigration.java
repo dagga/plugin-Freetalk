@@ -38,9 +38,9 @@ final class DatabaseMigration {
 			try {
 				copy(db4o, file);
 			} catch(IOException e) {
-				return useDb4o(db4o, e);
+				return useDb4o(freetalk, db4o, db4oFile, e);
 			} catch(RuntimeException e) {
-				return useDb4o(db4o, e);
+				return useDb4o(freetalk, db4o, db4oFile, e);
 			}
 			db4o.close();
 		}
@@ -48,9 +48,11 @@ final class DatabaseMigration {
 		return H2Database.open(file, PersistentClasses.CLASSES);
 	}
 
-	private static Database useDb4o(Db4oDatabase db4o, Exception reason) {
+	/** Opens the database again, because db4o closes it after some errors. */
+	static Database useDb4o(Freetalk freetalk, Db4oDatabase db4o, File db4oFile, Exception reason) {
 		Logger.error(DatabaseMigration.class, "Replacing the db4o database failed, trying again at the next start", reason);
-		return db4o;
+		db4o.close();
+		return Db4oDatabase.open(freetalk, db4oFile, false);
 	}
 
 	private static void copy(Db4oDatabase db4o, File file) throws IOException {

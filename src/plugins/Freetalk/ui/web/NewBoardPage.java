@@ -3,12 +3,16 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.ui.web;
 
+import java.text.Collator;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
 import plugins.Freetalk.Board;
 import plugins.Freetalk.Freetalk;
+import plugins.Freetalk.MessageManager;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.SubscribedBoard;
 import freenet.clients.http.RedirectException;
@@ -28,6 +32,8 @@ public final class NewBoardPage extends WebPageImpl {
 			throw new RedirectException(logIn);
 		}
 		
+		makeBreadcrumbs();
+
 		String boardLanguage = "";
 		String boardName = "";
 		
@@ -67,22 +73,59 @@ public final class NewBoardPage extends WebPageImpl {
 		}
 	}
 	
-	public static HTMLNode getLanguageComboBox(String defaultLanguage) {
-		final Map<String, LanguageCode> languages = Board.getAllowedLanguages();
-		final SortedMap<String, String> languagesSortedByName = new TreeMap<String, String>();
-		
-		// TODO: Add l10n for all reference names
-		
-		for(LanguageCode language : languages.values()) {
-			if(languagesSortedByName.put(language.referenceName + " (" + language.id + ")", language.id) != null)
-				throw new RuntimeException("Duplicate language: " + language);
+	/**
+	 * The languages which boards use already are the first ones: Nobody finds their language among the 6,928 of ISO 639-3.
+	 *
+	 * @param usedLanguages The codes of the languages of the existing boards.
+	 * @param allLanguages Otherwise only those which have a code of two letters in ISO 639-1, which are about 160.
+	 */
+	static HTMLNode getLanguageComboBox(String defaultLanguage, Set<String> usedLanguages, boolean allLanguages, LanguageNames names, BaseL10n l10n) {
+		final SortedMap<String, String> used = new TreeMap<String, String>(Collator.getInstance(names.getLocale()));
+		final SortedMap<String, String> others = new TreeMap<String, String>(Collator.getInstance(names.getLocale()));
+
+		for(LanguageCode language : Board.getAllowedLanguages().values()) {
+			final String name = names.get(language) + " (" + language.id + ")";
+			// The default is a language which the user has chosen before, it must not get lost
+			if(usedLanguages.contains(language.id) || language.id.equals("mul"))
+				used.put(name, language.id);
+			else if(allLanguages || LanguageNames.getShortCode(language) != null || language.id.equals(defaultLanguage))
+				others.put(name, language.id);
 		}
-		
-		final HTMLNode result = getComboBox("BoardLanguage", languagesSortedByName, defaultLanguage);
-		result.addAttribute("id", "BoardLanguage"); // For its label
+
+		final HTMLNode result = new HTMLNode("select", new String[] { "name", "id" }, new String[] { "BoardLanguage", "BoardLanguage" });
+		addLanguages(result, l10n.getString("NewBoardPage.NewBoardBox.LanguageBox.Used"), used, defaultLanguage);
+		addLanguages(result, l10n.getString("NewBoardPage.NewBoardBox.LanguageBox.Others"), others, defaultLanguage);
 		return result;
 	}
-	
+
+	private static void addLanguages(HTMLNode select, String label, SortedMap<String, String> languages, String defaultLanguage) {
+		final HTMLNode group = select.addChild("optgroup", "label", label);
+		for(Map.Entry<String, String> language : languages.entrySet()) {
+			final HTMLNode option = group.addChild("option", "value", language.getValue(), language.getKey());
+			if(language.getValue().equals(defaultLanguage))
+				option.addAttribute("selected", "selected");
+		}
+	}
+
+	private Set<String> getUsedLanguages() {
+		final Set<String> result = new HashSet<String>();
+		final MessageManager messageManager = mFreetalk.getMessageManager();
+		synchronized(messageManager) {
+			for(Board board : messageManager.boardIteratorSortedByName())
+				result.add(board.getLanguage().id);
+		}
+		return result;
+	}
+
+	private void makeBreadcrumbs() {
+		final BreadcrumbTrail trail = new BreadcrumbTrail(l10n());
+		Welcome.addBreadcrumb(trail);
+		BoardsPage.addBreadcrumb(trail);
+		SelectBoardsPage.addBreadcrumb(trail);
+		trail.addBreadcrumbInfo(l10n().getString("NewBoardPage.NewBoardBox.Header"), Freetalk.PLUGIN_URI + "/NewBoard");
+		mContentNode.addChild(trail.getHTMLNode());
+	}
+
 	private void makeNewBoardPage(String boardLanguage, String boardName) {
 		HTMLNode newBoardBox = addContentBox(l10n().getString("NewBoardPage.NewBoardBox.Header"));
 		
@@ -94,8 +137,13 @@ public final class NewBoardPage extends WebPageImpl {
 		newBoardForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
 		
 		HTMLNode languageBox = addLabelledContentBox(newBoardForm, l10n().getString("NewBoardPage.NewBoardBox.LanguageBox.Header"), "BoardLanguage");
-		languageBox.addChild("p", l10n().getString("NewBoardPage.NewBoardBox.LanguageBox.Text")+":");
-		languageBox.addChild(getLanguageComboBox(boardLanguage));
+		languageBox.addChild("p", l10n().getString("NewBoardPage.NewBoardBox.LanguageBox.Text"));
+		final boolean allLanguages = mRequest.isParameterSet("AllLanguages");
+		languageBox.addChild(getLanguageComboBox(boardLanguage, getUsedLanguages(), allLanguages, new LanguageNames(l10n()), l10n()));
+		if(!allLanguages) {
+			languageBox.addChild("#", " ");
+			languageBox.addChild("a", "href", Freetalk.PLUGIN_URI + "/NewBoard?AllLanguages", l10n().getString("NewBoardPage.NewBoardBox.LanguageBox.ShowAll"));
+		}
 		
 		HTMLNode nameBox = addLabelledContentBox(newBoardForm, l10n().getString("NewBoardPage.NewBoardBox.BoardNameBox.Header"), "BoardName");
 		nameBox.addChild("p", l10n().getString("NewBoardPage.NewBoardBox.BoardNameBox.Text"));

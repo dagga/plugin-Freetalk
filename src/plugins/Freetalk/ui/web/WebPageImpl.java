@@ -9,9 +9,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
-import java.util.SortedMap;
 import java.util.TimeZone;
-import java.util.Map.Entry;
 
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.Freetalk;
@@ -347,29 +345,6 @@ public abstract class WebPageImpl implements WebPage {
 		return mFreetalk.getPluginRespirator().addFormChild(parentNode, target, name);
 	}
 	
-	/**
-	 * @param name The name of the input-element of the combo box.
-	 * @param entries The entries of the combo box. The key of an entry in the map is the text which is displayed in the combo box to the user,
-	 * 					the value of on entry is the value which is passed over http if the user submits the form with that entry selected.
-	 * @param defaultValue The value (= the value of the map entry) of the entry which should be selected by default
-	 */
-	protected static HTMLNode getComboBox(String name, SortedMap<String, String> entries, String defaultValue) {
-		HTMLNode result = new HTMLNode("select", "name", name);
-		
-		for(Entry<String, String> entry : entries.entrySet()) {
-			if(entry.getValue().equals(defaultValue)) {
-				result.addChild("option", 
-						new String[] { "value", "selected" }, 
-						new String[] { entry.getValue(), "selected" },
-						entry.getKey());
-			} else {
-				result.addChild("option", "value", entry.getValue(), entry.getKey());
-			}
-		}
-		
-		return result;
-	}
-
 	/**
 	 * Sets the header of the column of a table cell as its "data-label": On a small screen freetalk.css shows each row of a list as a
 	 * block, with the header before the content of each cell.

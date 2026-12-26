@@ -11,7 +11,7 @@ import freenet.support.HTMLNode;
 /** Tests the Markdown help under the forms of new threads and replies, {@link NewReplyPage#addMarkdownHelp(HTMLNode, BaseL10n)}. */
 public final class NewReplyPageTest {
 
-	private static BaseL10n english() {
+	static BaseL10n english() {
 		return new BaseL10n("plugins/Freetalk/l10n/", "lang_${lang}.l10n", "freetalk-test-no-override-${lang}.l10n",
 			LANGUAGE.ENGLISH, NewReplyPageTest.class.getClassLoader());
 	}

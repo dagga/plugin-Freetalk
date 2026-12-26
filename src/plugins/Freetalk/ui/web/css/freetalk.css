@@ -450,6 +450,12 @@
 	margin-left: 0.4em;
 }
 
+/* Below the title, in its own line */
+.freetalk .message .title .in-reply-to {
+	flex-basis: 100%;
+	overflow-wrap: anywhere;
+}
+
 /* The buttons of a message, below its text. Some themes give buttons a large margin. */
 .freetalk .message .message-actions {
 	margin: 0;

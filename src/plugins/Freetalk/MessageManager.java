@@ -40,6 +40,7 @@ import plugins.Freetalk.exceptions.NoSuchObjectException;
 import plugins.Freetalk.tasks.NewBoardTask;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 import plugins.Freetalk.tasks.SubscribeToAllBoardsTask;
+import plugins.Freetalk.tasks.SubscribeToTestBoardTask;
 
 import plugins.Freetalk.database.Database;
 import plugins.Freetalk.database.ObjectSet;
@@ -506,14 +507,13 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	 * Called by the IdentityManager after a new Identity has been stored to the database and before committing the transaction.
 	 * The IdentityManager and PersistentTaskManager are locked when this function is called.
 	 * 
-	 * Creates a SubscribeToAllBoardsTask for the identity if auto-subscription to boards is enabled.
+	 * Creates a task which subscribes the identity to all boards if auto-subscription to boards is enabled, otherwise to the test board.
 	 */
 	@Override public void onNewOwnIdentityAdded(OwnIdentity identity) {
-		if(identity.wantsAutoSubscribeToNewBoards()) {
-			// We cannot subscribe to the boards here because we lack the lock to the MessageManager
-			mFreetalk.getTaskManager().storeTaskWithoutCommit(new SubscribeToAllBoardsTask(identity));
-			mFreetalk.getTaskManager().processTasksSoon();
-		}
+		// We cannot subscribe to the boards here because we lack the lock to the MessageManager
+		mFreetalk.getTaskManager().storeTaskWithoutCommit(identity.wantsAutoSubscribeToNewBoards() ? new SubscribeToAllBoardsTask(identity)
+			: new SubscribeToTestBoardTask(identity));
+		mFreetalk.getTaskManager().processTasksSoon();
 	}
 	
 	/**
@@ -1918,6 +1918,59 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	}
 
 	/**
+	 * Messages older than this which were never fetched are considered lost: Freenet drops data which nobody requests. Of 443 messages
+	 * from 2011 to 2014 in subscribed boards of a real node none could be fetched.
+	 */
+	public static final long AGE_OF_LOST_MESSAGES = 2 * 365 * 24 * 60 * 60 * 1000L;
+
+	/** What the message lists tell about the messages of a board which nobody has subscribed, so they are not downloaded. */
+	public static final class BoardEstimate {
+		/** All messages which message lists contain. */
+		public final int mKnownCount;
+		/** Those which can probably be read after subscribing: Not older than {@link #AGE_OF_LOST_MESSAGES}, and no fetch of them failed. */
+		public final int mAvailableCount;
+		/** The date of the newest known message, available or not: It shows whether the board is in use. Null if there is none. */
+		public final Date mNewestDate;
+
+		BoardEstimate(int knownCount, int availableCount, Date newestDate) {
+			mKnownCount = knownCount;
+			mAvailableCount = availableCount;
+			mNewestDate = newestDate;
+		}
+	}
+
+	/**
+	 * Computed when it is needed, not stored: If a message which was lost can be fetched after all, it is counted again.
+	 */
+	public synchronized BoardEstimate estimateMessages(final Board board) {
+		final Query query = db.query();
+		query.constrain(MessageList.MessageReference.class);
+		query.constrain(OwnMessageList.OwnMessageReference.class).not();
+		query.descend("mBoard").constrain(board).identity();
+		query.descend("mDate").orderDescending();
+		final ObjectSet<MessageList.MessageReference> references = new Persistent.InitializingObjectSet<MessageList.MessageReference>(mFreetalk, query);
+
+		final long now = CurrentTimeUTC.getInMillis();
+		// The date is from the message list, so it can be wrong. Message lists have only the day, which may have begun elsewhere already
+		final long latestPossible = now + 24 * 60 * 60 * 1000L;
+		int available = 0;
+		Date newest = null;
+		for(MessageList.MessageReference reference : references) {
+			final Date date = reference.getDate();
+			if(newest == null && date.getTime() <= latestPossible)
+				newest = date;
+			if(date.getTime() < now - AGE_OF_LOST_MESSAGES)
+				break; // The others are older
+			try {
+				getMessageFetchFailedMarker(reference);
+			} catch(NoSuchFetchFailedMarkerException e) {
+				++available;
+			}
+		}
+		return new BoardEstimate(references.size(), available, newest);
+	}
+
+	/**
 	 * Gets all downloadable messages for the given board and sorts them descending by date.
 	 * The date here is NOT the date specified by the author but the date when we got to know about the message.
 	 */
@@ -2113,6 +2166,9 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		}
 	}
 	
+	/** New own identities are subscribed to it, see {@link SubscribeToTestBoardTask}. It is one of the {@link #DEFAULT_BOARDS}. */
+	public static final String TEST_BOARD = "mul.test";
+
 	/**
 	 * A list of boards which is automatically created in new Freetalk databases.
 	 * The goal of this list is:
@@ -2197,7 +2253,7 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 
 		new String[] { "mul.random", "All content is allowed in this 'playground' board. Please try to not give negative ratings for its messages whenever possible by your law and ethics." },
 
-		new String[] { "mul.test", "Board for sending test messages to. Readers shall try to ensure that each message gets a reply." },
+		new String[] { TEST_BOARD, "Board for sending test messages to. Readers shall try to ensure that each message gets a reply." },
 	};
 	
     public synchronized void createDefaultBoards() {

@@ -178,4 +178,31 @@ public final class ThreadIndexTest {
 		for(int depth = 1; depth <= ThreadPage.MAX_TREE_INDENTATION; ++depth)
 			assertTrue(css.contains(".thread-tree .depth-" + depth + " { --depth: " + depth + "; }"));
 	}
+
+	private static String nextUnread(Entry entry) {
+		final HTMLNode node = new HTMLNode("p");
+		ThreadPage.addNextUnreadLink(node, entry, "eng.test", NewReplyPageTest.english());
+		return node.generate();
+	}
+
+	/** From the top to the first unread message, from each to the next one, from the last one to the board. */
+	@Test public void testNextUnread() {
+		final ThreadIndex index = index("t", "a*<t", "b<a", "c?*", "d*<c");
+		final HTMLNode top = new HTMLNode("div");
+		ThreadPage.addFirstUnreadLink(top, index, NewReplyPageTest.english());
+		assertTrue(top.generate(), top.generate().contains("<a href=\"#a\">First unread message: #2</a>"));
+
+		assertFalse("Was read", nextUnread(index.get(0)).contains("<a"));
+		// Not to "c", which is not downloaded
+		assertTrue(nextUnread(index.get(1)), nextUnread(index.get(1)).contains("<a href=\"#d\">Next unread message: #5</a>"));
+		assertFalse("Was read", nextUnread(index.get(2)).contains("<a"));
+		assertTrue(nextUnread(index.get(4)), nextUnread(index.get(4)).contains("<a href=\"/Freetalk/showBoard?name=eng.test#FirstUnreadThread\">"
+			+ "No more unread messages, back to eng.test</a>"));
+	}
+
+	@Test public void testNothingUnread() {
+		final HTMLNode top = new HTMLNode("div");
+		ThreadPage.addFirstUnreadLink(top, index("t", "a<t", "b?*"), NewReplyPageTest.english());
+		assertTrue(top.getChildren().isEmpty());
+	}
 }

@@ -114,6 +114,7 @@ public final class ThreadPage extends WebPageImpl {
             	final List<BoardReplyLink> replies = getRepliesInDisplayOrder();
             	final ThreadIndex index = makeIndex(replies);
 
+            	addFirstUnreadLink(mContentNode, index, l10n());
             	addTree(mContentNode, index, l10n());
 
             	try {
@@ -205,6 +206,30 @@ public final class ThreadPage extends WebPageImpl {
 			item.addChild("#", " ");
 			addDate(item.addChild("span", "class", "secondary"), entry.mDate);
 		}
+	}
+
+	/**
+	 * Adds the link from the top of the page to the first unread message. {@link #make()} marks the thread as read after it made the page:
+	 * The links to unread messages and the markers show what was unread before, they are gone when the page is loaded again.
+	 */
+	static void addFirstUnreadLink(HTMLNode parent, ThreadIndex index, BaseL10n l10n) {
+		final ThreadIndex.Entry first = index.getFirstUnread();
+		if(first != null)
+			parent.addChild("p", "class", "first-unread").addChild("a", "href", "#" + first.mMessageID,
+				l10n.getString("ThreadPage.FirstUnread", "number", Integer.toString(first.getNumber())));
+	}
+
+	/** Adds the link from an unread message to the next one, or to the board if it is the last one. */
+	static void addNextUnreadLink(HTMLNode actions, ThreadIndex.Entry entry, String boardName, BaseL10n l10n) {
+		if(entry.mWasRead)
+			return;
+
+		final HTMLNode node = actions.addChild("div", "class", "next-unread");
+		final ThreadIndex.Entry next = entry.getNextUnread();
+		if(next != null)
+			node.addChild("a", "href", "#" + next.mMessageID, l10n.getString("ThreadPage.NextUnread", "number", Integer.toString(next.getNumber())));
+		else // To the next unread thread of the board, if there is one
+			node.addChild("a", "href", BoardPage.getFirstUnreadURI(boardName), l10n.getString("ThreadPage.NoMoreUnread", "board", boardName));
 	}
 
 	/** The parts of a message on the page, see {@link ThreadPage#addMessageNodes(HTMLNode, String, boolean)}. */
@@ -478,6 +503,7 @@ public final class ThreadPage extends WebPageImpl {
 			addRatingButtons(actions, message, author);
 		if(ref instanceof BoardThreadLink)
 			addMarkThreadAsUnreadButton(actions);
+		addNextUnreadLink(actions, entry, mBoard.getName(), l10n());
 	}
 
 	private void addRatingButtons(HTMLNode actions, Message message, WoTIdentity author) {

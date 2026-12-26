@@ -50,6 +50,7 @@ import plugins.Freetalk.database.Query;
 import freenet.keys.FreenetURI;
 import freenet.node.PrioRunnable;
 import freenet.node.RequestClient;
+import freenet.node.RequestClientBuilder;
 import freenet.pluginmanager.PluginRespirator;
 import plugins.Freetalk.util.CurrentTimeUTC;
 import freenet.support.Logger;
@@ -102,17 +103,9 @@ public final class WoTMessageManager extends MessageManager {
 	public WoTMessageManager(Database myDB, IdentityManager myIdentityManager, Freetalk myFreetalk, PluginRespirator myPluginRespirator) {
 		super(myDB, myIdentityManager, myFreetalk, myPluginRespirator);
 		
-		mRequestClient = new RequestClient() {
-
-			@Override public boolean persistent() {
-				return false;
-			}
-
-			@Override public boolean realTimeFlag() {
-				return false; // We want throughput.
-			}
-			
-		};;
+		// Not persistent and not real-time, we want throughput. Must not be an own class: Requests which are still running after Freetalk
+		// was unloaded reference it, and with it they would keep this object in memory.
+		mRequestClient = new RequestClientBuilder().build();
 	}
 
 	/**

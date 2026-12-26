@@ -5,8 +5,12 @@ package plugins.Freetalk.ui.web;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.Locale;
 import java.util.SortedMap;
+import java.util.TimeZone;
 import java.util.Map.Entry;
 
 import plugins.Freetalk.OwnIdentity;
@@ -375,6 +379,18 @@ public abstract class WebPageImpl implements WebPage {
 	static HTMLNode setColumnLabel(HTMLNode cell, String columnHeader) {
 		cell.addAttribute("data-label", columnHeader);
 		return cell;
+	}
+
+	/** @return The date in the time zone of the node: the same format on all pages and in all languages, so dates can be compared. */
+	static String formatDate(Date date) {
+		return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(date);
+	}
+
+	/** Adds a date, see {@link #formatDate(Date)}. */
+	static HTMLNode addDate(HTMLNode parent, Date date) {
+		final SimpleDateFormat utc = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm'Z'", Locale.ROOT);
+		utc.setTimeZone(TimeZone.getTimeZone("UTC"));
+		return parent.addChild("time", "datetime", utc.format(date), formatDate(date));
 	}
 
 	protected static String maxLength(String s, int max) {

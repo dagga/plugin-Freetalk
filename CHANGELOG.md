@@ -28,6 +28,11 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 ### Web interface
 
 - The French translation is complete, and its old texts were corrected (#175).
+- **Choose boards:** only the languages which have boards are offered, instead of 6,928 languages. The page
+  had 487 KB for 56 boards. The boards are grouped by hierarchy (`deu.*`, `eng.*`), can be searched, and
+  can be limited to the subscribed or the new ones. There is one button per board, for subscribing or
+  unsubscribing (#175).
+- The button "Cancel" of the page which deletes empty boards works again.
 
 ### Fixes
 

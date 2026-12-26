@@ -13,6 +13,7 @@ import java.util.Random;
 import org.junit.Ignore;
 
 import plugins.Freetalk.database.Database;
+import plugins.Freetalk.database.h2.H2Database;
 
 import freenet.crypt.DummyRandomSource;
 
@@ -34,6 +35,8 @@ import freenet.crypt.DummyRandomSource;
  */
 @Ignore("Is abstract.")
 public abstract class DatabaseBasedTest extends TestCase {
+
+	private static final boolean USE_H2 = "h2".equals(System.getProperty("FT_test_database"));
 
 	protected Freetalk mFreetalk;
 
@@ -57,15 +60,19 @@ public abstract class DatabaseBasedTest extends TestCase {
 	/**
 	 * Creates the Freetalk of the test, which opens the database, and creates the database if it does not exist. All instances which use
 	 * the database of the test are created here: Override this, and {@link #getDatabaseFiles()}, to run a test with a different
-	 * implementation of {@link Database}.
+	 * implementation of {@link Database}. The default one is {@link H2Database} if the system property "FT_test_database" is "h2".
 	 */
 	protected Freetalk openFreetalk(String databaseFilename) {
-		return new Freetalk(databaseFilename);
+		return USE_H2 ? openFreetalkWithH2(databaseFilename) : new Freetalk(databaseFilename);
+	}
+
+	protected static final Freetalk openFreetalkWithH2(String databaseFilename) {
+		return new Freetalk(H2Database.open(new File(databaseFilename + H2Database.FILE_EXTENSION), PersistentClasses.CLASSES));
 	}
 
 	/** @return The files in which the database is stored: They must not exist before the test, and are deleted after it. */
 	protected File[] getDatabaseFiles() {
-		return new File[] { new File(getDatabaseFilename()) };
+		return new File[] { new File(getDatabaseFilename()), new File(getDatabaseFilename() + H2Database.FILE_EXTENSION) };
 	}
 
 	/**

@@ -149,7 +149,14 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	 * Constructor for unit tests.
 	 */
 	public Freetalk(String databaseFilename) {
-		db = Db4oDatabase.open(this, new File(databaseFilename), false);
+		this(Db4oDatabase.open(null, new File(databaseFilename), false));
+	}
+
+	/**
+	 * Constructor for unit tests.
+	 */
+	Freetalk(Database database) {
+		db = database;
 		
 		mConfig = Configuration.loadOrCreate(this, db);
 		if(mConfig.getDatabaseFormatVersion() > Freetalk.DATABASE_FORMAT_VERSION)

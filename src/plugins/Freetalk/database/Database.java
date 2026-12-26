@@ -74,8 +74,9 @@ public interface Database {
 	/**
 	 * Undoes all changes since the last commit. Must be called while holding the lock {@link Persistent#transactionLock(Database)}.
 	 *
-	 * The objects in memory are not changed: While an object is in use, queries still return it with the values which were rolled back. It has
-	 * the stored values again if it is not in use anymore, and then obtained from the database again.
+	 * Changes of objects in memory which were not stored are kept. If an object was stored or deleted since the last commit, and is still in
+	 * use, then it is undefined whether it keeps the values which were rolled back, or gets the stored ones when it is activated the next
+	 * time. So its fields must be set again before it is stored again.
 	 */
 	void rollback();
 

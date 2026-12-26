@@ -53,6 +53,19 @@ public final class SubscribeToTestBoardTaskTest extends DatabaseBasedTest {
 		assertEquals(Collections.emptyList(), getSubscriptions(identity));
 	}
 
+	/** The start page offers to choose languages while there are no messages yet. */
+	public void testStartBoards() throws Exception {
+		final MessageManager messageManager = mFreetalk.getMessageManager();
+		messageManager.createDefaultBoards();
+		final WoTOwnIdentity identity = addOwnIdentity(false);
+		mFreetalk.getTaskManager().run();
+		messageManager.subscribeToStartBoards(identity, "fra");
+		messageManager.subscribeToStartBoards(identity, "deu");
+		messageManager.subscribeToStartBoards(identity, "deu"); // Again
+		assertEquals(Arrays.asList("deu.freenet", "deu.test", "fra.accueil", "fra.test", "mul.test"), getSubscriptions(identity));
+		assertFalse(messageManager.hasMessagesInSubscribedBoards(identity));
+	}
+
 	public void testAutoSubscribe() throws Exception {
 		mFreetalk.getMessageManager().createDefaultBoards();
 		final WoTOwnIdentity identity = addOwnIdentity(true);

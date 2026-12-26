@@ -4,6 +4,7 @@
 package plugins.Freetalk;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
@@ -2168,6 +2169,35 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	
 	/** New own identities are subscribed to it, see {@link SubscribeToTestBoardTask}. It is one of the {@link #DEFAULT_BOARDS}. */
 	public static final String TEST_BOARD = "mul.test";
+
+	/**
+	 * The boards with which somebody who reads the given language can start: the one where new users are welcome, and one for trying to write.
+	 *
+	 * Most languages use "freenet" for all topics, see the boards which exist on the network. No new names are invented here: They would
+	 * split the few messages among even more boards.
+	 *
+	 * @param language The first part of the name of a board, for example "fra".
+	 */
+	public static List<String> getStartBoards(String language) {
+		return Arrays.asList(language + (language.equals("fra") ? ".accueil" : ".freenet"), language + ".test");
+	}
+
+	/** Subscribes the identity to the {@link #getStartBoards(String)}, and creates those which are not known yet. */
+	public synchronized void subscribeToStartBoards(OwnIdentity identity, String language) throws Exception {
+		for(String name : getStartBoards(language)) {
+			getOrCreateBoard(name);
+			subscribeToBoard(identity, name); // Does not throw if the subscription exists
+		}
+	}
+
+	/** @return True if a board to which the identity is subscribed has a message. */
+	public synchronized boolean hasMessagesInSubscribedBoards(OwnIdentity identity) {
+		for(SubscribedBoard board : subscribedBoardIteratorSortedByName(identity)) {
+			if(board.messageCount() > 0)
+				return true;
+		}
+		return false;
+	}
 
 	/**
 	 * A list of boards which is automatically created in new Freetalk databases.

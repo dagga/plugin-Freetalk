@@ -32,6 +32,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   had 487 KB for 56 boards. The boards are grouped by hierarchy (`deu.*`, `eng.*`), can be searched, and
   can be limited to the subscribed or the new ones. There is one button per board, for subscribing or
   unsubscribing. An orange dot marks boards with unread messages (#175).
+- **Your boards:** the list shows the description of each board, and the subject and author of its latest
+  message. The names of boards with unread messages are bold and marked (#175).
 - **New board:** the languages which boards use already are at the top of the list, then about 160 others. A
   link shows all of them (#175).
 - The button "Cancel" of the page which deletes empty boards works again.

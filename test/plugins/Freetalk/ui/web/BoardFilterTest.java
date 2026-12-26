@@ -66,6 +66,7 @@ public final class BoardFilterTest {
 		assertEquals("German", english.get(iso.getLanguages().get("deu")));
 		assertEquals("Allemand", french.get(iso.getLanguages().get("deu")));
 		assertEquals("Plusieurs langues", french.get(iso.getMultilingualCode()));
+		assertEquals("Chinois", french.get(iso.getLanguages().get("cmn")));
 		assertEquals("Unknown to Java", "Klingon", french.get(iso.getLanguages().get("tlh")).substring(0, 7));
 	}
 

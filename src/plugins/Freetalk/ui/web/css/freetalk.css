@@ -515,6 +515,11 @@
 	margin: 0;
 }
 
+/* The link to the next unread message: on the right of the buttons, or below them if there is no room */
+.freetalk .message .message-actions .next-unread {
+	margin-left: auto;
+}
+
 .freetalk .post .body {
 	padding: 0.6em;
 	overflow-wrap: break-word;

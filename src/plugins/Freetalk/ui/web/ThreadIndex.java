@@ -33,6 +33,7 @@ final class ThreadIndex {
 		private int mNumber;
 		private Entry mParent;
 		private int mDepth;
+		private Entry mNextUnread;
 
 		Entry(String messageID, String parentID, String author, Date date, boolean wasRead) {
 			mMessageID = messageID;
@@ -59,10 +60,16 @@ final class ThreadIndex {
 		int getDepth() {
 			return mDepth;
 		}
+
+		/** @return The next message on the page which can be read and was not read yet, or null if there is none. */
+		Entry getNextUnread() {
+			return mNextUnread;
+		}
 	}
 
 	private final List<Entry> mEntries;
 	private final List<Entry> mTree;
+	private final Entry mFirstUnread;
 
 	/** @param entries In the order of the page. The first one is the message which started the thread. */
 	ThreadIndex(List<Entry> entries) {
@@ -82,6 +89,16 @@ final class ThreadIndex {
 			entry.mParent = parent != entry ? parent : null;
 		}
 		mTree = makeTree();
+
+		Entry unread = null;
+		for(int i = mEntries.size() - 1; i >= 0; --i) {
+			final Entry entry = mEntries.get(i);
+			entry.mNextUnread = unread;
+			// A message which is not downloaded has nothing to read
+			if(entry.isDownloaded() && !entry.mWasRead)
+				unread = entry;
+		}
+		mFirstUnread = unread;
 	}
 
 	/**
@@ -133,6 +150,11 @@ final class ThreadIndex {
 	/** @return All messages, each one before the replies to it, and the replies to the same message in the order of the page. */
 	List<Entry> getTree() {
 		return Collections.unmodifiableList(mTree);
+	}
+
+	/** @return The first message on the page which can be read and was not read yet, or null if there is none. */
+	Entry getFirstUnread() {
+		return mFirstUnread;
 	}
 
 	int size() {

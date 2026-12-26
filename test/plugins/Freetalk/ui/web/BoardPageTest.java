@@ -76,7 +76,7 @@ public final class BoardPageTest {
 	/** The link to the view which is shown is marked, the numbers tell whether the other one is worth a click. */
 	@Test public void testFilterLinks() {
 		final HTMLNode box = new HTMLNode("div");
-		BoardPage.addFilter(box, L10N, new ThreadFilter("eng.test", View.Unread), 1200, 34);
+		BoardPage.addFilter(box, L10N, new ThreadFilter("eng.test", View.Unread, 3), 1200, 34);
 		final HTMLNode group = box.getChildren().get(0);
 		assertEquals("group", group.getAttribute("role"));
 		assertEquals("Show:", group.getAttribute("aria-label"));

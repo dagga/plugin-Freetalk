@@ -381,12 +381,16 @@ public abstract class WebPageImpl implements WebPage {
 		return links;
 	}
 
-	/** @param isCurrent True if the page shows this already. */
-	static void addFilterLink(HTMLNode links, String text, String uri, boolean isCurrent) {
+	/**
+	 * @param isCurrent True if the page shows this already.
+	 * @return The link.
+	 */
+	static HTMLNode addFilterLink(HTMLNode links, String text, String uri, boolean isCurrent) {
 		links.addChild("#", " ");
 		final HTMLNode link = links.addChild("a", "href", uri, text);
 		if(isCurrent)
 			link.addAttribute("aria-current", "true");
+		return link;
 	}
 
 	/** Adds the marker of a board, thread or message which has something the user did not read yet: the same one on all pages. */

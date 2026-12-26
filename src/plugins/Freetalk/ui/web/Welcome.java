@@ -44,7 +44,9 @@ public final class Welcome extends WebPageImpl {
 	/** After the installation the first messages take hours. Meanwhile the user can choose a language, instead of searching for boards. */
 	private void makeLoadingBox() {
 		final HTMLNode box = addContentBox(l10n().getString("Welcome.Loading.Header"));
-		box.addChild("p", l10n().getString("Welcome.Loading.Text"));
+		final HTMLNode text = box.addChild("p");
+		Icon.Waiting.addTo(text);
+		text.addChild("#", l10n().getString("Welcome.Loading.Text"));
 
 		final HTMLNode form = addFormChild(box, Freetalk.PLUGIN_URI + "/", "ChooseLanguage");
 		addLanguageChoice(form, new LanguageNames(l10n()), l10n());
@@ -98,7 +100,7 @@ public final class Welcome extends WebPageImpl {
 	/** Adds the number of messages in the outbox, with a link to it. Nothing if it is empty. */
 	static void addMessagesWaiting(HTMLNode parent, int count, BaseL10n l10n) {
 		if(count > 0)
-			parent.addChild("p").addChild("a", "href", OutboxPage.getURI(), l10n.getString("Welcome.MessagesWaiting", "count", Integer.toString(count)));
+			Icon.Outbox.addLinkTo(parent.addChild("p"), OutboxPage.getURI(), l10n.getString("Welcome.MessagesWaiting", "count", Integer.toString(count)));
 	}
 
 	private void makeNewsreaderBox() {

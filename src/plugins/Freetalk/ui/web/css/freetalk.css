@@ -178,6 +178,20 @@
 	opacity: 0.8;
 }
 
+/* See Icon.java: lines as large and in the same colour as the text beside them */
+.freetalk .icon {
+	width: 1.1em;
+	height: 1.1em;
+	margin-right: 0.3em; /* Not a space in the page: it would be underlined in links */
+	vertical-align: -0.2em;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	opacity: 0.8;
+}
+
 /* Welcome: the Freetalk address is one long word */
 .freetalk .newsreader-help {
 	overflow-wrap: anywhere;

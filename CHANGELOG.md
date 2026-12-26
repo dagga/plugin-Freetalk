@@ -40,7 +40,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   message. The names of boards with unread messages are bold and marked (#175).
 - **New board:** the languages which boards use already are at the top of the list, then about 160 others. A
   link shows all of them (#175).
-- New identities are subscribed to the board `mul.test`, so there is something to read and a place to try writing.
+- New identities are subscribed to `mul.test`, `eng.freenet` and `eng.freenet.freetalk`, so there is something to
+  read and a place to try writing.
 - The release and build of Freetalk are at the bottom of each page.
 - The button "Cancel" of the page which deletes empty boards works again.
 

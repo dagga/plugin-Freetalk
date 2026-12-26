@@ -48,6 +48,7 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   link shows all of them (#175).
 - **Thread:** each message has a line with its title, date and number, for example #3, which is a link to
   the message. The buttons are together below the text (#175).
+- Quotes have a bar on the left for each level, in different colours, instead of dashed boxes (#175).
 - New identities are subscribed to `mul.test`, `eng.freenet` and `eng.freenet.freetalk`, so there is something to
   read and a place to try writing.
 - The release and build of Freetalk are at the bottom of each page.

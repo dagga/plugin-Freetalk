@@ -12,12 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import plugins.Freetalk.DatabaseBasedTest;
 import plugins.Freetalk.Persistent;
-import plugins.Freetalk.db4o.events.Event4;
-import plugins.Freetalk.db4o.events.EventArgs;
-import plugins.Freetalk.db4o.events.EventListener4;
-import plugins.Freetalk.db4o.events.EventRegistry;
-import plugins.Freetalk.db4o.events.EventRegistryFactory;
-import plugins.Freetalk.db4o.events.ObjectEventArgs;
+import plugins.Freetalk.database.DatabaseListener;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import freenet.keys.FreenetURI;
 import freenet.keys.InsertableClientSSK;
@@ -223,8 +218,8 @@ public final class WoTIdentityManagerImportTest extends DatabaseBasedTest {
 	/** Counts the commits of the database. */
 	private AtomicInteger countCommits() {
 		final AtomicInteger commits = new AtomicInteger();
-		EventRegistryFactory.forObjectContainer(db).committed().addListener(new EventListener4() {
-			@Override public void onEvent(Event4 e, EventArgs args) {
+		db.addListener(new DatabaseListener() {
+			@Override public void afterCommit() {
 				commits.incrementAndGet();
 			}
 		});
@@ -232,7 +227,7 @@ public final class WoTIdentityManagerImportTest extends DatabaseBasedTest {
 	}
 
 	/**
-	 * The import commits once per batch, not once per identity: Each commit syncs the database to the disk and holds the lock of db4o
+	 * The import commits once per batch, not once per identity: Each commit syncs the database to the disk and holds the lock of the database
 	 * meanwhile, which the pages of the web interface need.
 	 */
 	public void testImportCommitsInBatches() throws Exception {
@@ -256,10 +251,8 @@ public final class WoTIdentityManagerImportTest extends DatabaseBasedTest {
 		final List<Listed> identities = randomIdentities(60);
 		final Listed poison = randomIdentity("poison");
 		identities.add(30, poison);
-		final EventRegistry events = EventRegistryFactory.forObjectContainer(db);
-		events.creating().addListener(new EventListener4() {
-			@Override public void onEvent(Event4 e, EventArgs args) {
-				final Object object = ((ObjectEventArgs)args).object();
+		db.addListener(new DatabaseListener() {
+			@Override public void beforeStore(Object object) {
 				if(object instanceof WoTIdentity && ((WoTIdentity)object).getNickname().equals("poison"))
 					throw new RuntimeException("Storing the poison fails");
 			}

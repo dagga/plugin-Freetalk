@@ -154,7 +154,7 @@ public final class FCPInterfaceFreeDataTest extends DatabaseBasedTest {
 	}
 
 	private List<WoTOwnMessage> postedMessages() {
-		return new ArrayList<WoTOwnMessage>(mFreetalk.getMessageManager().getNotInsertedOwnMessages());
+		return mFreetalk.getMessageManager().getNotInsertedOwnMessages().toList();
 	}
 
 	public void testPutMessageFreesDataLegacy() throws Exception {

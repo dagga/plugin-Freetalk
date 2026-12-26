@@ -9,7 +9,7 @@ import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.WoT.WoTIdentityManager;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
 
-import plugins.Freetalk.db4o.ObjectSet;
+import plugins.Freetalk.database.ObjectSet;
 
 import freenet.clients.http.RedirectException;
 import freenet.l10n.BaseL10n;

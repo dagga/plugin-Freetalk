@@ -4,47 +4,24 @@
 package plugins.Freetalk;
 
 import java.io.File;
-import java.io.IOException;
-import java.lang.reflect.Field;
 import java.util.function.Consumer;
 
-import plugins.Freetalk.WoT.WoTIdentity;
 import plugins.Freetalk.WoT.WoTIdentityManager;
-import plugins.Freetalk.WoT.WoTMessage;
 import plugins.Freetalk.WoT.WoTMessageFetcher;
 import plugins.Freetalk.WoT.WoTMessageInserter;
-import plugins.Freetalk.WoT.WoTMessageList;
 import plugins.Freetalk.WoT.WoTMessageListInserter;
 import plugins.Freetalk.WoT.WoTMessageListXML;
 import plugins.Freetalk.WoT.WoTMessageManager;
-import plugins.Freetalk.WoT.WoTMessageRating;
-import plugins.Freetalk.WoT.WoTMessageURI;
 import plugins.Freetalk.WoT.WoTMessageXML;
 import plugins.Freetalk.WoT.WoTNewMessageListFetcher;
 import plugins.Freetalk.WoT.WoTOldMessageListFetcher;
-import plugins.Freetalk.WoT.WoTOwnIdentity;
-import plugins.Freetalk.WoT.WoTOwnMessage;
-import plugins.Freetalk.WoT.WoTOwnMessageList;
-import plugins.Freetalk.tasks.NewBoardTask;
-import plugins.Freetalk.tasks.OwnMessageTask;
-import plugins.Freetalk.tasks.PersistentTask;
+import plugins.Freetalk.database.Database;
+import plugins.Freetalk.database.Query;
 import plugins.Freetalk.tasks.PersistentTaskManager;
-import plugins.Freetalk.tasks.SubscribeToAllBoardsTask;
-import plugins.Freetalk.tasks.WoT.IntroduceIdentityTask;
 import plugins.Freetalk.ui.FCP.FCPInterface;
 import plugins.Freetalk.ui.NNTP.FreetalkNNTPServer;
 import plugins.Freetalk.ui.web.WebInterface;
 
-import plugins.Freetalk.db4o.Db4o;
-import plugins.Freetalk.db4o.ObjectContainer;
-import plugins.Freetalk.db4o.config.WildcardAlias;
-import plugins.Freetalk.db4o.defragment.Defragment;
-import plugins.Freetalk.db4o.defragment.DefragmentConfig;
-import plugins.Freetalk.db4o.ext.ExtObjectContainer;
-import plugins.Freetalk.db4o.io.CachedIoAdapter;
-import plugins.Freetalk.db4o.io.RandomAccessFileAdapter;
-import plugins.Freetalk.db4o.query.Query;
-import plugins.Freetalk.db4o.reflect.jdk.JdkReflector;
 
 import freenet.clients.fcp.FCPPluginConnection;
 import freenet.clients.fcp.FCPPluginMessage;
@@ -66,9 +43,7 @@ import freenet.pluginmanager.PluginReplySender;
 import freenet.pluginmanager.PluginRespirator;
 import freenet.support.Logger;
 import freenet.support.SimpleFieldSet;
-import freenet.support.SizeUtil;
 import freenet.support.api.Bucket;
-import freenet.support.io.FileUtil;
 
 /**
  * @author xor@freenetproject.org
@@ -110,14 +85,6 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	 * {@link SubscribedBoard#configureDatabase(plugins.Freetalk.db4o.config.Configuration)}.
 	 * Freetalk versions which use version 3 refuse to start with a database of version 4. */
 	public static final int DATABASE_FORMAT_VERSION = 4;
-	/**
-	 * FIXME: Test various values of this and {@link #DATABASE_CACHE_PAGE_COUNT}, especially
-	 * considering that db4o implements the cache using a linked list and iterating over to find a
-	 * key at every read may be slow for large page counts.
-	 * TODO: Make configurable. */
-	public static final int DATABASE_CACHE_PAGE_SIZE_BYTES = 4096;
-	/** TODO: Make configurable. */
-	public static final int DATABASE_CACHE_PAGE_COUNT = 4096;
 
 	/* References from the node */
 	
@@ -130,7 +97,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	
 	/* The plugin's own references */
 	
-	private ExtObjectContainer db;
+	private Database db;
 	
 	private Configuration mConfig;
 	
@@ -182,7 +149,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	 * Constructor for unit tests.
 	 */
 	public Freetalk(String databaseFilename) {
-		db = openDatabase(new File(databaseFilename));
+		db = Db4oDatabase.open(this, new File(databaseFilename), false);
 		
 		mConfig = Configuration.loadOrCreate(this, db);
 		if(mConfig.getDatabaseFormatVersion() > Freetalk.DATABASE_FORMAT_VERSION)
@@ -204,7 +171,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		waitForWoTStartup();
 
 		if(logDEBUG) Logger.debug(this, "Opening database...");
-		db = openDatabase(new File(getUserDataDirectory(), DATABASE_FILENAME));
+		db = Db4oDatabase.open(this, new File(getUserDataDirectory(), DATABASE_FILENAME), true);
 		if(logDEBUG) Logger.debug(this, "Database opened.");
 		
 		mConfig = Configuration.loadOrCreate(this, db);
@@ -315,14 +282,14 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	 * 
 	 * Why: The class loader of plugins asks its parent first, so Freetalk and WoT do not use the
 	 * db4o which they bundle in their JAR but share the one of freenet-ext.jar.
-	 * {@link Db4o#newConfiguration()} modifies static state of db4o without locking, and the node
+	 * Db4o.newConfiguration() modifies static state of db4o without locking, and the node
 	 * starts the plugins in parallel. If Freetalk and WoT call it at the same time one of them can
 	 * fail to load with a NullPointerException in Hashtable4.replace(). A lock in Freetalk alone
 	 * cannot prevent this since WoT would not take it.
 	 * 
 	 * WoT is a {@link FredPluginThreadless}, and it opens its database in its runPlugin(). The node
 	 * only considers a threadless plugin as loaded after its runPlugin() has returned. So once WoT is
-	 * loaded it does not call {@link Db4o#newConfiguration()} anymore, unless it is reloaded.
+	 * loaded it does not call Db4o.newConfiguration() anymore, unless it is reloaded.
 	 * 
 	 * Only waits while the node is starting a plugin whose name contains "WebOfTrust": If WoT is
 	 * not installed or failed to load, Freetalk starts as before without waiting.
@@ -378,288 +345,6 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
         return freetalkDirectory;
 	}
 
-	@SuppressWarnings("unchecked")
-	private plugins.Freetalk.db4o.config.Configuration getNewDatabaseConfiguration() {
-		final plugins.Freetalk.db4o.config.Configuration cfg = Db4o.newConfiguration();
-		
-		// Required config options:
-		
-		cfg.reflectWith(new JdkReflector(getPluginClassLoader())); // Needed because the node uses it's own classloader for plugins
-		// Freetalk.jar contains db4o with its package renamed from com.db4o, see build.gradle.
-		// db4o stores objects of some of its own classes in the database, e.g.
-		// com.db4o.ext.Db4oDatabase. Without this alias db4o would load them from the com.db4o of
-		// the node and fail with a ClassCastException. With it existing databases can be opened,
-		// and the database keeps using com.db4o so Freetalk builds without the renamed package can
-		// still open it.
-		final String db4oClass = Db4o.class.getName();
-		cfg.addAlias(new WildcardAlias("com.db4o.*",
-			db4oClass.substring(0, db4oClass.lastIndexOf('.')) + ".*"));
-		cfg.exceptionsOnNotStorable(true); // Notify us if we tried to store a class which db4o won't store
-		cfg.activationDepth(1); // TODO: Optimization: Check whether 0 is better. All database code was written to also work with 0.
-		cfg.updateDepth(1); // This must not be changed: We only activate(this, 1) before store(this).
-		Logger.normal(this, "Default activation depth: " + cfg.activationDepth());
-        cfg.automaticShutDown(false); // The shutdown hook does auto-commit() but we want to rollback(), we MUST NOT commit half-finished transactions
-        
-        // Performance config options:
-        
-        cfg.callbacks(false); // We don't use callbacks yet. TODO: Investigate whether we might want to use them
-        cfg.classActivationDepthConfigurable(false);
-		cfg.io(new CachedIoAdapter(new RandomAccessFileAdapter(),
-			DATABASE_CACHE_PAGE_SIZE_BYTES,
-			DATABASE_CACHE_PAGE_COUNT));
-
-        // Registration of indices (also performance)
-        
-        // Class Persistent canot apply its annotations to itself, we need to configure the index for it manually.
-        // We need an index on Persistent because we query all Persistent-objects for startup database validation.
-        cfg.objectClass(Persistent.class).indexed(true);
-        
-        final Class<? extends Persistent>[] persistentClasses = new Class[] {
-        	Persistent.class,
-        	Board.class,
-        	Board.DownloadedMessageLink.class,
-        	Configuration.class,
-        	FetchFailedMarker.class,
-        	IdentityStatistics.class,
-        	Message.class,
-        	Message.Attachment.class,
-        	MessageList.class,
-        	MessageList.MessageReference.class,
-        	MessageList.MessageFetchFailedMarker.class,
-        	MessageList.MessageListFetchFailedMarker.class,
-        	MessageRating.class,
-        	MessageURI.class,
-        	OwnMessage.class,
-        	OwnMessageList.class,
-        	OwnMessageList.OwnMessageReference.class,
-        	SubscribedBoard.class,
-        	SubscribedBoard.UnwantedMessageLink.class,
-        	SubscribedBoard.BoardMessageLink.class,
-        	SubscribedBoard.BoardThreadLink.class,
-        	SubscribedBoard.BoardReplyLink.class,
-        	PersistentTask.class,
-        	OwnMessageTask.class,
-        	IntroduceIdentityTask.class,
-        	NewBoardTask.class,
-        	SubscribeToAllBoardsTask.class,
-        	WoTIdentity.class,
-        	WoTMessage.class,
-        	WoTMessageList.class,
-        	WoTMessageRating.class,
-        	WoTMessageURI.class,
-        	WoTNewMessageListFetcher.FetcherCommand.class,
-        	WoTNewMessageListFetcher.StartFetchCommand.class,
-        	WoTNewMessageListFetcher.AbortFetchCommand.class,
-        	WoTNewMessageListFetcher.UpdateEditionHintCommand.class,
-        	WoTOwnIdentity.class,
-        	WoTOwnMessage.class,
-        	WoTOwnMessageList.class
-        };
-        
-        for(Class<? extends Persistent> clazz : persistentClasses) {
-        	boolean classHasIndex = clazz.getAnnotation(Persistent.IndexedClass.class) != null;
-        	
-        	// TODO: We enable class indexes for all classes to make sure nothing breaks because it is the db4o default, check whether enabling them only
-        	// for the classes where we need them does not cause any harm.
-        	classHasIndex = true;
-        	
-        	if(logDEBUG) Logger.debug(this, "Persistent class: " + clazz.getCanonicalName() + "; hasIndex==" + classHasIndex);
-        	
-        	// TODO: Make very sure that it has no negative side effects if we disable class indices for some classes
-        	// Maybe benchmark in comparison to a database which has class indices enabled for ALL classes.
-        	cfg.objectClass(clazz).indexed(classHasIndex);
-   
-        	// Check the class' fields for @IndexedField annotations
-        	for(Field field : clazz.getDeclaredFields()) {
-        		if(field.getAnnotation(Persistent.IndexedField.class) != null) {
-        			if(logDEBUG) Logger.debug(this, "Registering indexed field " + clazz.getCanonicalName() + '.' + field.getName());
-        			cfg.objectClass(clazz).objectField(field.getName()).indexed(true);
-        		}
-        	}
-        	
-    		// Check whether the class itself has an @IndexedField annotation
-    		final Persistent.IndexedField annotation =  clazz.getAnnotation(Persistent.IndexedField.class);
-    		if(annotation != null) {
-        		for(String fieldName : annotation.names()) {
-        			if(logDEBUG) Logger.debug(this, "Registering indexed field " + clazz.getCanonicalName() + '.' + fieldName);
-        			cfg.objectClass(clazz).objectField(fieldName).indexed(true);
-        		}
-    		}
-        }
-        
-        SubscribedBoard.configureDatabase(cfg);
-        
-        // TODO: We should check whether db4o inherits the indexed attribute to child classes, for example for this one:
-        // Unforunately, db4o does not provide any way to query the indexed() property of fields, you can only set it
-        // We might figure out whether inheritance works by writing a benchmark.
-        
-        return cfg;
-	}
-	
-	/**
-	 * ATTENTION: This function is duplicated in the Web Of Trust plugin, please backport any changes.
-	 */
-	private synchronized ExtObjectContainer openDatabase(File file) {
-		Logger.normal(this, "Opening database using db4o " + Db4o.version());
-		
-		if(db != null) 
-			throw new RuntimeException("Database is opened already!");
-		
-		renameDatabaseFields(file);
-		
-		try {
-			defragmentDatabase(file);
-		} catch (IOException e) {
-			throw new RuntimeException(e);
-		}
-
-        
-		return Db4o.openFile(getNewDatabaseConfiguration(), file.getAbsolutePath()).ext();
-	}
-	
-	/**
-	 * Applies the renames of fields which {@link #getNewDatabaseConfiguration()} configures, see
-	 * {@link SubscribedBoard#configureDatabase(plugins.Freetalk.db4o.config.Configuration)}.
-	 * 
-	 * db4o only renames a field if the stored class has no field with the new name yet. With
-	 * detectSchemaChanges, which is enabled by default, db4o adds the fields of the current
-	 * classes to the stored classes before it applies the renames, so they would never happen.
-	 * Thus we open the database once without it. */
-	private void renameDatabaseFields(File file) {
-		if(!file.exists())
-			return;
-		
-		final plugins.Freetalk.db4o.config.Configuration cfg = getNewDatabaseConfiguration();
-		cfg.detectSchemaChanges(false);
-		final ObjectContainer database = Db4o.openFile(cfg, file.getAbsolutePath());
-		while(!database.close());
-	}
-	
-	/**
-	 * ATTENTION: This function is duplicated in the Web Of Trust plugin, please backport any changes.
-	 */
-	private synchronized void restoreDatabaseBackup(File databaseFile, File backupFile) throws IOException {
-		Logger.warning(this, "Trying to restore database backup: " + backupFile.getAbsolutePath());
-		
-		if(db != null)
-			throw new RuntimeException("Database is opened already!");
-		
-		if(backupFile.exists()) {
-			try {
-				FileUtil.secureDelete(databaseFile);
-			} catch(IOException e) {
-				Logger.warning(this, "Deleting of the database failed: " + databaseFile.getAbsolutePath());
-			}
-			
-			if(backupFile.renameTo(databaseFile)) {
-				Logger.warning(this, "Backup restored!");
-			} else {
-				throw new IOException("Unable to rename backup file back to database file: " + databaseFile.getAbsolutePath());
-			}
-
-		} else {
-			throw new IOException("Cannot restore backup, it does not exist!");
-		}
-	}
-
-	/**
-	 * ATTENTION: This function is duplicated in the Web Of Trust plugin, please backport any changes.
-	 */
-	private synchronized void defragmentDatabase(File databaseFile) throws IOException {
-		Logger.normal(this, "Defragmenting database ...");
-		
-		if(db != null) 
-			throw new RuntimeException("Database is opened already!");
-		
-		if(mPluginRespirator == null) {
-			Logger.normal(this, "No PluginRespirator found, probably running as unit test, not defragmenting.");
-			return;
-		}
-		
-		// Open it first, because defrag will throw if it needs to upgrade the file.
-		{
-			final ObjectContainer database = Db4o.openFile(getNewDatabaseConfiguration(), databaseFile.getAbsolutePath());
-			
-			// Db4o will throw during defragmentation if new fields were added to classes and we didn't initialize their values on existing
-			// objects before defragmenting. So we just don't defragment if the database format version has changed.
-			final boolean canDefragment = Configuration.peekDatabaseFormatVersion(this, database.ext()) == Freetalk.DATABASE_FORMAT_VERSION;
-
-			while(!database.close());
-			
-			if(!canDefragment) {
-				Logger.normal(this, "Not defragmenting, database format version changed!");
-				return;
-			}
-			
-			if(!databaseFile.exists()) {
-				Logger.error(this, "Database file does not exist after openFile: " + databaseFile.getAbsolutePath());
-				return;
-			}
-		}
-
-		final File backupFile = new File(databaseFile.getAbsolutePath() + ".backup");
-		
-		if(backupFile.exists()) {
-			Logger.error(this, "Not defragmenting database: Backup file exists, maybe the node was shot during defrag: " + backupFile.getAbsolutePath());
-			return;
-		}	
-
-		final File tmpFile = new File(databaseFile.getAbsolutePath() + ".temp");
-		FileUtil.secureDelete(tmpFile);
-
-		/* As opposed to the default, BTreeIDMapping uses an on-disk file instead of in-memory for mapping IDs. 
-		/* Reduces memory usage during defragmentation while being slower.
-		/* However as of db4o 7.4.63.11890, it is bugged and prevents defragmentation from succeeding for my database, so we don't use it for now. */
-		final DefragmentConfig config = new DefragmentConfig(databaseFile.getAbsolutePath(), 
-																backupFile.getAbsolutePath()
-															//	,new BTreeIDMapping(tmpFile.getAbsolutePath())
-															);
-		
-		/* Delete classes which are not known to the classloader anymore - We do NOT do this because:
-		/* - It is buggy and causes exceptions often as of db4o 7.4.63.11890
-		/* - Freetalk has always had proper database upgrade code (function upgradeDB()) and does not rely on automatic schema evolution.
-		/*   If we need to get rid of certain objects we should do it in the database upgrade code, */
-		// config.storedClassFilter(new AvailableClassFilter());
-		
-		config.db4oConfig(getNewDatabaseConfiguration());
-		
-		try {
-			Defragment.defrag(config);
-		} catch (Exception e) {
-			Logger.error(this, "Defragment failed", e);
-			
-			try {
-				restoreDatabaseBackup(databaseFile, backupFile);
-				return;
-			} catch(IOException e2) {
-				Logger.error(this, "Unable to restore backup", e2);
-				throw new IOException(e);
-			}
-		}
-
-		final long oldSize = backupFile.length();
-		final long newSize = databaseFile.length();
-
-		if(newSize <= 0) {
-			Logger.error(this, "Defrag produced an empty file! Trying to restore old database file...");
-			
-			databaseFile.delete();
-			try {
-				restoreDatabaseBackup(databaseFile, backupFile);
-			} catch(IOException e2) {
-				Logger.error(this, "Unable to restore backup", e2);
-				throw new IOException(e2);
-			}
-		} else {
-			final double change = 100.0 * (((double)(oldSize - newSize)) / ((double)oldSize));
-			FileUtil.secureDelete(tmpFile);
-			FileUtil.secureDelete(backupFile);
-			Logger.normal(this, "Defragment completed. "+SizeUtil.formatSize(oldSize)+" ("+oldSize+") -> "
-					+SizeUtil.formatSize(newSize)+" ("+newSize+") ("+(int)change+"% shrink)");
-		}
-
-	}
-
 	/**
 	 * ATTENTION: This function is duplicated in the Web Of Trust plugin, please backport any changes.
 	 */
@@ -698,7 +383,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 			synchronized(mMessageManager) {
 				synchronized(Persistent.transactionLock(db)) {
 					try {
-						final int copied = SubscribedBoard.upgradeDatabaseFormat3WithoutCommit(this, db);
+						final int copied = SubscribedBoard.upgradeDatabaseFormat3WithoutCommit(this, (Db4oDatabase)db);
 						Logger.normal(this, "Copied " + copied + " descriptions of subscribed boards.");
 						Persistent.checkedCommit(db, this);
 					} catch(RuntimeException e) {
@@ -791,9 +476,6 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		
 		synchronized(Persistent.transactionLock(db)) {
 			try {
-				System.gc();
-				db.rollback();
-				System.gc();
 				db.close();
 				db = null;
 			}
@@ -918,7 +600,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		return mConfig;
 	}
 	
-	protected ExtObjectContainer getDatabase() {
+	protected Database getDatabase() {
 		return db;
 	}
 	

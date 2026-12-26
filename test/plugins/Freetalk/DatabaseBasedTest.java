@@ -12,7 +12,7 @@ import java.util.Random;
 
 import org.junit.Ignore;
 
-import plugins.Freetalk.db4o.ext.ExtObjectContainer;
+import plugins.Freetalk.database.Database;
 
 import freenet.crypt.DummyRandomSource;
 
@@ -41,7 +41,7 @@ public abstract class DatabaseBasedTest extends TestCase {
 	/**
 	 * The database used by this test.
 	 */
-	protected ExtObjectContainer db;
+	protected Database db;
 
 	/** A weak PRNG the seed of which will be shown on stdout so you can reproduce failing tests. */
 	protected DummyRandomSource mRandom;

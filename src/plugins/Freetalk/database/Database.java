@@ -1,0 +1,82 @@
+/* This code is part of Freenet. It is distributed under the GNU General
+ * Public License, version 2 (or at your option any later version). See
+ * http://www.gnu.org/ for further details of the GPL. */
+package plugins.Freetalk.database;
+
+import plugins.Freetalk.Persistent;
+
+/**
+ * The database in which Freetalk stores its objects, whose classes extend {@link Persistent}. The rest of the code only uses this interface,
+ * so the library which stores the objects can be replaced, see https://github.com/dagga/plugin-Freetalk/issues/81
+ *
+ * <b>One object in memory per stored object:</b> While an object which was stored or obtained from the database is in use, the database
+ * returns the same Java object for it, so objects can be compared with ==.
+ *
+ * <b>Activation:</b> An object which was obtained by a query is active: Its fields have the stored values. The objects to which its fields
+ * refer may be inactive: Their fields are null or 0 until {@link #activate(Object, int)} reads them. So each getter of a persistent object
+ * activates the object first, see {@link Persistent#checkedActivate(int)}. Activating an active object does not read it again: Changes
+ * which were not stored yet are kept.
+ *
+ * <b>Transactions:</b> There is only one transaction at a time, for all threads: See {@link Persistent#transactionLock(Database)}. Queries
+ * also return the uncommitted changes.
+ */
+public interface Database {
+
+	/** @return A new query, see {@link Query}. */
+	Query query();
+
+	/**
+	 * Stores the current values of the fields of the object, whether it is stored already or not. The objects to which it refers are not
+	 * updated, they must be stored separately. Collections must be stored with {@link #storeCollection(Object, int)} before.
+	 */
+	void store(Object object);
+
+	/**
+	 * Stores the content of a collection which is a field of a persistent object, for example an ArrayList or a HashMap. Must be called
+	 * before {@link #store(Object)} is called for the object.
+	 *
+	 * @param depth How deep the objects in the collection are stored, too. 1 = only the collection.
+	 */
+	void storeCollection(Object collection, int depth);
+
+	/** Deletes the object. The objects to which it refers are not deleted. The fields which refer to it will be read as null. */
+	void delete(Object object);
+
+	/** Deletes a collection which was stored with {@link #storeCollection(Object, int)}. */
+	void deleteCollection(Object collection);
+
+	/**
+	 * Reads the fields of the object if it is inactive, see {@link Database}. Does nothing if the object is not stored.
+	 *
+	 * @param object A persistent object, or a collection which is a field of one. Null is allowed and ignored.
+	 * @param depth 1 = only the object. 2 = also the objects to which its fields refer, and so on.
+	 */
+	void activate(Object object, int depth);
+
+	/** @return True if the object is stored, including the uncommitted changes. */
+	boolean isStored(Object object);
+
+	/** @return The ID of the object in the database, or 0 if it is not stored. Not constant forever: It can change when Freetalk restarts. */
+	long getID(Object object);
+
+	/** Must be called while holding the lock {@link Persistent#transactionLock(Database)}. */
+	void commit();
+
+	/**
+	 * Undoes all changes since the last commit. Must be called while holding the lock {@link Persistent#transactionLock(Database)}.
+	 * The objects which were changed must be obtained from the database again.
+	 */
+	void rollback();
+
+	/** Forgets the objects in memory which are not in use anymore. Only for unit tests. */
+	void purge();
+
+	/** Does not commit: The changes since the last commit are lost. Does nothing if the database is closed already. */
+	void close();
+
+	boolean isClosed();
+
+	/** Only for unit tests. */
+	void addListener(DatabaseListener listener);
+
+}

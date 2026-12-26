@@ -26,6 +26,7 @@ import plugins.Freetalk.SubscribedBoard.BoardReplyLink;
 import plugins.Freetalk.SubscribedBoard.BoardThreadLink;
 import plugins.Freetalk.WoT.WoTIdentity;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
+import plugins.Freetalk.database.ObjectSet;
 import plugins.Freetalk.exceptions.InvalidParameterException;
 import plugins.Freetalk.exceptions.MessageNotFetchedException;
 import plugins.Freetalk.exceptions.NoSuchBoardException;
@@ -494,7 +495,7 @@ public final class FCPInterface implements ServerSideFCPMessageHandler, FredPlug
 
         synchronized(board) {
 
-            final List<BoardMessageLink> messageRefList;
+            final ObjectSet<BoardMessageLink> messageRefList;
             if (minimumMessageIndex > 0) {
                 messageRefList = board.getMessagesByMinimumIndex(minimumMessageIndex, sortByMessageIndexAscending, sortByMessageDateAscending);
             } else if (minimumMessageDate > 0) {

@@ -7,9 +7,9 @@ import java.util.HashMap;
 
 import plugins.Freetalk.Persistent.IndexedClass;
 
-import plugins.Freetalk.db4o.ObjectSet;
-import plugins.Freetalk.db4o.ext.ExtObjectContainer;
-import plugins.Freetalk.db4o.query.Query;
+import plugins.Freetalk.database.Database;
+import plugins.Freetalk.database.ObjectSet;
+import plugins.Freetalk.database.Query;
 
 import freenet.support.Logger;
 import freenet.support.codeshortification.IfNull;
@@ -116,10 +116,12 @@ public final class Configuration extends Persistent {
 	 * Loads an existing Config object from the database and adds any missing default values to it, creates and stores a new one if none exists.
 	 * @return The config object.
 	 */
-	public static Configuration loadOrCreate(Freetalk myFreetalk, ExtObjectContainer db) {
+	public static Configuration loadOrCreate(Freetalk myFreetalk, Database db) {
 		synchronized(Persistent.transactionLock(db)) {
 			Configuration config;
-			ObjectSet<Configuration> result = db.queryByExample(Configuration.class);
+			final Query query = db.query();
+			query.constrain(Configuration.class);
+			final ObjectSet<Configuration> result = query.execute();
 			
 			if(result.size() == 0) {
 				if(logDEBUG) Logger.debug(myFreetalk, "Creating new Config...");
@@ -150,8 +152,8 @@ public final class Configuration extends Persistent {
 		synchronized(Persistent.transactionLock(mDB)) {
 			try {
 				// checkedActivate(4); // We fully activate the Config object when obtaining it from the database so we don't need this.
-				mDB.store(mStringParams, 3);
-				mDB.store(mIntParams, 3);
+				mDB.storeCollection(mStringParams, 3);
+				mDB.storeCollection(mIntParams, 3);
 				checkedStore();
 				checkedCommit(this);
 			}
@@ -182,11 +184,10 @@ public final class Configuration extends Persistent {
 	 * @return The Freetalk database format version of the given database. -1 if there is no Configuration stored in it or multiple configurations exist.
 	 */
 	@SuppressWarnings("deprecation")
-	protected static int peekDatabaseFormatVersion(Freetalk myFreetalk, ExtObjectContainer myDatabase) {
+	protected static int peekDatabaseFormatVersion(Freetalk myFreetalk, Database myDatabase) {
 		final Query query = myDatabase.query();
 		query.constrain(Configuration.class);
-		@SuppressWarnings("unchecked")
-		ObjectSet<Configuration> result = (ObjectSet<Configuration>)query.execute(); 
+		final ObjectSet<Configuration> result = query.execute();
 		
 		switch(result.size()) {
 			case 1: {

@@ -42,8 +42,8 @@ import plugins.Freetalk.tasks.PersistentTask;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 import plugins.Freetalk.tasks.WoT.IntroduceIdentityTask;
 
-import plugins.Freetalk.db4o.ObjectSet;
-import plugins.Freetalk.db4o.query.Query;
+import plugins.Freetalk.database.ObjectSet;
+import plugins.Freetalk.database.Query;
 
 import freenet.clients.fcp.FCPPluginConnection;
 import freenet.clients.fcp.FCPPluginMessage;
@@ -2943,7 +2943,7 @@ public final class WoTIdentityManager extends IdentityManager
 		final Query q = db.query();
 		q.constrain(WoTIdentity.class);
 		ObjectSet<WoTIdentity> result = new Persistent.InitializingObjectSet<WoTIdentity>(mFreetalk, q);
-		final WoTIdentity[] identities = result.toArray(new WoTIdentity[result.size()]);
+		final WoTIdentity[] identities = result.toList().toArray(new WoTIdentity[result.size()]);
 		
 		Arrays.sort(identities, new Comparator<WoTIdentity>() {
 

@@ -133,7 +133,7 @@ public final class FCPInterfacePutMessageReplyTest extends DatabaseBasedTest {
 	}
 
 	private List<WoTOwnMessage> postedMessages() {
-		return new ArrayList<WoTOwnMessage>(mFreetalk.getMessageManager().getNotInsertedOwnMessages());
+		return mFreetalk.getMessageManager().getNotInsertedOwnMessages().toList();
 	}
 
 	/** Replying to a downloaded message of a thread whose first message is missing works, like on the web interface. */

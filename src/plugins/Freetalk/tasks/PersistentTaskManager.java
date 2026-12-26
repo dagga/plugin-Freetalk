@@ -16,9 +16,9 @@ import plugins.Freetalk.Persistent;
 import plugins.Freetalk.exceptions.DuplicateTaskException;
 import plugins.Freetalk.exceptions.NoSuchTaskException;
 
-import plugins.Freetalk.db4o.ObjectSet;
-import plugins.Freetalk.db4o.ext.ExtObjectContainer;
-import plugins.Freetalk.db4o.query.Query;
+import plugins.Freetalk.database.Database;
+import plugins.Freetalk.database.ObjectSet;
+import plugins.Freetalk.database.Query;
 
 import freenet.node.PrioRunnable;
 import plugins.Freetalk.util.CurrentTimeUTC;
@@ -33,7 +33,7 @@ public class PersistentTaskManager implements PrioRunnable, OwnIdentityDeletedCa
 	
 	protected Freetalk mFreetalk;
 	
-	protected ExtObjectContainer mDB;
+	protected Database mDB;
 	
 	private final TrivialTicker mTicker;
 	private final Random mRandom;
@@ -48,7 +48,7 @@ public class PersistentTaskManager implements PrioRunnable, OwnIdentityDeletedCa
 	}
 	
 	
-	public PersistentTaskManager(Freetalk myFreetalk, ExtObjectContainer myDB) {
+	public PersistentTaskManager(Freetalk myFreetalk, Database myDB) {
 		assert(myDB != null);
 		
 		mFreetalk = myFreetalk;

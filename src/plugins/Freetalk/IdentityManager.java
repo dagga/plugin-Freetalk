@@ -8,9 +8,9 @@ import java.util.ArrayList;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 
-import plugins.Freetalk.db4o.ObjectSet;
-import plugins.Freetalk.db4o.ext.ExtObjectContainer;
-import plugins.Freetalk.db4o.query.Query;
+import plugins.Freetalk.database.Database;
+import plugins.Freetalk.database.ObjectSet;
+import plugins.Freetalk.database.Query;
 
 import freenet.keys.FreenetURI;
 import freenet.support.Executor;
@@ -24,7 +24,7 @@ public abstract class IdentityManager {
 
 	protected final Freetalk mFreetalk;
 	
-	protected final ExtObjectContainer db;
+	protected final Database db;
 	
 	
 	protected final ArrayList<NewIdentityCallback> mNewIdentityCallbacks = new ArrayList<NewIdentityCallback>();

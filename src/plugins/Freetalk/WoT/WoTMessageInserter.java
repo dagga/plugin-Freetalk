@@ -13,6 +13,8 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.transform.TransformerException;
@@ -76,6 +78,9 @@ public final class WoTMessageInserter extends MessageInserter {
 	 */
 	private final HashSet<String> mMessageIDs = new HashSet<String>(2*ESTIMATED_PARALLEL_MESSAGE_INSERT_COUNT);
 	
+	/** When {@link #iterate()} runs the next time, as {@link System#nanoTime()}. */
+	private volatile long mNextIteration = System.nanoTime();
+
 	private final WoTMessageXML mXML;
 	
 	/* These booleans are used for preventing the construction of log-strings if logging is disabled (for saving some cpu cycles) */
@@ -118,12 +123,36 @@ public final class WoTMessageInserter extends MessageInserter {
 
 	@Override
 	protected long getStartupDelay() {
-		return STARTUP_DELAY/2 + mRandom.nextInt(STARTUP_DELAY);
+		return planNextIteration(STARTUP_DELAY/2 + mRandom.nextInt(STARTUP_DELAY));
 	}
 	
 	@Override
 	protected long getSleepTime() {
-		return THREAD_PERIOD/2 + mRandom.nextInt(THREAD_PERIOD);
+		return planNextIteration(THREAD_PERIOD/2 + mRandom.nextInt(THREAD_PERIOD));
+	}
+
+	private long planNextIteration(long delay) {
+		mNextIteration = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delay);
+		return delay;
+	}
+
+	/** @return The number of minutes, rounded up, after which the messages which wait are sent. At least 1. */
+	public int getMinutesUntilNextIteration() {
+		return getMinutes(mNextIteration - System.nanoTime());
+	}
+
+	static int getMinutes(long nanoseconds) {
+		final long minute = TimeUnit.MINUTES.toNanos(1);
+		return (int)Math.max(1, (nanoseconds + minute - 1) / minute);
+	}
+
+	/**
+	 * The caller must not hold the lock of the {@link WoTMessageManager}: This object is always locked before it.
+	 * 
+	 * @return The IDs of the messages which are being inserted now.
+	 */
+	public synchronized Set<String> getMessagesBeingInserted() {
+		return new HashSet<String>(mMessageIDs);
 	}
 
 	@Override

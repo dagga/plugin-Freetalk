@@ -3,7 +3,7 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.ui.web;
 
-import java.text.DateFormat;
+import java.util.Set;
 
 import plugins.Freetalk.Board;
 import plugins.Freetalk.Freetalk;
@@ -11,6 +11,7 @@ import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.WoT.WoTMessageManager;
 import plugins.Freetalk.WoT.WoTOwnMessage;
 import freenet.clients.http.RedirectException;
+import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
 import freenet.support.api.HTTPRequest;
 
@@ -54,62 +55,53 @@ public final class OutboxPage extends WebPageImpl {
 	
 	private void makeOutbox() {
 		final HTMLNode outbox = addContentBox(l10n().getString("OutboxPage.Outbox.Header")).addChild("div", "class", "outbox");
-		
-		final HTMLNode threadsTable = new HTMLNode("table", "class", "outbox-table");
-		
-		// Tell the browser the table columns, freetalk.css sets their sizes
-		final HTMLNode colgroup = threadsTable.addChild("colgroup");
-			colgroup.addChild("col"); // Board
-			colgroup.addChild("col", "class", "wide-column"); // Title, as wide as the other columns allow, see freetalk.css
-			colgroup.addChild("col"); // Date
-			colgroup.addChild("col"); // Delete
-		
-		HTMLNode row = threadsTable.addChild("thead").addChild("tr");
-			row.addChild("th", l10n().getString("OutboxPage.Outbox.Table.Boards"));
-			row.addChild("th", l10n().getString("OutboxPage.Outbox.Table.Title"));
-			row.addChild("th", l10n().getString("OutboxPage.Outbox.Table.Date"));
-			row.addChild("th", l10n().getString("OutboxPage.Outbox.Table.Delete"));
 
-		final HTMLNode table = threadsTable.addChild("tbody");
-		
-		final DateFormat dateFormat = DateFormat.getInstance();
-
+		// Before locking the message manager, see getMessagesBeingInserted()
+		final Set<String> beingInserted = mFreetalk.getMessageInserter().getMessagesBeingInserted();
+		final int minutes = mFreetalk.getMessageInserter().getMinutesUntilNextIteration();
 		final WoTMessageManager messageManager = mFreetalk.getMessageManager();
-		
-		boolean tableEmpty = true;
-		
+		HTMLNode body = null;
+
 		synchronized(messageManager) {
 			for(final WoTOwnMessage message : messageManager.getNotInsertedOwnMessages(mOwnIdentity)) {
-				tableEmpty = false;
-				
-				row = table.addChild("tr", "class", "message-row");
-				
-				final Board[] boards = message.getBoards();
-				final StringBuilder boardsString = new StringBuilder(128);
-				for(int i=0; i < boards.length;) {
-					boardsString.append(boards[i].getName());
-					if(++i < boards.length)
-						boardsString.append(", ");
-				}
-				row.addChild("td", "class", "boards", boardsString.toString());
+				if(body == null)
+					body = addTable(outbox, l10n());
+				final HTMLNode row = body.addChild("tr");
+				row.addChild("td", "class", "main-cell", message.getTitle());
 
-				// Title
-				row.addChild("td", "class", "title", message.getTitle());
-				
-				// Date
-				row.addChild("td", "class", "date", dateFormat.format(message.getDate()));
+				final StringBuilder boards = new StringBuilder(128);
+				for(Board board : message.getBoards())
+					boards.append(boards.length() > 0 ? ", " : "").append(board.getName());
+				setColumnLabel(row.addChild("td", boards.toString()), l10n().getString("OutboxPage.Outbox.Table.Boards"));
+				addDate(setColumnLabel(row.addChild("td", "class", "date-cell"), l10n().getString("OutboxPage.Outbox.Table.Date")), message.getDate());
+				setColumnLabel(row.addChild("td", "class", "state-cell", getState(l10n(), beingInserted.contains(message.getID()), minutes)),
+					l10n().getString("OutboxPage.Outbox.Table.State"));
 
-				// Delete button
-				final HTMLNode form = addFormChild(row.addChild("td", "class", "delete"), getURI(), "DeleteMessage");
+				final HTMLNode form = addFormChild(row.addChild("td", "class", "action-cell"), getURI(), "DeleteMessage");
 				form.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "MessageID", message.getID()});
 				form.addChild("input", new String[] { "type", "name", "value" }, new String[] {"submit", "DeleteMessage", l10n().getString("OutboxPage.Outbox.Table.DeleteButton") });
 			}
 		}
-		
-		if(tableEmpty)
-			outbox.addChild("#", l10n().getString("OutboxPage.Outbox.Table.Empty"));
-		 else 
-			outbox.addChild("div", "class", "table-scroll").addChild(threadsTable);
+
+		outbox.addChild("p", "class", "secondary", l10n().getString(body == null ? "OutboxPage.Outbox.Table.Empty" : "OutboxPage.Outbox.Explanation"));
+	}
+
+	/** @return The body of the table. */
+	private static HTMLNode addTable(HTMLNode parent, BaseL10n l10n) {
+		final HTMLNode table = parent.addChild("table", "class", "list-table outbox-table");
+		final HTMLNode header = table.addChild("thead").addChild("tr");
+		header.addChild("th", "class", "main-cell", l10n.getString("OutboxPage.Outbox.Table.Title"));
+		header.addChild("th", l10n.getString("OutboxPage.Outbox.Table.Boards"));
+		header.addChild("th", "class", "date-cell", l10n.getString("OutboxPage.Outbox.Table.Date"));
+		header.addChild("th", "class", "state-cell", l10n.getString("OutboxPage.Outbox.Table.State"));
+		header.addChild("th", "class", "action-cell", l10n.getString("OutboxPage.Outbox.Table.Delete"));
+		return table.addChild("tbody");
+	}
+
+	/** Freetalk does not send at once: Without this text the user would believe that it does not work. */
+	static String getState(BaseL10n l10n, boolean isBeingInserted, int minutes) {
+		return isBeingInserted ? l10n.getString("OutboxPage.Outbox.State.Sending")
+			: l10n.getString("OutboxPage.Outbox.State.Waiting", "minutes", Integer.toString(minutes));
 	}
 
 }

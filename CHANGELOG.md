@@ -46,6 +46,7 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   `fra.test`.
 - **New board:** the languages which boards use already are at the top of the list, then about 160 others. A
   link shows all of them (#175).
+- **Outbox:** shows for each message whether it is being sent, or when Freetalk starts to send it (#175).
 - **Identities:** the page listed all known identities at once, several thousands. It shows 50 per page, with the number
   of messages and the date of the latest one. It can be searched and sorted, and begins with those which wrote messages
   (#175).

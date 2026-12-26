@@ -1664,14 +1664,19 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		query.constrain(SubscribedBoard.class);
 		return new Persistent.InitializingObjectSet<SubscribedBoard>(mFreetalk, query);
 	}
+
 	/**
-	 * Get an iterator of boards which were first seen after the given Date, sorted ascending by the date they were first seen at.
+	 * Get the boards to which the given identity subscribed after the given date, sorted ascending by the date of the subscription.
+	 * 
+	 * You have to synchronize on this MessageManager before calling this function and while processing the returned list.
 	 */
-	public synchronized ObjectSet<SubscribedBoard> subscribedBoardIteratorSortedByDate(final OwnIdentity subscriber, final Date seenAfter) {
+	public synchronized ObjectSet<SubscribedBoard> subscribedBoardIteratorSortedByDate(final OwnIdentity subscriber,
+			final Date subscribedAfter) {
 		final Query query = db.query();
 		query.constrain(SubscribedBoard.class);
-		query.descend("mFirstSeenDate").constrain(seenAfter).greater();
-		query.descend("mFirstSeenDate").orderAscending();
+		query.descend("mSubscriber").constrain(subscriber).identity();
+		query.descend("mCreationDate").constrain(subscribedAfter).greater();
+		query.descend("mCreationDate").orderAscending();
 		return new Persistent.InitializingObjectSet<SubscribedBoard>(mFreetalk, query);
 	}
 	

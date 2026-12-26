@@ -126,6 +126,19 @@ jobs:
         ./gradlew jar copyRuntimeLibs -x test &&
         popd
     
+    # Maven Central sometimes refuses the download of H2 if all jobs do it at the same time.
+    # The cache cannot replace H2 by something else: build.gradle checks its SHA-256.
+    - name: Use/populate cache of the dependencies which Gradle downloads
+      uses: actions/cache@v3
+      with:
+        path: |
+          ~/.gradle/caches/modules-2
+          !~/.gradle/caches/modules-2/*.lock
+          !~/.gradle/caches/modules-2/gc.properties
+        # The versions are in build.gradle.
+        key: gradle-dependencies-${{runner.os}}-${{hashFiles('plugin-Freetalk/build.gradle')}}
+        restore-keys: gradle-dependencies-${{runner.os}}-
+    
     # TODO: Performance: To speed up the build we could use the Gradle organization's GitHub action
     # which caches part of the build (albeit as of 2022-11-22 the following link sounds like the
     # cache isn't actually used?):

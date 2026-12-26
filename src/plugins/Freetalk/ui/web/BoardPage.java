@@ -3,7 +3,7 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.ui.web;
 
-import java.text.DateFormat;
+import java.util.Date;
 
 import plugins.Freetalk.Board;
 import plugins.Freetalk.Freetalk;
@@ -12,8 +12,8 @@ import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.SubscribedBoard;
 import plugins.Freetalk.SubscribedBoard.BoardThreadLink;
 import plugins.Freetalk.WoT.WoTIdentity;
-import plugins.Freetalk.WoT.WoTIdentityManager;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
+import plugins.Freetalk.database.ObjectSet;
 import plugins.Freetalk.exceptions.NoSuchBoardException;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
@@ -44,171 +44,150 @@ public final class BoardPage extends WebPageImpl {
 	@Override public final void make() {
 		makeBreadcrumbs();
 
-		HTMLNode threadsBox = addContentBox(l10n().getString("BoardPage.Threads.Header", "boardname" , mBoard.getName()));
-		threadsBox = threadsBox.addChild("div", "class", "threads");
-		
-		// Button for creating a new thread
-		HTMLNode buttonRow = threadsBox.addChild("div", "class", "button-row");
-		HTMLNode newThreadButton = buttonRow.addChild("span", "class", "new-thread-button");
-		HTMLNode newThreadForm = addFormChild(newThreadButton, Freetalk.PLUGIN_URI + "/NewThread", "NewThreadPage");
-			newThreadForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "BoardName", mBoard.getName() });
-			newThreadForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "submit", "submit", l10n().getString("BoardPage.CreateNewThreadButton") });
-			
-        // Button to mark all threads read
-		HTMLNode markAllAsReadButton = buttonRow.addChild("span", "class", "mark-all-read-button");
-        HTMLNode markAllAsReadButtonForm = addFormChild(markAllAsReadButton, getURI(mBoard.getName()), "BoardPage");
-        	markAllAsReadButtonForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "name", mBoard.getName()});
-        	markAllAsReadButtonForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "MarkAllThreadsAsRead", "true"});
-        	markAllAsReadButtonForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "submit", l10n().getString("BoardPage.MarkAllThreadsAsReadButton") });
+		final HTMLNode threadsBox = addContentBox(l10n().getString("BoardPage.Threads.Header", "boardname" , mBoard.getName()));
+		makeButtons(threadsBox);
 
-        // Button to mark all threads read
-        HTMLNode markAllAsUnreadButton = buttonRow.addChild("span", "class", "mark-all-unread-button");
-        HTMLNode markAllAsUnreadButtonForm = addFormChild(markAllAsUnreadButton, getURI(mBoard.getName()), "BoardPage");
-        	markAllAsUnreadButtonForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "name", mBoard.getName()});
-        	markAllAsUnreadButtonForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "MarkAllThreadsAsUnread", "true"});
-        	markAllAsUnreadButtonForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "submit", l10n().getString("BoardPage.MarkAllThreadsAsUnreadButton") });
-        	
-        // Button to view not fetched messages
-        HTMLNode showNotFetchedButton = buttonRow.addChild("span", "class", "show-not-fetched-button");
-        HTMLNode showNotFetchedButtonForm = addFormChild(showNotFetchedButton, NotFetchedMessagesPage.getURI(mBoard), "NotFetchedMessagesPage");
-	    	showNotFetchedButtonForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "submit", l10n().getString("BoardPage.ShowNotFetchedMessagesButton") });
-
-		// Threads table
-		HTMLNode threadsTable = threadsBox.addChild("table", "class", "threads-table");
-		
-		// Tell the browser the table columns, freetalk.css sets their sizes
-		HTMLNode colgroup = threadsTable.addChild("colgroup");
-			colgroup.addChild("col", "class", "wide-column"); // Title, as wide as the other columns allow, see freetalk.css
-			colgroup.addChild("col"); // Author
-			colgroup.addChild("col"); // Trust
-			colgroup.addChild("col"); // Date
-			colgroup.addChild("col"); // Replies
-			colgroup.addChild("col"); // Unread count
-		
-		final String authorHeader = l10n().getString("BoardPage.ThreadTableHeader.Author");
-		final String trustHeader = l10n().getString("BoardPage.ThreadTableHeader.Trust");
-		final String dateHeader = l10n().getString("BoardPage.ThreadTableHeader.Date");
-		final String repliesHeader = l10n().getString("BoardPage.ThreadTableHeader.Replies");
-		final String unreadHeader = l10n().getString("BoardPage.ThreadTableHeader.Unread");
-
-		HTMLNode row = threadsTable.addChild("thead").addChild("tr");
-			row.addChild("th", l10n().getString("BoardPage.ThreadTableHeader.Title"));
-			row.addChild("th", authorHeader);
-			row.addChild("th", trustHeader);
-			row.addChild("th", dateHeader);
-			row.addChild("th", repliesHeader);
-			row.addChild("th", unreadHeader);
-		
-		DateFormat dateFormat = DateFormat.getInstance();
-		
-		HTMLNode table = threadsTable.addChild("tbody");
-		
-		final WoTIdentityManager identityManager = mFreetalk.getIdentityManager();
-		
 		// TODO: We don't want to lock the identity manager here to make the displaying of the board FAST - it shouldn't wait until the lock
 		// is available: Introduce a non-locking getIdentity() in the identity manager and use it - the locking one will cause deadlocks
 		// if we do not lock the identity manager before the board.
-		synchronized(identityManager) {
+		synchronized(mFreetalk.getIdentityManager()) {
 		synchronized(mBoard) {
-		    boolean firstUnread = true;
-		    
-			for(BoardThreadLink threadReference : mBoard.getThreads()) {
-				// TODO: The author in the threadReference is guessed from the ID if the thread was not downloaded...
-				// we should display a warning that the fact "the original thread was written by X" might not be true because 
-				// thread-IDs can be spoofed - dunno how to do that in the table, maybe with colors? 
-				
-				String authorText;
-				String authorScore;
-				
-				// Author related stuff
-				{
-					Identity author = null;
-					
-					// TODO: Use a colored "unknown" if the author/score is unknown
-					// TODO: Use a special color if author == yourself
-					authorText = "?"; // TODO: l10n 
-					authorScore = "?"; 
-					
-					try {
-						author = identityManager.getIdentity(threadReference.getAuthorID());
-						authorText = author.getShortestUniqueName();
-						
-						// TODO: Get rid of the cast somehow, we should maybe call this WoTBoardPage :|
-						final int score = ((WoTOwnIdentity)mOwnIdentity).getScoreFor((WoTIdentity)author);
-						if (score == Integer.MAX_VALUE)
-							authorScore = l10n().getString("Common.WebOfTrust.Score.Infinite");
-						else
-							authorScore = Integer.toString(score);
-					} catch(NoSuchIdentityException e) { 
-					} catch(NotInTrustTreeException e) {
-						authorScore = l10n().getString("Common.WebOfTrust.ScoreNull");
-					} catch(NotFetchedFromWoTYetException e) {
-						// Shown as "?": Being fetched in the background, it must not be fetched while holding the locks.
-					} catch(Exception e) {
-						Logger.error(this, "getScoreFor() failed", e);
-					}
-				}
-				
-				
-                // mark thread read if requested ...
-                if (mMarkAllThreadsAsRead) {
-                    threadReference.markThreadAndRepliesAsReadAndCommit();
-                } else if(mMarkAllThreadsAsUnread) {
-                	threadReference.markThreadAndRepliesAsUnreadAndCommit();
-                }
+			final ObjectSet<BoardThreadLink> threads = mBoard.getThreads();
+			if(mMarkAllThreadsAsRead || mMarkAllThreadsAsUnread)
+				markThreads(threads);
 
-                final boolean threadWasRead = threadReference.wasThreadRead();
-                final String threadTitle = threadReference.getMessageTitle();
-                
-				row = table.addChild("tr", "class", "thread-row");
-				
-				if(firstUnread && !threadReference.wasThreadRead()) {
-					row.addAttribute("id", "FirstUnreadThread");
-					firstUnread = false;
-				}
-				
-				/* Unread count */
-				int unreadCount = 0;
-				if(!threadWasRead) {
-					if(!threadReference.wasRead()) {
-						unreadCount++;
-					}
-					
-					unreadCount += mBoard.threadUnreadReplyCount(threadReference.getThreadID());
-				}
+			if(!threads.isEmpty())
+				makeThreadsTable(threadsBox, threads);
+			else
+				threadsBox.addChild("p", l10n().getString("BoardPage.NoThreads"));
+		}
+		}
 
-				/* Title */
-				HTMLNode titleCell = row.addChild("td", "class", threadWasRead ? "title-read" : "title-unread");
-				
-				if(unreadCount > 0) {
-					titleCell.addChild(new HTMLNode("a", new String[]{"href", "title"}, new String[]{ThreadPage.getFirstUnreadURI(mBoard, threadReference), l10n().getString("BoardPage.ThreadTableHeader.GoToFirstUnreadMessage")}, "↪"));
-					titleCell.addChild("#", " ");
-				}
+		threadsBox.addChild("p", "class", "secondary").addChild("a", "href", NotFetchedMessagesPage.getURI(mBoard),
+			l10n().getString("BoardPage.ShowNotFetchedMessagesButton"));
+	}
 
-				titleCell.addChild(new HTMLNode("a", "href", ThreadPage.getURI(mBoard, threadReference), threadTitle));
+	private void makeButtons(HTMLNode parent) {
+		final HTMLNode buttonRow = parent.addChild("div", "class", "button-row");
 
-				/* Author */
-				setColumnLabel(row.addChild("td", "class", "author-name", authorText), authorHeader);
+		final HTMLNode newThreadForm = addFormChild(buttonRow.addChild("div", "class", "new-thread-button"), Freetalk.PLUGIN_URI + "/NewThread",
+			"NewThreadPage");
+		newThreadForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "BoardName", mBoard.getName() });
+		newThreadForm.addChild("input", new String[] { "type", "name", "value" },
+			new String[] { "submit", "submit", l10n().getString("BoardPage.CreateNewThreadButton") });
 
-				/* Trust */
-				setColumnLabel(row.addChild("td", "class", "author-score", authorScore), trustHeader);
+		addMarkAllButton(buttonRow, "MarkAllThreadsAsRead");
+		addMarkAllButton(buttonRow, "MarkAllThreadsAsUnread");
+	}
 
-				/* Date of last reply */
-				setColumnLabel(row.addChild("td", "class", "date", dateFormat.format(threadReference.getLastReplyDate())), dateHeader);
+	private void addMarkAllButton(HTMLNode buttonRow, String action) {
+		final HTMLNode form = addFormChild(buttonRow.addChild("div", "class", "button-row-button"), getURI(mBoard), "BoardPage");
+		form.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "name", mBoard.getName() });
+		form.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", action, "true" });
+		form.addChild("input", new String[] { "type", "name", "value" },
+			new String[] { "submit", "submit", l10n().getString("BoardPage." + action + "Button") });
+	}
 
-				/* Reply count */
-				setColumnLabel(row.addChild("td", "class", "reply-count",  Integer.toString(mBoard.threadReplyCount(threadReference.getThreadID()))),
-					repliesHeader);
+	private void markThreads(Iterable<BoardThreadLink> threads) {
+		for(BoardThreadLink thread : threads) {
+			if(mMarkAllThreadsAsRead)
+				thread.markThreadAndRepliesAsReadAndCommit();
+			else
+				thread.markThreadAndRepliesAsUnreadAndCommit();
+		}
+	}
 
-				if(unreadCount == 0) {
-					setColumnLabel(row.addChild("td", "class", "unread-count-0", Integer.toString(unreadCount)), unreadHeader);
-				} else {
-					setColumnLabel(row.addChild("td", "class", "unread-count"), unreadHeader)
-						.addChild("a", "href", ThreadPage.getFirstUnreadURI(mBoard, threadReference), Integer.toString(unreadCount));
-				}
+	/** Must be called while synchronized on the identity manager and the board. */
+	private void makeThreadsTable(HTMLNode parent, Iterable<BoardThreadLink> threads) {
+		final HTMLNode body = addThreadsTable(parent, l10n());
+		boolean firstUnread = true;
+
+		for(BoardThreadLink thread : threads) {
+			// The flag of the thread tells whether the replies need to be counted
+			int unreadCount = 0;
+			if(!thread.wasThreadRead())
+				unreadCount = (thread.wasRead() ? 0 : 1) + mBoard.threadUnreadReplyCount(thread.getThreadID());
+
+			final HTMLNode row = addThreadRow(body, l10n(), ThreadPage.getURI(mBoard, thread), ThreadPage.getFirstUnreadURI(mBoard, thread),
+				thread.getMessageTitle(), getAuthorAndTrust(thread), mBoard.threadReplyCount(thread.getThreadID()), unreadCount,
+				thread.getLastReplyDate());
+
+			if(firstUnread && unreadCount > 0) {
+				row.addAttribute("id", "FirstUnreadThread");
+				firstUnread = false;
 			}
 		}
+	}
+
+	/** @return The name of the author and the trust in them, each of them is "?" if it is not known. */
+	private String[] getAuthorAndTrust(BoardThreadLink thread) {
+		// TODO: The author in the thread link is guessed from the ID if the thread was not downloaded...
+		// we should display a warning that the fact "the original thread was written by X" might not be true because
+		// thread-IDs can be spoofed - dunno how to do that in the table, maybe with colors?
+		// TODO: Use a colored "unknown" if the author/score is unknown
+		// TODO: Use a special color if author == yourself
+		String name = "?"; // TODO: l10n
+		String trust = "?";
+
+		try {
+			final Identity author = mFreetalk.getIdentityManager().getIdentity(thread.getAuthorID());
+			name = author.getShortestUniqueName();
+
+			// TODO: Get rid of the cast somehow, we should maybe call this WoTBoardPage :|
+			final int score = ((WoTOwnIdentity)mOwnIdentity).getScoreFor((WoTIdentity)author);
+			trust = score == Integer.MAX_VALUE ? l10n().getString("Common.WebOfTrust.Score.Infinite") : Integer.toString(score);
+		} catch(NoSuchIdentityException e) {
+		} catch(NotInTrustTreeException e) {
+			trust = l10n().getString("Common.WebOfTrust.ScoreNull");
+		} catch(NotFetchedFromWoTYetException e) {
+			// Shown as "?": Being fetched in the background, it must not be fetched while holding the locks.
+		} catch(Exception e) {
+			Logger.error(this, "getScoreFor() failed", e);
 		}
+		return new String[] { name, trust };
+	}
+
+	/** @return The body of the table, for {@link #addThreadRow}. */
+	static HTMLNode addThreadsTable(HTMLNode parent, BaseL10n l10n) {
+		final HTMLNode table = parent.addChild("table", "class", "list-table");
+		final HTMLNode header = table.addChild("thead").addChild("tr");
+		header.addChild("th", "class", "main-cell", l10n.getString("BoardPage.ThreadTableHeader.Title"));
+		header.addChild("th", "class", "author-cell", l10n.getString("BoardPage.ThreadTableHeader.Author"));
+		header.addChild("th", "class", "number-cell", l10n.getString("BoardPage.ThreadTableHeader.Trust"));
+		header.addChild("th", "class", "number-cell", l10n.getString("BoardPage.ThreadTableHeader.Replies"));
+		header.addChild("th", "class", "number-cell", l10n.getString("BoardPage.ThreadTableHeader.Unread"));
+		header.addChild("th", "class", "date-cell", l10n.getString("BoardPage.ThreadTableHeader.Date"));
+		return table.addChild("tbody");
+	}
+
+	/**
+	 * @param authorAndTrust See {@link #getAuthorAndTrust(BoardThreadLink)}.
+	 * @param unreadCount The number of unread messages, including the first message of the thread.
+	 */
+	static HTMLNode addThreadRow(HTMLNode body, BaseL10n l10n, String uri, String firstUnreadURI, String title, String[] authorAndTrust,
+			int replyCount, int unreadCount, Date latestDate) {
+		final HTMLNode row = body.addChild("tr", "class", "thread-row");
+
+		final HTMLNode titleCell = row.addChild("td", "class", "main-cell");
+		if(unreadCount > 0) {
+			final String text = l10n.getString("BoardPage.ThreadTableHeader.GoToFirstUnreadMessage");
+			final HTMLNode marker = addUnreadMarker(titleCell.addChild("a", new String[] { "class", "href" },
+				new String[] { "first-unread", firstUnreadURI }), l10n);
+			marker.addAttribute("title", text);
+			marker.addAttribute("aria-label", text);
+			titleCell.addChild("#", " ");
+		}
+		titleCell.addChild("a", new String[] { "class", "href" }, new String[] { unreadCount > 0 ? "name unread" : "name", uri }, title);
+
+		setColumnLabel(row.addChild("td", "class", "author-cell", authorAndTrust[0]), l10n.getString("BoardPage.ThreadTableHeader.Author"));
+		setColumnLabel(row.addChild("td", "class", "number-cell author-score", authorAndTrust[1]),
+			l10n.getString("BoardPage.ThreadTableHeader.Trust"));
+		setColumnLabel(row.addChild("td", "class", "number-cell", Integer.toString(replyCount)),
+			l10n.getString("BoardPage.ThreadTableHeader.Replies"));
+		setColumnLabel(row.addChild("td", "class", unreadCount > 0 ? "number-cell unread" : "number-cell", Integer.toString(unreadCount)),
+			l10n.getString("BoardPage.ThreadTableHeader.Unread"));
+		addDate(setColumnLabel(row.addChild("td", "class", "date-cell"), l10n.getString("BoardPage.ThreadTableHeader.Date")), latestDate);
+		return row;
 	}
 
 	private void makeBreadcrumbs() {

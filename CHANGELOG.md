@@ -60,6 +60,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 - A few small icons, in the colour of the text, mark the search, replies, the next unread message, messages which
   wait to be sent, and what is not downloaded yet.
 - The release and build of Freetalk are at the bottom of each page.
+- **Threads of a board:** a clearer list, with an orange dot and bold text for threads with unread messages.
+  Long subjects wrap between words instead of within them (#175).
 - The button "Cancel" of the page which deletes empty boards works again.
 
 ### Fixes

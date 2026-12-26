@@ -397,6 +397,40 @@ public final class WoTMessageManager extends MessageManager {
 		return new Persistent.InitializingObjectSet<WoTOwnMessageList>(mFreetalk, query);
 	}
 	
+	/**
+	 * Called by the {@link WoTMessageListInserter} just before it inserts a list of {@link #getNotInsertedOwnMessageLists()}. Checks the
+	 * index of the list against the one which WoT has, see {@link WoTIdentityManager#getMessageListIndexInWoT(String)}: If the database
+	 * was lost, the list may have been created with a too low index, before WoT told its one. Nobody would see it there, so it is
+	 * moved to the next free index.
+	 * 
+	 * @return False if the list must not be inserted yet, because the index which WoT has is not known.
+	 */
+	public synchronized boolean updateIndexBeforeInsert(final WoTOwnMessageList list) {
+		final WoTOwnIdentity author = list.getAuthor();
+		final Long indexInWoT = mFreetalk.getIdentityManager().getMessageListIndexInWoT(author.getID());
+		if(indexInWoT == null)
+			return false;
+		
+		// If the database contains the published list, it was not lost: A lower index is the one of a list whose insert was started
+		// before and failed, while a later one succeeded. It keeps its index, its insert might have reached the network nevertheless.
+		if(list.getIndex() > indexInWoT || getLatestInsertedOwnMessageListIndex(author) >= indexInWoT)
+			return true;
+		
+		synchronized(Persistent.transactionLock(db)) {
+			try {
+				final long oldIndex = list.getIndex();
+				list.incrementInsertIndex();
+				Persistent.checkedCommit(db, this);
+				Logger.normal(this, "Moved an own message list from index " + oldIndex + " to " + list.getID()
+					+ ", the latest one published in WoT is " + indexInWoT);
+			}
+			catch(RuntimeException e) {
+				Persistent.checkedRollbackAndThrow(db, this, e);
+			}
+		}
+		return true;
+	}
+	
 	public synchronized ObjectSet<WoTOwnMessageList> getBeingInsertedOwnMessageLists() {
 		Query query = db.query();
 		query.constrain(WoTOwnMessageList.class);
@@ -423,7 +457,7 @@ public final class WoTMessageManager extends MessageManager {
 	/**
 	 * Get a hint for the highest index of a not fetched message list of the given identity.
 	 * In the current implementation, this calls {@link getUnavailableNewMessageListIndex}, and for an own identity returns at least the
-	 * index of its latest inserted message list.
+	 * index of its latest inserted message list and the one which it published in WoT.
 	 * 
 	 * Notice that this uses a cached number from the IdentityStatistics object and it is possible that there are message lists with
 	 * higher index numbers which HAVE been fetched already. This function is for being used in scheduling message list fetches so this is
@@ -434,9 +468,12 @@ public final class WoTMessageManager extends MessageManager {
 		final long unavailableIndex = getUnavailableNewMessageListIndex(identity);
 		
 		// The latest inserted own message list exists, so it is a better hint for an own identity than the index after the latest
-		// fetched one: It might not have been fetched back yet.
-		if(identity instanceof WoTOwnIdentity)
-			return Math.max(unavailableIndex, getLatestInsertedOwnMessageListIndex((WoTOwnIdentity)identity));
+		// fetched one: It might not have been fetched back yet. If the database was lost, only WoT knows its index.
+		if(identity instanceof WoTOwnIdentity) {
+			final Long indexInWoT = mFreetalk.getIdentityManager().getMessageListIndexInWoT(identity.getID());
+			return Math.max(Math.max(unavailableIndex, getLatestInsertedOwnMessageListIndex((WoTOwnIdentity)identity)),
+				indexInWoT != null ? indexInWoT : -1);
+		}
 		
 		return unavailableIndex;
 	}
@@ -490,8 +527,14 @@ public final class WoTMessageManager extends MessageManager {
 	/**
 	 * Get the next free index for an OwnMessageList. You have to synchronize on this MessageManager while creating an OwnMessageList, this
 	 * function does not provide synchronization.
+	 * It is always higher than the index which the author published in WoT, if WoT told it already since Freetalk started. If not, it
+	 * may be too low: {@link #updateIndexBeforeInsert(WoTOwnMessageList)} checks it again.
 	 */
 	public long getFreeOwnMessageListIndex(final WoTOwnIdentity messageAuthor)  {
+		// WoT still knows the index of our latest list if the database was lost, see case 1 below.
+		final Long indexInWoT = mFreetalk.getIdentityManager().getMessageListIndexInWoT(messageAuthor.getID());
+		final long minimalIndex = indexInWoT != null ? indexInWoT + 1 : 0;
+		
 		// We do not use IdentityStatistics since it does not guarantee to return the highest existing list, it just guarantees that
 		// the index after the one which it has returned does not exist. We must of course not re-use own message list indices.
 		final Query q = db.query();
@@ -531,11 +574,11 @@ public final class WoTMessageManager extends MessageManager {
 			}
 			
 			if(marker == null || marker.getReason() != FetchFailedMarker.Reason.DataNotFound)
-				return list.getIndex() + 1;
+				return Math.max(list.getIndex() + 1, minimalIndex);
 		}
 		
-		// There are no message lists or all are marked as DNF => Slot 0 must be free, return it.
-		return 0;
+		// There are no message lists or all are marked as DNF => Slot 0 must be free, unless WoT knows a later list.
+		return minimalIndex;
 	}
 	
 	/**

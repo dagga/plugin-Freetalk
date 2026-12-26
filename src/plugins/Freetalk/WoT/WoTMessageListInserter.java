@@ -128,6 +128,12 @@ public final class WoTMessageListInserter extends MessageListInserter {
 					/* TODO: Ensure that after creation of a message list we wait for at least a few minutes so that if the author writes 
 					 * more messages they will be put in the same list */
 					
+					if(!mMessageManager.updateIndexBeforeInsert(list)) {
+						Logger.normal(this, "Not inserting yet, WoT did not tell the latest message list index of the author: "
+							+ list.getID());
+						continue; // The next iteration tries again
+					}
+					
 					// No dupe check is needed: The MessageManager query only returns lists which have the IsBeingInserted flag set to false.
 					insertMessageList(list);
 				}

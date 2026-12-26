@@ -205,11 +205,12 @@ public final class WoTIdentityManager extends IdentityManager
 	public static final String MESSAGE_LIST_INDEX_PROPERTY = "Freetalk.MessageListIndex";
 
 	/**
-	 * The index which each own identity has as {@link #MESSAGE_LIST_INDEX_PROPERTY} in WoT, as far as Freetalk set it since it started.
-	 * Only accessed by {@link #publishMessageListIndices()}, at the end of the polls, which {@link #mPollGuard} keeps from running
-	 * twice at a time, and by the callbacks of the requests which it sent.
+	 * The highest index which each own identity had as {@link #MESSAGE_LIST_INDEX_PROPERTY} in WoT since Freetalk started, see
+	 * {@link #getMessageListIndexInWoT(String)}: from the replies to {@code GetOwnIdentities}, see
+	 * {@link #parseOwnIdentities(SimpleFieldSet)}, and as set by {@link #publishMessageListIndices()}. It never decreases: a reply may
+	 * be older than what Freetalk set. In memory only: WoT keeps it, so it is still known if the database of Freetalk was lost.
 	 */
-	private final java.util.concurrent.ConcurrentHashMap<String, Long> mPublishedMessageListIndices =
+	private final java.util.concurrent.ConcurrentHashMap<String, Long> mMessageListIndicesInWoT =
 		new java.util.concurrent.ConcurrentHashMap<String, Long>();
 
 	/**
@@ -2037,10 +2038,37 @@ public final class WoTIdentityManager extends IdentityManager
 	}
 
 	/**
+	 * Gets the index of the latest message list which the own identity published, as WoT knows it: WoT still has it if the database of
+	 * Freetalk was lost or replaced by an old one. Does not ask WoT and takes no lock, so it can be called while holding any lock.
+	 *
+	 * @return The index, or -1 if the own identity did not publish a valid one. Null if it is not known: WoT did not list the own
+	 *     identity since Freetalk started, or it is still restoring it from the network and does not know its properties yet.
+	 */
+	public Long getMessageListIndexInWoT(final String ownIdentityID) {
+		return mMessageListIndicesInWoT.get(ownIdentityID);
+	}
+
+	/**
+	 * Gets the index which {@link #publishMessageListIndices()} should publish for the own identity: the one of its latest inserted
+	 * message list, if it is higher than the one which WoT has. A lower one is never published, it would mislead all readers: The
+	 * database was lost then.
+	 * Must be called without holding a lock: It takes the one of the message manager.
+	 *
+	 * @return The index, or -1 if there is nothing to publish, or if the index which WoT has is not known yet.
+	 */
+	long getMessageListIndexToPublish(final WoTOwnIdentity ownIdentity) { // Package-private for the unit tests
+		final Long indexInWoT = getMessageListIndexInWoT(ownIdentity.getID());
+		if(indexInWoT == null)
+			return -1;
+		final long index = mFreetalk.getMessageManager().getLatestInsertedOwnMessageListIndex(ownIdentity);
+		return index > indexInWoT ? index : -1;
+	}
+
+	/**
 	 * Publishes in WoT, as {@link #MESSAGE_LIST_INDEX_PROPERTY} of each own identity, the index of its latest inserted message list, if
-	 * it changed since Freetalk last set it. Called at the end of each poll: WoT is not busy then, see {@link #request(SimpleFieldSet,
-	 * String)}. Sends one request per poll at most, the next poll publishes the other ones. WoT does not change the identity if the value
-	 * is the same, so this is also cheap after a restart, when Freetalk does not know what it set before.
+	 * it is higher than the one which WoT has, see {@link #getMessageListIndexToPublish(WoTOwnIdentity)}. Called at the end of each
+	 * poll: WoT is not busy then, see {@link #request(SimpleFieldSet, String)}. Sends one request per poll at most, the next poll
+	 * publishes the other ones.
 	 * Must be called without holding a lock: It takes the one of the message manager.
 	 */
 	void publishMessageListIndices() {
@@ -2057,9 +2085,8 @@ public final class WoTIdentityManager extends IdentityManager
 			final Long failedAt = mMessageListIndexPublishFailures.get(ownIdentityID);
 			if(failedAt != null && now - failedAt < PUBLISH_RETRY_DELAY)
 				continue;
-			final long index = mFreetalk.getMessageManager().getLatestInsertedOwnMessageListIndex(ownIdentity);
-			final Long published = mPublishedMessageListIndices.get(ownIdentityID);
-			if(index < 0 || (published != null && published == index))
+			final long index = getMessageListIndexToPublish(ownIdentity);
+			if(index < 0)
 				continue;
 			
 			final SimpleFieldSet params = new SimpleFieldSet(true);
@@ -2074,7 +2101,7 @@ public final class WoTIdentityManager extends IdentityManager
 					mMessageListIndexPublishFailures.put(ownIdentityID, CurrentTimeUTC.getInMillis());
 				} else {
 					Logger.normal(this, "Published the message list index " + index + " of " + ownIdentityID);
-					mPublishedMessageListIndices.put(ownIdentityID, index);
+					mMessageListIndicesInWoT.merge(ownIdentityID, index, Math::max);
 					mMessageListIndexPublishFailures.remove(ownIdentityID);
 				}
 			});
@@ -2219,6 +2246,8 @@ public final class WoTIdentityManager extends IdentityManager
 	 * it at the same time would tell others that they belong to the same user. The user chooses the ones to use with Freetalk: the
 	 * log-in page offers the others, see {@link #enableFreetalk(String)}, and the ones created through Freetalk have the context.
 	 *
+	 * Also remembers the message list index which each own identity published, see {@link #getMessageListIndexInWoT(String)}.
+	 *
 	 * Must be called without holding any lock of Freetalk. Not private for unit tests.
 	 */
 	void parseOwnIdentities(SimpleFieldSet params) {
@@ -2248,6 +2277,9 @@ public final class WoTIdentityManager extends IdentityManager
 			}
 			
 			receivedIDs.add(identityID);
+			
+			// Before the import, so the subscription to the message lists of a new own identity knows it
+			mMessageListIndicesInWoT.merge(identityID, WoTScoreSnapshot.parseMessageListIndex(params, idx), Math::max);
 			
 			// Not used with Freetalk, unless it was imported before, e.g. when Freetalk still added the context to all own identities
 			if(!WoTOwnIdentities.hasFreetalkContext(params, idx) && !isStoredAsOwnIdentity(identityID))

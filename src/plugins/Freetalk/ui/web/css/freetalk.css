@@ -144,7 +144,7 @@
 	white-space: nowrap;
 }
 
-.freetalk .list-table .date-cell, .freetalk .list-table .action-cell {
+.freetalk .list-table .date-cell, .freetalk .list-table .state-cell, .freetalk .list-table .action-cell {
 	white-space: nowrap;
 }
 
@@ -878,37 +878,12 @@
 }
 
 
-/* Outbox page */
-
-.freetalk * .outbox .outbox-table {
-	width: 100%;
-}
-
-.freetalk * .outbox .outbox-table .message-row {
-	height: 1.1em;
-}
-
-.freetalk * .outbox .outbox-table .message-row .boards {
-	text-align: left;
-}
-.freetalk * .outbox .outbox-table .message-row .title {
-	text-align: left;
-}
-
-.freetalk * .outbox .outbox-table .message-row .date {
-	text-align: center;
-	white-space: nowrap;
-}
-
-.freetalk * .outbox .outbox-table .message-row .delete {
-	text-align: center;
-}
 
 
 
 /* Lists on small screens */
 
-/* OutboxPage, NotFetchedMessagesPage: the table scrolls instead of widening the page */
+/* NotFetchedMessagesPage: the table scrolls instead of widening the page */
 .freetalk .table-scroll {
 	overflow-x: auto;
 	max-width: 100%;

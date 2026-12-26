@@ -60,13 +60,10 @@ public final class BoardPage extends WebPageImpl {
 		synchronized(mFreetalk.getIdentityManager()) {
 		synchronized(mBoard) {
 			// Independent of the filter
-			if(mMarkAllThreadsAsRead) {
-				for(BoardThreadLink thread : mBoard.getUnreadThreads())
-					thread.markThreadAndRepliesAsReadAndCommit();
-			} else if(mMarkAllThreadsAsUnread) {
-				for(BoardThreadLink thread : mBoard.getThreads())
-					thread.markThreadAndRepliesAsUnreadAndCommit();
-			}
+			if(mMarkAllThreadsAsRead)
+				mBoard.markAllThreadsAsReadAndCommit();
+			else if(mMarkAllThreadsAsUnread)
+				mBoard.markAllThreadsAsUnreadAndCommit();
 
 			final ObjectSet<BoardThreadLink> allThreads = mBoard.getThreads();
 			final ObjectSet<BoardThreadLink> unreadThreads = mBoard.getUnreadThreads();

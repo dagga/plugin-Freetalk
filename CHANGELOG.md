@@ -38,6 +38,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 - **New board:** the languages which boards use already are at the top of the list, then about 160 others. A
   link shows all of them (#175).
 - The release and build of Freetalk are at the bottom of each page.
+- **Threads of a board:** a clearer list, with an orange dot and bold text for threads with unread messages.
+  Long subjects wrap between words instead of within them (#175).
 - The button "Cancel" of the page which deletes empty boards works again.
 
 ### Fixes

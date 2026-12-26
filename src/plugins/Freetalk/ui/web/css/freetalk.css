@@ -14,6 +14,11 @@
 	margin-bottom: 0.5em;
 }
 
+/* BoardPage: on the left, the other buttons on the right, or below it if there is no room */
+.freetalk .button-row .new-thread-button {
+	margin-right: auto;
+}
+
 .freetalk .button-row form {
 	margin: 0;
 }
@@ -78,16 +83,16 @@
 }
 
 /*
- * BoardPage: the title, OutboxPage: the title, NotFetchedMessagesPage: the URI. The column takes the width which the other columns,
- * whose content does not wrap, leave.
+ * OutboxPage: the title, NotFetchedMessagesPage: the URI. The column takes the width which the other columns, whose content does not
+ * wrap, leave.
  */
 .freetalk col.wide-column {
 	width: 100%;
 }
 
 /*
- * A list, used by SelectBoardsPage: a table with a line below its header, and every second row slightly darker, or lighter on a dark
- * theme. "main-cell" takes the width which the others leave. On a small screen each row is a block, see the end of this file.
+ * A list, used by SelectBoardsPage and BoardPage: a table with a line below its header, and every second row slightly darker, or
+ * lighter on a dark theme. "main-cell" takes the width which the others leave. On a small screen each row is a block, see the end of this file.
  * Some themes, for example winterfacey, make tables scroll and do not let their text wrap.
  */
 .freetalk .list-table {
@@ -143,6 +148,12 @@
 	white-space: nowrap;
 }
 
+/* A name without spaces wraps, too, instead of making the column wider */
+.freetalk .list-table .author-cell {
+	min-width: 10em;
+	overflow-wrap: anywhere;
+}
+
 .freetalk .list-table form, .freetalk .list-table form div {
 	display: inline;
 	margin: 0;
@@ -152,13 +163,20 @@
 	font-size: 1.05em;
 }
 
-.freetalk .list-table .name.subscribed {
+.freetalk .list-table .name.subscribed, .freetalk .list-table .unread {
 	font-weight: bold;
 }
 
 /* Something in it is not read yet. The colour is readable on light and dark themes. */
 .freetalk .unread-marker {
 	color: rgb(224, 112, 0);
+}
+
+/* The marker is small: The link around it is larger, without moving the text */
+.freetalk .list-table .first-unread {
+	padding: 0.4em;
+	margin: -0.4em;
+	text-decoration: none;
 }
 
 /* Text which is less important than the text beside it */
@@ -275,66 +293,6 @@
 
 .freetalk * .boards-table .unread-count-0-cell {
 	text-align: center;
-}
-
-/* Threads page */
-
-/* The button for a new thread on the left, the others on the right, or below it if there is no room */
-.freetalk .threads .button-row .new-thread-button {
-	margin-right: auto;
-}
-
-.freetalk * .threads .threads-table {
-	width: 100%;
-}
-
-.freetalk * .threads .threads-table .thread-row {
-	height: 1.1em;
-}
-
-/* removed because it didn't help with too long titles:	display: block; */
-
-.freetalk * .threads .threads-table .title-read {
-	word-wrap: break-word;
-	word-break: break-all; 
-	overflow: hidden;
-	max-width: 500px;
-}
-
-/* removed because it didn't help with too long titles:	display: block; */
-
-.freetalk * .threads .threads-table .title-unread {
-	word-wrap: break-word;
-	word-break: break-all;
-	overflow: hidden;
-	max-width: 500px;
-	font-weight: bold;
-}
-
-.freetalk * .threads .threads-table .author-name {
-	text-align: left;
-	white-space: nowrap;
-}
-.freetalk * .threads .threads-table .author-score {
-	text-align: right;
-}
-
-.freetalk * .threads .threads-table .date {
-	text-align: center;
-	white-space:nowrap;
-}
-
-.freetalk * .threads .threads-table .reply-count {
-	text-align: right;
-}
-
-.freetalk * .threads .threads-table .unread-count {
-	text-align: right;
-	font-weight: bold;
-}
-
-.freetalk * .threads .threads-table .unread-count-0 {
-	text-align: right;
 }
 
 /* Thread page */
@@ -706,22 +664,17 @@
 }
 
 /*
- * BoardPage, BoardsPage: each row of the list is a block, the title or name on its own line, the other cells after it with the header
- * of their column, see WebPageImpl.setColumnLabel().
+ * BoardsPage: each row of the list is a block, the name on its own line, the other cells after it with the header of their column, see
+ * WebPageImpl.setColumnLabel().
  */
 @media (max-width: 40em) {
-	.freetalk .threads .threads-table, .freetalk .threads .threads-table tbody, .freetalk .threads .threads-table tr,
 	.freetalk .boards .boards-table, .freetalk .boards .boards-table tbody, .freetalk .boards .boards-table tr {
 		display: block;
 		width: auto;
 	}
 
-	.freetalk .threads .threads-table colgroup {
-		display: none;
-	}
-
 	/* Hidden, but still read by screen readers */
-	.freetalk .threads .threads-table thead, .freetalk .boards .boards-table thead {
+	.freetalk .boards .boards-table thead {
 		position: absolute;
 		width: 1px;
 		height: 1px;
@@ -729,7 +682,7 @@
 		clip: rect(0 0 0 0);
 	}
 
-	.freetalk .threads .threads-table tr, .freetalk .threads .threads-table tr.thread-row, .freetalk .boards .boards-table tr {
+	.freetalk .boards .boards-table tr {
 		height: auto;
 		padding: 0.4em 0;
 		border-bottom-style: solid;
@@ -737,7 +690,7 @@
 		border-bottom-color: rgba(128, 128, 128, 0.5);
 	}
 
-	.freetalk .threads .threads-table td, .freetalk .boards .boards-table td, .freetalk .boards .boards-table th {
+	.freetalk .boards .boards-table td, .freetalk .boards .boards-table th {
 		display: inline-block;
 		border-style: none;
 		padding: 0 1em 0 0;
@@ -746,7 +699,6 @@
 		background: transparent;
 	}
 
-	.freetalk .threads .threads-table .title-read, .freetalk .threads .threads-table .title-unread,
 	.freetalk .boards .boards-table .name-cell {
 		display: block;
 		max-width: none;
@@ -755,7 +707,7 @@
 		word-wrap: break-word;
 	}
 
-	.freetalk .threads .threads-table [data-label]::before, .freetalk .boards .boards-table [data-label]::before {
+	.freetalk .boards .boards-table [data-label]::before {
 		content: attr(data-label) ": ";
 		font-weight: normal;
 	}
@@ -793,7 +745,12 @@
 		width: auto;
 	}
 
+	.freetalk .list-table tbody .author-cell {
+		min-width: 0;
+	}
+
 	.freetalk .list-table [data-label]::before {
 		content: attr(data-label) ": ";
+		font-weight: normal;
 	}
 }

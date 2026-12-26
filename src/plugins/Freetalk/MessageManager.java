@@ -318,6 +318,17 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		return q.execute().size() - countOwnMessages();
 	}
 	
+	/** Counts all downloaded messages, not those of the class {@link OwnMessage}, as {@link #getMessagesBy(Identity)}. */
+	public synchronized MessageStatistics getMessageStatistics() {
+		final Query query = db.query();
+		query.constrain(Message.class);
+		query.constrain(OwnMessage.class).not();
+		final MessageStatistics result = new MessageStatistics();
+		for(Message message : new Persistent.InitializingObjectSet<Message>(mFreetalk, query))
+			result.add(message.getAuthor().getID(), message.getDate());
+		return result;
+	}
+
 	public synchronized int countOwnMessages() {
 		final Query q = db.query();
 		q.constrain(OwnMessage.class);

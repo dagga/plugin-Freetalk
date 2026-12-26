@@ -831,6 +831,12 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		
 	}
 	
+	/** An object of a query has no transient fields if the garbage collector removed it from memory since it was stored. */
+	private String getID(MessageList list) {
+		list.initializeTransient(mFreetalk);
+		return list.getID();
+	}
+
 	@SuppressWarnings("unchecked")
 	public void testOnMessageListFetchFailed() {
 		WoTOwnIdentity author = mOwnIdentities[0];
@@ -861,6 +867,7 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		assertEquals(1, markers.size());
 		
 		marker = (MessageListFetchFailedMarker)markers.next();
+		marker.initializeTransient(mFreetalk);
 		
 		assertTrue((CurrentTimeUTC.getInMillis() - marker.getDate().getTime()) < 10 * 1000);
 		assertEquals(marker.getDate().getTime() + MessageManager.MINIMAL_MESSAGELIST_FETCH_RETRY_DELAY, marker.getDateOfNextRetry().getTime());
@@ -870,7 +877,7 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		q.constrain(MessageList.class);
 		messageLists = q.execute();
 		assertEquals(1, messageLists.size());
-		assertEquals(messageLists.next().getID(), marker.getMessageListID());
+		assertEquals(getID(messageLists.next()), marker.getMessageListID());
 		
 		// Now we simulate a retry of the message list fetch
 		
@@ -909,7 +916,7 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		q.constrain(MessageList.class);
 		messageLists = q.execute();
 		assertEquals(1, messageLists.size());
-		assertEquals(messageLists.next().getID(), marker.getMessageListID());
+		assertEquals(getID(messageLists.next()), marker.getMessageListID());
 		
 		// Simulate failure with existing marker and existing ghost message list, i.e. the message list fetcher tried to fetch even though it shouldn't.
 		
@@ -925,6 +932,6 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		q.constrain(MessageList.class);
 		messageLists = q.execute();
 		assertEquals(1, messageLists.size());
-		assertEquals(messageLists.next().getID(), marker.getMessageListID());
+		assertEquals(getID(messageLists.next()), marker.getMessageListID());
 	}
 }

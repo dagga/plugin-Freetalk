@@ -1541,7 +1541,7 @@ public abstract class DatabaseContractTest extends DatabaseBasedTest {
 		assertEquals("a", ((WoTIdentity)single(IdentityStatistics.class).getIdentity()).getNickname());
 	}
 
-	/** The object in memory is still the same and not restored: It has to be stored again, or its changes have to be undone. */
+	/** The object in memory is still the same. It is undefined which values it has, so its fields are set again before it is stored again. */
 	public void testRollbackOfUpdate() throws Exception {
 		final Board board = storeBoards("eng.a")[0];
 		final long id = db.getID(board);
@@ -1553,8 +1553,9 @@ public abstract class DatabaseContractTest extends DatabaseBasedTest {
 		assertEquals(id, db.getID(board));
 		assertResult(query(Board.class, "mName", "eng.a"), board);
 		assertResult(query(Board.class, "mName", "eng.b"));
-		assertEquals("eng.b", board.getName());
+		assertTrue(Arrays.asList("eng.a", "eng.b").contains(board.getName()));
 
+		set(board, "mName", "eng.b");
 		db.store(board);
 		assertResult(query(Board.class, "mName", "eng.b"), board);
 		commitAndReopen();
@@ -1613,6 +1614,7 @@ public abstract class DatabaseContractTest extends DatabaseBasedTest {
 		assertEquals(id, db.getID(marker));
 		assertResult(query(FetchFailedMarker.class, "mDateOfNextRetry", new Date(5000)), marker);
 
+		marker.setDateOfNextRetry(new Date(6000));
 		db.store(marker);
 		assertResult(query(FetchFailedMarker.class), marker);
 		commitAndReopen();

@@ -46,6 +46,9 @@ public abstract class Persistent {
 	 */
 	protected transient Database mDB;
 	
+	/** See {@link #getDatabaseState()}. Volatile because the database reads it without locking. */
+	private transient volatile Object mDatabaseState;
+	
 	
 	/**
 	 * The date when this persistent object was created. 
@@ -126,6 +129,16 @@ public abstract class Persistent {
 	public final void initializeTransient(final Freetalk myFreetalk, final Database myDatabase) {
 		mFreetalk = myFreetalk;
 		mDB = myDatabase;
+	}
+	
+	/** @return What the database has to know about this object, for example its ID. Only to be used by the implementation of {@link Database}. */
+	public final Object getDatabaseState() {
+		return mDatabaseState;
+	}
+	
+	/** Only to be used by the implementation of {@link Database}, see {@link #getDatabaseState()}. */
+	public final void setDatabaseState(final Object databaseState) {
+		mDatabaseState = databaseState;
 	}
 	
 	/**

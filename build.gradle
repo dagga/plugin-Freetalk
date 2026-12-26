@@ -188,6 +188,11 @@ task bundleH2(type: Jar) {
 	}
 }
 
+dependencies {
+	compileOnly files(bundleH2)
+	testCompileOnly files(bundleH2)
+}
+
 task getGitRevision(type: Exec) {
 	commandLine "git", "describe", "--always", "--abbrev=4", "--dirty"
 	standardOutput = new ByteArrayOutputStream()
@@ -307,7 +312,9 @@ test {
 	forkEvery = 1 // One VM per test, for safety and probably needed for maxParallelForks to work
 	systemProperties += [
 		"is_FT_unit_test": "true",
-		"FT_test_jar": testJar.archivePath
+		"FT_test_jar": testJar.archivePath,
+		// Use "-PtestDatabase=h2" to run the tests with H2Database, see class DatabaseBasedTest.
+		"FT_test_database": findProperty('testDatabase') ?: 'db4o'
 	]
 	workingDir = "${buildDir}/tmp/testsWorkingDir"
 	doFirst { delete workingDir ; mkdir workingDir }

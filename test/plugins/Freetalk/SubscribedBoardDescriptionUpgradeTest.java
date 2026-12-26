@@ -38,6 +38,11 @@ public final class SubscribedBoardDescriptionUpgradeTest extends DatabaseBasedTe
 	private String mSubscriberWithDescription;
 	private String mSubscriberWithoutDescription;
 
+	/** Always uses db4o: Only its databases can have the old format. */
+	@Override protected Freetalk openFreetalk(String databaseFilename) {
+		return new Freetalk(databaseFilename);
+	}
+
 	@Override protected void setUp() throws Exception {
 		super.setUp();
 

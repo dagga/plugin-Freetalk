@@ -323,6 +323,7 @@ ThreadPage.Rating.Rate.Ignore.Text=Spam, ${points} de confiance, supprimer les m
 ThreadPage.Rating.RatedWith.Text=Confiance ${points}
 ThreadPage.Rating.Remove.Text=Annuler ${points} de confiance
 ThreadPage.Rating.Remove.TrustChangePendingText=Annuler ${points} de confiance (pas encore envoyé à la toile de confiance)
+ThreadPage.Tree.Summary=Messages de ce fil : ${count}, non lus : ${unread}
 WebInterface.DiscussionMenuName=Forums
 WebInterface.DiscussionMenuName.Tooltip=Forums de discussion
 WebInterface.DiscussionMenuItem.Home=Accueil

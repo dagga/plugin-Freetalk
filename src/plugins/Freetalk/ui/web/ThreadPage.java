@@ -7,6 +7,7 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.security.MessageDigest;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
@@ -113,6 +114,8 @@ public final class ThreadPage extends WebPageImpl {
             	final List<BoardReplyLink> replies = getRepliesInDisplayOrder();
             	final ThreadIndex index = makeIndex(replies);
 
+            	addTree(mContentNode, index, l10n());
+
             	try {
             		Message threadMessage = mThread.getMessage();
             		
@@ -162,6 +165,45 @@ public final class ThreadPage extends WebPageImpl {
 					"ThreadPage.ThreadDeleted.Text2",
                     new String[] { "link", "boardname" }, 
                     new HTMLNode[] { HTMLNode.link(BoardPage.getURI(mBoard)), HTMLNode.text(mBoard.getName()) });
+		}
+	}
+
+	/** A thread with more messages has its tree closed: The user would have to scroll past it to the first message. */
+	static final int MAX_MESSAGES_IN_OPEN_TREE = 20;
+
+	/** Deeper messages in the tree are not indented further: There would be no room for them. freetalk.css has a class for each level. */
+	static final int MAX_TREE_INDENTATION = 10;
+
+	/**
+	 * Adds the tree of the thread, as in a newsreader: The author, the date and an unread marker for each message, with a link to it. It is
+	 * a flat list, whose items freetalk.css indents, not lists in lists: Neither {@link HTMLNode#generate()} nor a browser could cope with a
+	 * thread of thousands of levels. Screen readers get the level from the attribute aria-level.
+	 */
+	static void addTree(HTMLNode parent, ThreadIndex index, BaseL10n l10n) {
+		if(index.size() < 2)
+			return;
+
+		final HTMLNode details = parent.addChild("details", "class", "thread-tree");
+		if(index.size() <= MAX_MESSAGES_IN_OPEN_TREE)
+			details.addAttribute("open", "open");
+		details.addChild("summary", l10n.getString("ThreadPage.Tree.Summary", new String[] { "count", "unread" },
+			new String[] { Integer.toString(index.size()), Integer.toString(index.getUnreadCount()) }));
+
+		// Some browsers do not tell screen readers that it is a list if it has no visible markers
+		final HTMLNode list = details.addChild("ol", "role", "list");
+		for(ThreadIndex.Entry entry : index.getTree()) {
+			final HTMLNode item = list.addChild("li", new String[] { "class", "aria-level" },
+				new String[] { "depth-" + Math.min(entry.getDepth(), MAX_TREE_INDENTATION), Integer.toString(entry.getDepth() + 1) });
+			final HTMLNode marker = item.addChild("span", "class", "tree-marker");
+			if(!entry.mWasRead)
+				addUnreadMarker(marker, l10n);
+
+			String text = entry.mAuthor;
+			if(text == null)
+				text = l10n.getString(entry.getNumber() == 1 ? "ThreadPage.ThreadNotDownloadedWarning.Title" : "ThreadPage.ReplyNotDownloadedWarning.Title");
+			item.addChild("a", "href", "#" + entry.mMessageID, "#" + entry.getNumber() + " " + text);
+			item.addChild("#", " ");
+			addDate(item.addChild("span", "class", "secondary"), entry.mDate);
 		}
 	}
 
@@ -1089,7 +1131,7 @@ public final class ThreadPage extends WebPageImpl {
 		} catch(NoSuchMessageException e) {
 			// Not downloaded, or it is a thread, which has no parent
 		}
-		return new ThreadIndex.Entry(ref.getMessageID(), parentID, author);
+		return new ThreadIndex.Entry(ref.getMessageID(), parentID, author, ref.getMessageDate(), ref.wasRead());
 	}
 
 	/**
@@ -1147,21 +1189,30 @@ public final class ThreadPage extends WebPageImpl {
 		}
 		
 		// Replies whose parent was never shown, which can only happen with a cycle of parents: keep them anyway.
-		for(int i = 0; i < ids.size(); ++i) {
-			if(!order.contains(i))
-				order.add(i);
+		if(order.size() < ids.size()) {
+			final Set<Integer> placed = new HashSet<Integer>(order);
+			for(int i = 0; i < ids.size(); ++i) {
+				if(!placed.contains(i))
+					order.add(i);
+			}
 		}
 		return order;
 	}
 	
+	/** Adds the reply, then those which wait for it, and so on. No recursion: strangers can make a chain of any length. */
 	private static void addToDisplayOrder(int index, List<String> ids, List<Integer> order, Set<String> shown,
 			Map<String, List<Integer>> waitingForParent) {
-		order.add(index);
-		shown.add(ids.get(index));
-		final List<Integer> waiting = waitingForParent.remove(ids.get(index));
-		if(waiting != null) {
-			for(int child : waiting)
-				addToDisplayOrder(child, ids, order, shown, waitingForParent);
+		final ArrayDeque<Integer> stack = new ArrayDeque<Integer>();
+		stack.push(index);
+		while(!stack.isEmpty()) {
+			final int current = stack.pop();
+			order.add(current);
+			shown.add(ids.get(current));
+			final List<Integer> waiting = waitingForParent.remove(ids.get(current));
+			if(waiting != null) {
+				for(int i = waiting.size() - 1; i >= 0; --i)
+					stack.push(waiting.get(i));
+			}
 		}
 	}
 

@@ -205,16 +205,17 @@
 	box-sizing: border-box;
 }
 
-.freetalk .filter-links {
+/* PageLinks: the pages of a long list look like the links above */
+.freetalk .filter-links, .freetalk .page-links {
 	margin: 0.5em 0;
 	line-height: 1.9;
 }
 
-.freetalk .filter-links .filter-label {
+.freetalk .filter-label {
 	font-weight: bold;
 }
 
-.freetalk .filter-links a {
+.freetalk .filter-links a, .freetalk .page-links a {
 	padding: 0.15em 0.5em;
 	border: 1px solid rgba(128, 128, 128, 0.4);
 	border-radius: 0.3em;
@@ -222,7 +223,7 @@
 	white-space: nowrap;
 }
 
-.freetalk .filter-links a[aria-current] {
+.freetalk .filter-links a[aria-current], .freetalk .page-links a[aria-current] {
 	font-weight: bold;
 	background: rgba(128, 128, 128, 0.25);
 }

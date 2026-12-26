@@ -3,7 +3,9 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.ui.web;
 
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 
 import plugins.Freetalk.Board;
 import plugins.Freetalk.Freetalk;
@@ -29,6 +31,9 @@ import freenet.support.api.HTTPRequest;
  * @author xor (xor@freenetproject.org)
  */
 public final class BoardPage extends WebPageImpl {
+
+	/** The number of threads on a page of the list. */
+	static final int PAGE_SIZE = 50;
 
 	private final SubscribedBoard mBoard;
 	private final ThreadFilter mFilter;
@@ -65,13 +70,27 @@ public final class BoardPage extends WebPageImpl {
 
 			final ObjectSet<BoardThreadLink> allThreads = mBoard.getThreads();
 			final ObjectSet<BoardThreadLink> unreadThreads = mBoard.getUnreadThreads();
+			HTMLNode unreadLink = null;
 			if(!allThreads.isEmpty())
-				addFilter(threadsBox, l10n(), mFilter, allThreads.size(), unreadThreads.size());
+				unreadLink = addFilter(threadsBox, l10n(), mFilter, allThreads.size(), unreadThreads.size());
 
 			final ObjectSet<BoardThreadLink> threads = mFilter.mView == ThreadFilter.View.Unread ? unreadThreads : allThreads;
-			if(!threads.isEmpty())
-				makeThreadsTable(threadsBox, threads);
-			else
+			if(!threads.isEmpty()) {
+				final int pageCount = PageLinks.getPageCount(threads.size(), PAGE_SIZE);
+				final int page = Math.min(mFilter.mPage, pageCount);
+				// Only the threads of the page are read from the database
+				final List<BoardThreadLink> threadsOfPage = new ArrayList<BoardThreadLink>(PAGE_SIZE);
+				for(int i = (page - 1) * PAGE_SIZE; i < threads.size() && threadsOfPage.size() < PAGE_SIZE; ++i)
+					threadsOfPage.add(threads.get(i));
+
+				PageLinks.add(threadsBox, l10n(), page, pageCount, number -> mFilter.withPage(number).getURI());
+				final boolean hasUnread = makeThreadsTable(threadsBox, threadsOfPage);
+				PageLinks.add(threadsBox, l10n(), page, pageCount, number -> mFilter.withPage(number).getURI());
+
+				// Old links to the first unread thread do not know on which page it is
+				if(!hasUnread && !unreadThreads.isEmpty())
+					unreadLink.addAttribute("id", "FirstUnreadThread");
+			} else
 				threadsBox.addChild("p", l10n().getString(allThreads.isEmpty() ? "BoardPage.NoThreads" : "BoardPage.NoUnreadThreads"));
 		}
 		}
@@ -101,16 +120,23 @@ public final class BoardPage extends WebPageImpl {
 			new String[] { "submit", "submit", l10n().getString("BoardPage." + action + "Button") });
 	}
 
-	static void addFilter(HTMLNode parent, BaseL10n l10n, ThreadFilter filter, int threadCount, int unreadThreadCount) {
+	/** @return The link to the unread threads. */
+	static HTMLNode addFilter(HTMLNode parent, BaseL10n l10n, ThreadFilter filter, int threadCount, int unreadThreadCount) {
 		final HTMLNode views = addFilterLinks(parent, l10n.getString("BoardPage.View"));
+		HTMLNode link = null;
 		for(ThreadFilter.View view : ThreadFilter.View.values()) {
-			addFilterLink(views, l10n.getString("BoardPage.View." + view) + " (" + (view == ThreadFilter.View.All ? threadCount : unreadThreadCount) + ")",
+			link = addFilterLink(views, l10n.getString("BoardPage.View." + view) + " (" + (view == ThreadFilter.View.All ? threadCount : unreadThreadCount) + ")",
 				filter.withView(view).getURI(), view == filter.mView);
 		}
+		return link;
 	}
 
-	/** Must be called while synchronized on the identity manager and the board. */
-	private void makeThreadsTable(HTMLNode parent, Iterable<BoardThreadLink> threads) {
+	/**
+	 * Must be called while synchronized on the identity manager and the board.
+	 *
+	 * @return True if one of the threads is unread.
+	 */
+	private boolean makeThreadsTable(HTMLNode parent, Iterable<BoardThreadLink> threads) {
 		final HTMLNode body = addThreadsTable(parent, l10n());
 		boolean firstUnread = true;
 
@@ -129,6 +155,7 @@ public final class BoardPage extends WebPageImpl {
 				firstUnread = false;
 			}
 		}
+		return !firstUnread;
 	}
 
 	/** @return The name of the author and the trust in them, each of them is "?" if it is not known. */
@@ -227,6 +254,7 @@ public final class BoardPage extends WebPageImpl {
 	}
 	
 	public static String getFirstUnreadURI(String boardName) {
-		return Freetalk.PLUGIN_URI + "/showBoard?name=" + boardName + "#FirstUnreadThread";
+		// The first unread thread may be on any page of the list of all threads
+		return new ThreadFilter(boardName, ThreadFilter.View.Unread, 1).getURI() + "#FirstUnreadThread";
 	}
 }

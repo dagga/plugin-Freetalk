@@ -24,25 +24,35 @@ final class ThreadFilter {
 
 	final String mBoardName;
 	final View mView;
+	/** The number of the page of the list, the first is 1. May be larger than the last page. */
+	final int mPage;
 
-	ThreadFilter(String boardName, View view) {
+	ThreadFilter(String boardName, View view, int page) {
 		mBoardName = boardName;
 		mView = view;
+		mPage = page;
 	}
 
 	/** The URI to which the buttons send their POST has the filter, too. */
 	static ThreadFilter parse(String boardName, HTTPRequest request) {
-		return new ThreadFilter(boardName, View.parse(request.getParam("View")));
+		return new ThreadFilter(boardName, View.parse(request.getParam("View")), PageLinks.parse(request.getParam("Page")));
 	}
 
+	/** Starts at the first page: The other view has other pages. */
 	ThreadFilter withView(View view) {
-		return new ThreadFilter(mBoardName, view);
+		return new ThreadFilter(mBoardName, view, 1);
+	}
+
+	ThreadFilter withPage(int page) {
+		return new ThreadFilter(mBoardName, mView, page);
 	}
 
 	String getURI() {
 		final StringBuilder uri = new StringBuilder(BoardPage.getURI(mBoardName));
 		if(mView != View.All)
 			uri.append("&View=").append(mView);
+		if(mPage != 1)
+			uri.append("&Page=").append(mPage);
 		return uri.toString();
 	}
 

@@ -6,10 +6,10 @@ package plugins.Freetalk.ui.web;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.text.DateFormat;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -70,8 +70,6 @@ public final class ThreadPage extends WebPageImpl {
 	 */
 	private Map<String, TrustCounts> mTrustCounts = new HashMap<String, TrustCounts>();
 
-	private static final DateFormat mLocalDateFormat = DateFormat.getDateTimeInstance();
-
 	public ThreadPage(WebInterface myWebInterface, OwnIdentity viewer, HTTPRequest request, BaseL10n _baseL10n)
 	throws NoSuchMessageException, NoSuchBoardException, NoSuchElementException {
 		super(myWebInterface, viewer, request, _baseL10n);
@@ -95,8 +93,6 @@ public final class ThreadPage extends WebPageImpl {
 		getTrustCountsOfAuthors();
 
 		try {
-			synchronized (mLocalDateFormat) {
-
 			// TODO: Optimization: We do NOT want to lock the identity manager here. We have to do it to prevent deadlocks because there is
 			// no non-locking getIdentity() which could be used in addThreadNotDownloadedWarning/addReplyNotDownloadedWarning
 			synchronized(mFreetalk.getIdentityManager()) {
@@ -122,17 +118,19 @@ public final class ThreadPage extends WebPageImpl {
             		else if(mBoard.contains(threadMessage) == false) // Do "else", one link to the original thread is enough.
             			addThreadBelongsToDifferentBoardWarning(threadMessage);
 
-            		addMessageBox(threadMessage, mThread);
+            		addMessageBox(threadMessage, mThread, 1);
             	}
             	catch(MessageNotFetchedException e) {
-            		addThreadNotDownloadedWarning(mThread);
+            		addThreadNotDownloadedWarning(mThread, 1);
             	}
 
+            	int number = 1;
                 for(BoardReplyLink reference : getRepliesInDisplayOrder()) {
+                	++number;
                 	try {
-                		addMessageBox(reference.getMessage(), reference);
+                		addMessageBox(reference.getMessage(), reference, number);
                 	} catch(MessageNotFetchedException e) {
-                		addReplyNotDownloadedWarning(reference);
+                		addReplyNotDownloadedWarning(reference, number);
                 		// TODO: Ensure that the warning is not displayed before a message whose parent is present:
                 		// An attacker whose is trying to attack a message X might post a message A with an invalid parent ID and set the date 
                 		// of A to the date of X. The SubscribedBoard code will then guess the date of A's parent as its date minus 1
@@ -148,7 +146,6 @@ public final class ThreadPage extends WebPageImpl {
                 if(!mMarktThreadAsUnread)
             		mThread.markThreadAndRepliesAsReadAndCommit();
         	}
-			}
 			}
 		} catch(NoSuchMessageException e) {
 			mThread = null;
@@ -169,13 +166,16 @@ public final class ThreadPage extends WebPageImpl {
 	static final class MessageNodes {
 		/** Who wrote the message. */
 		final HTMLNode author;
-		/** The date, the buttons and the title of the message. */
+		/** All except the author: the title, the body, and the actions if there are any, see {@link ThreadPage#addActions(MessageNodes)}. */
+		final HTMLNode main;
+		/** The line with the title, the date and the number of the message. */
 		final HTMLNode title;
 		/** The text of the message. */
 		final HTMLNode body;
 
-		MessageNodes(HTMLNode author, HTMLNode title, HTMLNode body) {
+		MessageNodes(HTMLNode author, HTMLNode main, HTMLNode title, HTMLNode body) {
 			this.author = author;
+			this.main = main;
 			this.title = title;
 			this.body = body;
 		}
@@ -195,7 +195,12 @@ public final class ThreadPage extends WebPageImpl {
 		final HTMLNode main = message.addChild("div", "class", "message-main");
 		final HTMLNode title = main.addChild("div", "class", "title " + (read ? "read" : "unread"));
 		final HTMLNode body = main.addChild("div", "class", "body");
-		return new MessageNodes(author, title, body);
+		return new MessageNodes(author, main, title, body);
+	}
+
+	/** Adds the row with the buttons of the message, below its text. */
+	static HTMLNode addActions(MessageNodes nodes) {
+		return nodes.main.addChild("div", "class", "button-row message-actions");
 	}
 
 	/** Adds the title of a message, a heading: A screen reader can jump from message to message. */
@@ -203,7 +208,27 @@ public final class ThreadPage extends WebPageImpl {
 		return title.addChild("h2", "class", "text", text);
 	}
 
-	private void addThreadNotDownloadedWarning(BoardThreadLink ref) {
+	/**
+	 * Adds the date of the message, and its number in the thread as a link to it.
+	 *
+	 * @param number The position of the message on the page, starting at 1. It changes if an older message is downloaded later.
+	 */
+	static void addDateAndNumber(HTMLNode title, Date date, int number, String uri, String linkTitle) {
+		final HTMLNode info = title.addChild("div", "class", "message-info");
+		addDate(info, date);
+		info.addChild("#", " ");
+		info.addChild("a", new String[] { "class", "href", "title" }, new String[] { "message-number", uri, linkTitle }, "#" + number);
+	}
+
+	/** Fills the line above the text of a message: an unread marker, the title, the date and the number. */
+	private void addTitle(HTMLNode title, String text, Date date, BoardMessageLink ref, int number) {
+		if(!ref.wasRead())
+			addUnreadMarker(title, l10n());
+		addTitleText(title, text);
+		addDateAndNumber(title, date, number, getURI(mBoard, mThread) + "#" + ref.getMessageID(), l10n().getString("ThreadPage.LinkToMessage"));
+	}
+
+	private void addThreadNotDownloadedWarning(BoardThreadLink ref, int number) {
 		final MessageNodes nodes = addMessageNodes(mContentNode, ref.getMessageID(), ref.wasRead());
 
 		try {
@@ -212,18 +237,15 @@ public final class ThreadPage extends WebPageImpl {
 			nodes.author.addChild("b").addChild("i").addChild("#", l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Author"));
 		}
 
-		HTMLNode title = nodes.title;
-		title.addChild("div", "class", "date", mLocalDateFormat.format(ref.getMessageDate()));
-
-		addMarkThreadAsUnreadButton(title, ref);
-
-		addTitleText(title, l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Title"));
+		addTitle(nodes.title, l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Title"), ref.getMessageDate(), ref, number);
 
 		// Body of the message
 		nodes.body.addChild("div", "class", "infobox-error", l10n().getString("ThreadPage.ThreadNotDownloadedWarning.Content"));
+
+		addMarkThreadAsUnreadButton(addActions(nodes));
 	}
 
-	private void addReplyNotDownloadedWarning(BoardReplyLink ref) {
+	private void addReplyNotDownloadedWarning(BoardReplyLink ref, int number) {
 		final MessageNodes nodes = addMessageNodes(mContentNode, ref.getMessageID(), ref.wasRead());
 
 		try {
@@ -232,10 +254,7 @@ public final class ThreadPage extends WebPageImpl {
 			nodes.author.addChild("b").addChild("i").addChild("#", l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Author"));
 		}
 
-		HTMLNode title = nodes.title;
-		title.addChild("div", "class", "date", mLocalDateFormat.format(ref.getMessageDate()));
-
-		addTitleText(title, l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Title"));
+		addTitle(nodes.title, l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Title"), ref.getMessageDate(), ref, number);
 
 		// Body of the message
 		nodes.body.addChild("div", "class", "infobox-error", l10n().getString("ThreadPage.ReplyNotDownloadedWarning.Content"));
@@ -366,20 +385,17 @@ public final class ThreadPage extends WebPageImpl {
         authorNode.addChild("div", "class", "identicon").addChild("img", new String[] { "src", "width", "height" }, new String[] { Freetalk.WOT_PLUGIN_URI + "/GetIdenticon?identity=" + author.getID(), "128", "128"});
     }
 
-    /**
-     * Shows the given message.
-     * 
-     * You have to synchronize on mLocalDateFormat when using this function
-     * 
-     * @param message The message which shall be shown. Must not be null.
-     * @param ref A reference to the message which is to be displayed. Can be null, then the "message was read?" information will be unavailable. 
-     */
-    private void addMessageBox(Message message, BoardMessageLink ref) {
-    	
-    	final WoTIdentity author = (WoTIdentity)message.getAuthor();
+	/**
+	 * Shows the given message.
+	 *
+	 * @param ref The reference to the message in the board, which knows whether the message was read.
+	 * @param number See {@link #addDateAndNumber(HTMLNode, Date, int, String, String)}.
+	 */
+	private void addMessageBox(Message message, BoardMessageLink ref, int number) {
+		final WoTIdentity author = (WoTIdentity)message.getAuthor();
 
 		final MessageNodes nodes = addMessageNodes(mContentNode, ref.getMessageID(), ref.wasRead());
-		
+
 		if(mFirstUnread && !ref.wasRead()) {
 			// The top of the message: the author is above the title on a small screen
 			nodes.author.addAttribute("id", "FirstUnreadMessage");
@@ -387,46 +403,40 @@ public final class ThreadPage extends WebPageImpl {
 		}
 
 		addAuthorNode(nodes.author, author);
-
-		// Title of the message
-		HTMLNode title = nodes.title;
-		title.addChild("div", "class", "date", mLocalDateFormat.format(message.getDate()));
-
-
-		if(ref != null && ref instanceof BoardThreadLink)
-			addMarkThreadAsUnreadButton(title, (BoardThreadLink)ref);
-
-		if(author != mOwnIdentity) {
-			HTMLNode modButtons = title.addChild("div", "class", "button-row");
-
-			try {
-				WoTMessageRating rating = mFreetalk.getMessageManager().getMessageRating(mOwnIdentity, message);
-				addRemoveRatingButton(modButtons, message, rating);
-			} catch(NoSuchMessageRatingException e) {
-				Integer intTrust;
-
-				try {
-					intTrust = ((WoTOwnIdentity)mOwnIdentity).getTrustIn(author);
-				} catch(Exception e2) {
-					intTrust = null;
-				}
-
-				if(intTrust == null || (intTrust+10) <= 100) { // TODO: Use constants
-					addRateButton(modButtons, message, 10, (intTrust!=null ? intTrust : 0) + 10);
-				}
-				if(intTrust == null || (intTrust-10) >= -100) { // TODO: Use constants
-					addRateButton(modButtons, message, -10, (intTrust!=null ? intTrust : 0) - 10);
-				}
-			}
-		}
-		addTitleText(title, message.getTitle());
-
+		addTitle(nodes.title, message.getTitle(), message.getDate(), ref, number);
 
 		// Body of the message
-		HTMLNode text = nodes.body;
 		Quoting.TextElement element = Quoting.parseText(message);
-		elementsToHTML(addContentNode(text), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager(), anchorPrefix(message.getID()));
-		addReplyButton(text, message.getID());
+		elementsToHTML(addContentNode(nodes.body), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager(), anchorPrefix(message.getID()));
+
+		final HTMLNode actions = addActions(nodes);
+		addReplyButton(actions, message.getID());
+		if(author != mOwnIdentity)
+			addRatingButtons(actions, message, author);
+		if(ref instanceof BoardThreadLink)
+			addMarkThreadAsUnreadButton(actions);
+	}
+
+	private void addRatingButtons(HTMLNode actions, Message message, WoTIdentity author) {
+		try {
+			WoTMessageRating rating = mFreetalk.getMessageManager().getMessageRating(mOwnIdentity, message);
+			addRemoveRatingButton(actions, message, rating);
+		} catch(NoSuchMessageRatingException e) {
+			Integer intTrust;
+
+			try {
+				intTrust = ((WoTOwnIdentity)mOwnIdentity).getTrustIn(author);
+			} catch(Exception e2) {
+				intTrust = null;
+			}
+
+			if(intTrust == null || (intTrust+10) <= 100) { // TODO: Use constants
+				addRateButton(actions, message, 10, (intTrust!=null ? intTrust : 0) + 10);
+			}
+			if(intTrust == null || (intTrust-10) >= -100) { // TODO: Use constants
+				addRateButton(actions, message, -10, (intTrust!=null ? intTrust : 0) - 10);
+			}
+		}
 	}
 
 	/**
@@ -978,8 +988,8 @@ public final class ThreadPage extends WebPageImpl {
 					"points", (rating.getValue() >=0  ? "+" : "") + rating.getValue()) });
 	}
 
-	private void addMarkThreadAsUnreadButton(final HTMLNode title, final BoardThreadLink ref) {
-		HTMLNode span = title.addChild("div", "class", "mark-unread-button");
+	private void addMarkThreadAsUnreadButton(final HTMLNode actions) {
+		HTMLNode span = actions.addChild("div", "class", "mark-unread-button");
 
 		HTMLNode markAsUnreadButton = addFormChild(span, Freetalk.PLUGIN_URI + "/showThread", "ThreadPage");
 		markAsUnreadButton.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});

@@ -308,6 +308,7 @@ ThreadPage.ThreadNotDownloadedWarning.Content=The parent thread of these message
 ThreadPage.ThreadDeleted.Header=The thread could not be displayed
 ThreadPage.ThreadDeleted.Text1=It was deleted while you requested it.
 ThreadPage.ThreadDeleted.Text2=Back to ${link}${boardname}${/link}.
+ThreadPage.LinkToMessage=Link to this message
 ThreadPage.MarkAsUnreadButton=Mark as unread
 ThreadPage.ReplyButton=Reply
 ThreadPage.ReplyNotDownloadedWarning.Author=Author unknown

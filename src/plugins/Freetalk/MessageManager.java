@@ -4,6 +4,7 @@
 package plugins.Freetalk;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
@@ -40,6 +41,7 @@ import plugins.Freetalk.exceptions.NoSuchObjectException;
 import plugins.Freetalk.tasks.NewBoardTask;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 import plugins.Freetalk.tasks.SubscribeToAllBoardsTask;
+import plugins.Freetalk.tasks.SubscribeToDefaultBoardsTask;
 
 import plugins.Freetalk.database.Database;
 import plugins.Freetalk.database.ObjectSet;
@@ -506,14 +508,13 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	 * Called by the IdentityManager after a new Identity has been stored to the database and before committing the transaction.
 	 * The IdentityManager and PersistentTaskManager are locked when this function is called.
 	 * 
-	 * Creates a SubscribeToAllBoardsTask for the identity if auto-subscription to boards is enabled.
+	 * Creates a task which subscribes the identity to all boards if auto-subscription to boards is enabled, otherwise to {@link #DEFAULT_SUBSCRIPTIONS}.
 	 */
 	@Override public void onNewOwnIdentityAdded(OwnIdentity identity) {
-		if(identity.wantsAutoSubscribeToNewBoards()) {
-			// We cannot subscribe to the boards here because we lack the lock to the MessageManager
-			mFreetalk.getTaskManager().storeTaskWithoutCommit(new SubscribeToAllBoardsTask(identity));
-			mFreetalk.getTaskManager().processTasksSoon();
-		}
+		// We cannot subscribe to the boards here because we lack the lock to the MessageManager
+		mFreetalk.getTaskManager().storeTaskWithoutCommit(identity.wantsAutoSubscribeToNewBoards() ? new SubscribeToAllBoardsTask(identity)
+			: new SubscribeToDefaultBoardsTask(identity));
+		mFreetalk.getTaskManager().processTasksSoon();
 	}
 	
 	/**
@@ -2166,6 +2167,12 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		}
 	}
 	
+	/**
+	 * New own identities are subscribed to them, see {@link SubscribeToDefaultBoardsTask}: a place to try writing, and the boards about
+	 * Freenet and Freetalk. They are in use, so there is something to read, and part of the {@link #DEFAULT_BOARDS}.
+	 */
+	public static final List<String> DEFAULT_SUBSCRIPTIONS = Collections.unmodifiableList(Arrays.asList("mul.test", "eng.freenet", "eng.freenet.freetalk"));
+
 	/**
 	 * A list of boards which is automatically created in new Freetalk databases.
 	 * The goal of this list is:

@@ -126,6 +126,14 @@ public final class DatabaseMigrationTest extends DatabaseBasedTest {
 		assertEquals(1, countBoards("eng.b"));
 	}
 
+	public void testDb4oIsOpenedAgainIfItClosedItself() throws Exception {
+		storeBoard(mFreetalk, "eng.a");
+		db.close();
+		db = DatabaseMigration.useDb4o(null, (Db4oDatabase)db, mDb4oFile, new Exception("Test"));
+		mFreetalk = new Freetalk(db);
+		assertEquals(1, countBoards("eng.a"));
+	}
+
 	/** The code which upgrades old formats needs db4o. */
 	public void testOldFormatIsUpgradedFirst() throws Exception {
 		storeBoard(mFreetalk, "eng.a");

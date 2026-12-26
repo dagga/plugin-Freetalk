@@ -30,6 +30,11 @@ public abstract class WebInterfaceToadlet extends Toadlet implements LinkEnabled
 		this.core = core;
 	}
 
+	/** The password in all forms of the node, which protects it from forms on other web sites. Tests replace it. */
+	String getFormPassword() {
+		return core.formPassword;
+	}
+
 	abstract WebPage makeWebPage(HTTPRequest req, ToadletContext context) throws RedirectException;
 	
 	@Override
@@ -68,7 +73,7 @@ public abstract class WebInterfaceToadlet extends Toadlet implements LinkEnabled
 			return;
 		
 		String pass = request.getPartAsStringFailsafe("formPassword", 32);
-		if ((pass.length() == 0) || !pass.equals(core.formPassword)) {
+		if ((pass.length() == 0) || !pass.equals(getFormPassword())) {
 			writeHTMLReply(ctx, 403, "Forbidden", "Invalid form password.");
 			return;
 		}

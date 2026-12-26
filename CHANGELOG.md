@@ -24,6 +24,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 
 ### Fixes
 
+- After a commit to the database failed, for example because the disk was full, Freetalk continues with
+  what was saved before. The configuration could not be saved until the next start.
 - **After a loss of the database of Freetalk, new messages are not published at old indices anymore.**
   Freetalk only looked in its database for the next index of the message lists of an own identity, so it
   started at 0 again. If the old list had fallen out of the network, the new one was inserted there,

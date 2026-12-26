@@ -540,6 +540,35 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		assertFalse(reopened.getReplyLink(threadID, reply1ID).wasRead());
 	}
 
+	/** A thread is unread if it or one of its replies is unread. The order is the one of all threads: the latest message first. */
+	public void testGetUnreadThreads() throws Exception {
+		final WoTMessage thread0 = createTestMessage(mOwnIdentities[0], null, null);
+		mMessageManager.onMessageReceived(thread0);
+		final WoTMessage thread1 = createTestMessage(mOwnIdentities[1], null, null);
+		mMessageManager.onMessageReceived(thread1);
+		final WoTMessage thread2 = createTestMessage(mOwnIdentities[2], null, null);
+		mMessageManager.onMessageReceived(thread2);
+
+		final SubscribedBoard board = mMessageManager.getSubscription(mOwnIdentities[0], "eng.test");
+		assertEquals(Arrays.asList(thread2.getID(), thread1.getID(), thread0.getID()), getUnreadThreadIDs(board));
+
+		board.getThreadLink(thread0.getID()).markThreadAndRepliesAsReadAndCommit();
+		board.getThreadLink(thread1.getID()).markThreadAndRepliesAsReadAndCommit();
+		assertEquals(Arrays.asList(thread2.getID()), getUnreadThreadIDs(board));
+
+		mMessageManager.onMessageReceived(createTestMessage(mOwnIdentities[1], thread0, thread0.getURI()));
+		assertEquals("A new reply", Arrays.asList(thread0.getID(), thread2.getID()), getUnreadThreadIDs(board));
+	}
+
+	private static List<String> getUnreadThreadIDs(SubscribedBoard board) {
+		final List<String> result = new ArrayList<String>();
+		synchronized(board) {
+			for(BoardThreadLink thread : board.getUnreadThreads())
+				result.add(thread.getThreadID());
+		}
+		return result;
+	}
+
 	/**
 	 * Subscribing while the score of an author is not fetched from WoT yet stores the subscription without the messages, see
 	 * {@link MessageManager#subscribeToBoard(plugins.Freetalk.OwnIdentity, String)}: The processing of the new messages adds all the

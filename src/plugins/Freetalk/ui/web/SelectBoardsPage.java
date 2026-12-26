@@ -150,7 +150,7 @@ public class SelectBoardsPage extends WebPageImpl {
 			form.addChild("a", "href", getURI(), l10n().getString("SelectBoardsPage.ShowAll"));
 		}
 
-		final HTMLNode views = addFilterLinks(parent, "SelectBoardsPage.View");
+		final HTMLNode views = addFilterLinks(parent, l10n().getString("SelectBoardsPage.View"));
 		for(BoardFilter.View view : BoardFilter.View.values()) {
 			String text = l10n().getString("SelectBoardsPage.View." + view);
 			if(view == BoardFilter.View.Subscribed)
@@ -161,7 +161,7 @@ public class SelectBoardsPage extends WebPageImpl {
 		int count = 0;
 		for(List<Board> boards : hierarchies.values())
 			count += boards.size();
-		final HTMLNode languages = addFilterLinks(parent, "SelectBoardsPage.Language");
+		final HTMLNode languages = addFilterLinks(parent, l10n().getString("SelectBoardsPage.Language"));
 		addFilterLink(languages, l10n().getString("SelectBoardsPage.AllLanguages") + " (" + count + ")", filter.withLanguage("").getURI(),
 			filter.mLanguage.isEmpty());
 		final LanguageNames names = new LanguageNames(l10n());
@@ -170,20 +170,6 @@ public class SelectBoardsPage extends WebPageImpl {
 			addFilterLink(languages, names.get(Board.getAllowedLanguages().get(language)) + " (" + hierarchy.getValue().size() + ")",
 				filter.withLanguage(language).getURI(), language.equals(filter.mLanguage));
 		}
-	}
-
-	private HTMLNode addFilterLinks(HTMLNode parent, String l10nKey) {
-		final String label = l10n().getString(l10nKey);
-		final HTMLNode links = parent.addChild("div", new String[] { "class", "role", "aria-label" }, new String[] { "filter-links", "group", label });
-		links.addChild("span", "class", "filter-label", label);
-		return links;
-	}
-
-	private static void addFilterLink(HTMLNode links, String text, String uri, boolean isCurrent) {
-		links.addChild("#", " ");
-		final HTMLNode link = links.addChild("a", "href", uri, text);
-		if(isCurrent)
-			link.addAttribute("aria-current", "true");
 	}
 
 	/** Like the list of newsgroups of a newsreader: Each hierarchy has its own heading. */

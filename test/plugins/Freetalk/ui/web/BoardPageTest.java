@@ -4,6 +4,7 @@
 package plugins.Freetalk.ui.web;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 import java.util.Date;
 import java.util.List;
@@ -12,6 +13,7 @@ import org.junit.Test;
 
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
+import plugins.Freetalk.ui.web.ThreadFilter.View;
 
 /** Tests the list of threads of {@link BoardPage}. */
 public final class BoardPageTest {
@@ -69,6 +71,29 @@ public final class BoardPageTest {
 		assertEquals("main-cell", cells.get(0).getAttribute("class"));
 		for(int i = 1; i < cells.size(); ++i)
 			assertEquals(text(headers.get(i)), cells.get(i).getAttribute("data-label"));
+	}
+
+	/** The link to the view which is shown is marked, the numbers tell whether the other one is worth a click. */
+	@Test public void testFilterLinks() {
+		final HTMLNode box = new HTMLNode("div");
+		BoardPage.addFilter(box, L10N, new ThreadFilter("eng.test", View.Unread), 1200, 34);
+		final HTMLNode group = box.getChildren().get(0);
+		assertEquals("group", group.getAttribute("role"));
+		assertEquals("Show:", group.getAttribute("aria-label"));
+
+		final HTMLNode all = group.getChildren().get(2), unread = group.getChildren().get(4);
+		assertEquals("All (1200)", text(all));
+		assertEquals("/Freetalk/showBoard?name=eng.test", all.getAttribute("href"));
+		assertNull(all.getAttribute("aria-current"));
+		assertEquals("Unread (34)", text(unread));
+		assertEquals("/Freetalk/showBoard?name=eng.test&View=Unread", unread.getAttribute("href"));
+		assertEquals("true", unread.getAttribute("aria-current"));
+	}
+
+	@Test public void testWrongViewShowsAllThreads() {
+		assertEquals(View.Unread, View.parse("Unread"));
+		assertEquals(View.All, View.parse(""));
+		assertEquals(View.All, View.parse("<script>"));
 	}
 
 }

@@ -17,6 +17,7 @@ import plugins.Freetalk.WoT.WoTNewMessageListFetcher;
 import plugins.Freetalk.WoT.WoTOldMessageListFetcher;
 import plugins.Freetalk.database.Database;
 import plugins.Freetalk.database.Query;
+import plugins.Freetalk.database.h2.H2Database;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 import plugins.Freetalk.ui.FCP.FCPInterface;
 import plugins.Freetalk.ui.NNTP.FreetalkNNTPServer;
@@ -79,7 +80,9 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	private static final long WOT_STARTUP_POLL_DELAY = 500;
 	public static final String WOT_PLUGIN_URI = "/WebOfTrust";
 	public static final String WOT_CONTEXT = PLUGIN_TITLE;
-	public static final String DATABASE_FILENAME = PLUGIN_TITLE + ".db4o";
+	public static final String DATABASE_FILENAME = PLUGIN_TITLE + H2Database.FILE_EXTENSION;
+	/** The database of older versions, see {@link DatabaseMigration}. */
+	public static final String DB4O_DATABASE_FILENAME = PLUGIN_TITLE + ".db4o";
 	/**
 	 * Version 4: The field mDescription of {@link SubscribedBoard} was renamed, see
 	 * {@link SubscribedBoard#configureDatabase(plugins.Freetalk.db4o.config.Configuration)}.
@@ -178,7 +181,8 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		waitForWoTStartup();
 
 		if(logDEBUG) Logger.debug(this, "Opening database...");
-		db = Db4oDatabase.open(this, new File(getUserDataDirectory(), DATABASE_FILENAME), true);
+		final File directory = getUserDataDirectory();
+		db = DatabaseMigration.openDatabase(this, new File(directory, DATABASE_FILENAME), new File(directory, DB4O_DATABASE_FILENAME));
 		if(logDEBUG) Logger.debug(this, "Database opened.");
 		
 		mConfig = Configuration.loadOrCreate(this, db);
@@ -440,7 +444,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		}
 		
 		throw new RuntimeException("Your database is too outdated to be upgraded automatically, please create a new one by deleting " 
-				+ DATABASE_FILENAME + ". Contact the developers if you really need your old data.");
+				+ DB4O_DATABASE_FILENAME + ". Contact the developers if you really need your old data.");
 	}
 	
 	/**

@@ -313,8 +313,8 @@ test {
 	systemProperties += [
 		"is_FT_unit_test": "true",
 		"FT_test_jar": testJar.archivePath,
-		// Use "-PtestDatabase=h2" to run the tests with H2Database, see class DatabaseBasedTest.
-		"FT_test_database": findProperty('testDatabase') ?: 'db4o'
+		// Use "-PtestDatabase=db4o" to run the tests with Db4oDatabase, see class DatabaseBasedTest.
+		"FT_test_database": findProperty('testDatabase') ?: 'h2'
 	]
 	workingDir = "${buildDir}/tmp/testsWorkingDir"
 	doFirst { delete workingDir ; mkdir workingDir }

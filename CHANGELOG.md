@@ -6,12 +6,26 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 
 ### Change of behaviour
 
+- **Freetalk stores its data with the SQL database H2 instead of db4o**, which is not maintained
+  anymore (#81). When the new version starts for the first time it copies everything from
+  `Freetalk.db4o` to `Freetalk.mv.db`, and compares both. This takes a few seconds.
+  - `Freetalk.db4o` is kept but not used anymore. It contains private keys, like the new file. It can be
+    deleted once the new version works.
+  - If the copy fails, Freetalk continues to use `Freetalk.db4o`, logs the reason and tries again at the
+    next start.
+  - An older version of Freetalk still opens `Freetalk.db4o`, but does not know what happened since the
+    copy. If the new version is used again after that, it continues with `Freetalk.mv.db`.
+  - What was saved is kept if the node is killed, if the power fails or if the disk is full. This was
+    tested with 660 kills and 19,200 simulated power failures.
+  - Do not replace H2 in the JAR by another version: older ones lost data in these tests.
 - **Freetalk needs Java 11 or later.** A node which runs with Java 8 cannot load it anymore, and says
   that the plugin seems to require a later Java version. The page "Statistics" of the node shows its
   version of Java.
 
 ### Fixes
 
+- After a commit to the database failed, for example because the disk was full, Freetalk continues with
+  what was saved before. The configuration could not be saved until the next start.
 - **After a loss of the database of Freetalk, new messages are not published at old indices anymore.**
   Freetalk only looked in its database for the next index of the message lists of an own identity, so it
   started at 0 again. If the old list had fallen out of the network, the new one was inserted there,

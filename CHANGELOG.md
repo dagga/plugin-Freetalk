@@ -34,7 +34,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   unsubscribing. An orange dot marks boards with unread messages (#175).
 - **Choose boards:** the number of messages of boards which are not subscribed counts only those which can
   probably be read. Messages whose download failed, or which are older than two years, are shown as lost. The
-  date of the newest message shows whether a board is in use.
+  date of the newest message shows whether a board is in use. Boards without readable messages are hidden at
+  first, and the list can be sorted by the number of messages or by the latest message.
 - **New board:** the languages which boards use already are at the top of the list, then about 160 others. A
   link shows all of them (#175).
 - The release and build of Freetalk are at the bottom of each page.

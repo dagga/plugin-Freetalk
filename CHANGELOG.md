@@ -2,6 +2,21 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## Unreleased
+
+### Fixes
+
+- **After a loss of the database of Freetalk, new messages are not published at old indices anymore.**
+  Freetalk only looked in its database for the next index of the message lists of an own identity, so it
+  started at 0 again. If the old list had fallen out of the network, the new one was inserted there,
+  where nobody looks for it, and the low index replaced the right one in WoT. Now:
+  - the next index is always higher than the one which the identity published in WoT;
+  - an index lower than the one in WoT is never published;
+  - the message lists are inserted once WoT told the index, i.e. when it has replied to Freetalk for the
+    first time since Freetalk started. A list which was created before gets a new index if needed;
+  - the own lists are looked for from that index too, so the old messages are found again if the
+    network still has them.
+
 ## 0.3 (version 26)
 
 A new user finds the recent messages of the other authors: their message lists are looked for from the

@@ -181,8 +181,9 @@ public final class WoTScoreSnapshot {
 
 	/**
 	 * Gets the index which the identity number {@code idx} of the reply published as {@link WoTIdentityManager#MESSAGE_LIST_INDEX_PROPERTY},
-	 * from the fields {@code Properties<idx>.Property<j>.Name} and {@code .Value} which WoT sends for each identity of the reply. The
-	 * identity chose the value: an invalid one, or one above {@link Integer#MAX_VALUE}, is ignored.
+	 * from the fields {@code Properties<idx>.Property<j>.Name} and {@code .Value} which WoT sends for each identity of the reply, also
+	 * of the reply to {@code GetOwnIdentities}. The identity chose the value: an invalid one, or one above {@link Integer#MAX_VALUE}, is
+	 * ignored.
 	 *
 	 * @return The index, or -1 if the identity did not publish a valid one.
 	 */

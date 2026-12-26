@@ -20,6 +20,7 @@ import plugins.Freetalk.tasks.NewBoardTask;
 import plugins.Freetalk.tasks.OwnMessageTask;
 import plugins.Freetalk.tasks.PersistentTask;
 import plugins.Freetalk.tasks.SubscribeToAllBoardsTask;
+import plugins.Freetalk.tasks.SubscribeToTestBoardTask;
 import plugins.Freetalk.tasks.WoT.IntroduceIdentityTask;
 
 /** The classes of the objects which Freetalk stores in the database. */
@@ -54,6 +55,7 @@ final class PersistentClasses {
 		IntroduceIdentityTask.class,
 		NewBoardTask.class,
 		SubscribeToAllBoardsTask.class,
+		SubscribeToTestBoardTask.class,
 		WoTIdentity.class,
 		WoTMessage.class,
 		WoTMessageList.class,

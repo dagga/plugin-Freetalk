@@ -163,7 +163,7 @@
 	font-size: 1.05em;
 }
 
-.freetalk .list-table .name.subscribed, .freetalk .list-table .unread {
+.freetalk .list-table .unread {
 	font-weight: bold;
 }
 
@@ -181,6 +181,14 @@
 /* Welcome: the Freetalk address is one long word */
 .freetalk .newsreader-help {
 	overflow-wrap: anywhere;
+}
+
+/* The version of Freetalk at the bottom of each page */
+.freetalk .version {
+	margin: 1em 0.6em;
+	font-size: 0.8em;
+	text-align: right;
+	opacity: 0.65;
 }
 
 /* SelectBoardsPage: the search and the links which choose what is shown */

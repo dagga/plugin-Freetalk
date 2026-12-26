@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 import plugins.Freetalk.OwnIdentity;
+import plugins.Freetalk.Version;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.tasks.PersistentTask;
 import plugins.Freetalk.tasks.PersistentTaskManager;
@@ -144,11 +145,28 @@ public abstract class WebPageImpl implements WebPage {
 		}
 		
 		addToPage(page.content);
+		page.content.addChild("footer", "class", "version", VERSION);
 		if(mAutoRefreshSeconds > 0) {
 			page.headNode.addChild("meta", new String[] { "http-equiv", "content" },
 				new String[] { "refresh", Integer.toString(mAutoRefreshSeconds) });
 		}
 		return page.outer.generate();
+	}
+
+	/** Computed only once: The revision is read from a file in the JAR. */
+	private static final String VERSION = describeVersion(Version.getMarketingVersion(), Version.getRealVersion());
+
+	/**
+	 * @param version Release and Git revision, see {@link Version#getMarketingVersion()}.
+	 * @return The text at the bottom of all pages, for example "Freetalk 0.3 \u00b7 build 26". A test version has its revision, too.
+	 */
+	static String describeVersion(String version, long build) {
+		final String[] releaseAndRevision = version.split(" ", 2);
+		final String release = releaseAndRevision[0];
+		final String text = Freetalk.PLUGIN_TITLE + " " + release + " \u00b7 build " + build;
+		if(releaseAndRevision.length < 2 || releaseAndRevision[1].equals("v" + release))
+			return text;
+		return text + " \u00b7 " + releaseAndRevision[1];
 	}
 
 	/** See {@link #setAutoRefresh(int)}. 0 if the page is not reloaded. */
@@ -372,6 +390,13 @@ public abstract class WebPageImpl implements WebPage {
 		final SimpleDateFormat utc = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm'Z'", Locale.ROOT);
 		utc.setTimeZone(TimeZone.getTimeZone("UTC"));
 		return parent.addChild("time", "datetime", utc.format(date), formatDate(date));
+	}
+
+	/** Adds a date of a message list, which has only the day, in UTC. */
+	static HTMLNode addDay(HTMLNode parent, Date date) {
+		final SimpleDateFormat utc = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
+		utc.setTimeZone(TimeZone.getTimeZone("UTC"));
+		return parent.addChild("time", "datetime", utc.format(date), utc.format(date));
 	}
 
 	protected static String maxLength(String s, int max) {

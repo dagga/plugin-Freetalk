@@ -51,7 +51,7 @@ public class DeleteEmptyBoardsPage extends WebPageImpl {
 		
 		// TODO: Refactoring: Write a function in SelectBoardsPage for obtaining the form HTMLNode...
 		buttonDiv = buttonRow.addChild("div", "class", "button-row-button");
-		HTMLNode cancelForm = addFormChild(buttonDiv, Freetalk.PLUGIN_URI + "/SelectBoardsPage", "SelectBoards");
+		HTMLNode cancelForm = addFormChild(buttonDiv, SelectBoardsPage.getURI(), "SelectBoards");
 		cancelForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
 		cancelForm.addChild("input", new String[] {"type", "name", "value"}, 
 				new String[] {"submit", "CancelDeleteEmptyBoards", l10n().getString("DeleteEmptyBoardsPage.DeleteEmptyBoardsBox.CancelButton")});

@@ -200,7 +200,6 @@ SelectBoardsPage.BoardTableHeader.LatestMessage=Siste melding
 SelectBoardsPage.BoardTableHeader.FirstSeen=Først sett
 SelectBoardsPage.BoardTableHeader.Language=Språk
 SelectBoardsPage.BoardTableHeader.Subscribe=Abonner
-SelectBoardsPage.BoardTableHeader.Unsubscribe=Meld av
 SelectBoardsPage.SelectBoardsBox.Text=Merk at det kan ta litt tid før Freetalk har oppdaget alle foraene!
 SelectBoardsPage.SelectBoardsBox.Header=Velg dine fora
 SelectBoardsPage.SelectBoardsBox.DeleteEmptyBoardsButton=Slett alle tomme fora

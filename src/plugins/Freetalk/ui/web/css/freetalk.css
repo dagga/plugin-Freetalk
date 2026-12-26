@@ -85,6 +85,117 @@
 	width: 100%;
 }
 
+/*
+ * A list, used by SelectBoardsPage: a table with a line below its header, and every second row slightly darker, or lighter on a dark
+ * theme. "main-cell" takes the width which the others leave. On a small screen each row is a block, see the end of this file.
+ * Some themes, for example winterfacey, make tables scroll and do not let their text wrap.
+ */
+.freetalk .list-table {
+	display: table;
+	white-space: normal;
+	width: 100%;
+	border-collapse: collapse;
+	margin: 0.5em 0;
+}
+
+.freetalk .list-table th, .freetalk .list-table td {
+	padding: 0.4em 0.6em;
+	text-align: left;
+	vertical-align: middle;
+	border-style: none;
+	background: transparent;
+}
+
+.freetalk .list-table thead th {
+	white-space: nowrap;
+	border-bottom: 2px solid rgba(128, 128, 128, 0.6);
+}
+
+.freetalk .list-table tbody tr {
+	background: transparent;
+	border-bottom: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.freetalk .list-table tbody tr:nth-child(even) {
+	background: rgba(128, 128, 128, 0.08);
+}
+
+.freetalk .list-table tbody tr:hover, .freetalk .list-table tbody tr:target {
+	background: rgba(128, 128, 128, 0.2);
+}
+
+/* The heading of a group of rows, for example of the hierarchy "eng.*" */
+.freetalk .list-table tbody tr.group-row {
+	background: rgba(128, 128, 128, 0.2);
+}
+
+.freetalk .list-table .main-cell {
+	width: 100%;
+	overflow-wrap: anywhere;
+}
+
+.freetalk .list-table .number-cell {
+	text-align: right;
+	white-space: nowrap;
+}
+
+.freetalk .list-table .date-cell, .freetalk .list-table .action-cell {
+	white-space: nowrap;
+}
+
+.freetalk .list-table form, .freetalk .list-table form div {
+	display: inline;
+	margin: 0;
+}
+
+.freetalk .list-table .name {
+	font-size: 1.05em;
+}
+
+.freetalk .list-table .name.subscribed {
+	font-weight: bold;
+}
+
+/* Text which is less important than the text beside it */
+.freetalk .secondary {
+	font-size: 0.9em;
+	opacity: 0.8;
+}
+
+/* SelectBoardsPage: the search and the links which choose what is shown */
+.freetalk .filter {
+	margin: 0.5em 0;
+}
+
+.freetalk .filter input[type="text"] {
+	width: 20em;
+	max-width: 100%;
+	margin: 0;
+	box-sizing: border-box;
+}
+
+.freetalk .filter-links {
+	margin: 0.5em 0;
+	line-height: 1.9;
+}
+
+.freetalk .filter-links .filter-label {
+	font-weight: bold;
+}
+
+.freetalk .filter-links a {
+	padding: 0.15em 0.5em;
+	border: 1px solid rgba(128, 128, 128, 0.4);
+	border-radius: 0.3em;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.freetalk .filter-links a[aria-current] {
+	font-weight: bold;
+	background: rgba(128, 128, 128, 0.25);
+}
+
 /* Not fetched messages page */ 
 
 .freetalk * .messages .messages-table {
@@ -121,7 +232,7 @@
 	text-align: center;
 }
 
-/* SelectBoardsPage & BoardsPage */
+/* BoardsPage */
 
 .freetalk * .boards-table .language-cell {
 	text-align: left;
@@ -134,15 +245,6 @@
 	word-break: break-all; 
 	overflow: hidden;
 	max-width: 400px;
-}
-
-.freetalk * .boards-table .description-cell {
-	text-align: left;
-}
-
-.freetalk * .boards-table .first-seen-cell {
-	text-align: center;
-	white-space: nowrap;
 }
 
 .freetalk * .boards-table .latest-message-cell {
@@ -159,10 +261,6 @@
 }
 
 .freetalk * .boards-table .unread-count-0-cell {
-	text-align: center;
-}
-
-.freetalk * .boards-table .subscribe-cell, .freetalk * .boards-table .unsubscribe-cell {
 	text-align: center;
 }
 
@@ -588,7 +686,7 @@
 
 /* Lists on small screens */
 
-/* SelectBoardsPage, OutboxPage, NotFetchedMessagesPage: the table scrolls instead of widening the page */
+/* OutboxPage, NotFetchedMessagesPage: the table scrolls instead of widening the page */
 .freetalk .table-scroll {
 	overflow-x: auto;
 	max-width: 100%;
@@ -647,5 +745,42 @@
 	.freetalk .threads .threads-table [data-label]::before, .freetalk .boards .boards-table [data-label]::before {
 		content: attr(data-label) ": ";
 		font-weight: normal;
+	}
+}
+
+/* All lists with the class "list-table", in the same way */
+@media (max-width: 40em) {
+	.freetalk .list-table, .freetalk .list-table tbody, .freetalk .list-table tbody tr {
+		display: block;
+		width: auto;
+	}
+
+	/* Hidden, but still read by screen readers */
+	.freetalk .list-table thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+	}
+
+	.freetalk .list-table tbody tr {
+		padding: 0.4em;
+	}
+
+	.freetalk .list-table tbody th, .freetalk .list-table tbody td {
+		display: inline-block;
+		padding: 0 1em 0.2em 0;
+		text-align: left;
+		white-space: normal;
+	}
+
+	.freetalk .list-table tbody .main-cell {
+		display: block;
+		width: auto;
+	}
+
+	.freetalk .list-table [data-label]::before {
+		content: attr(data-label) ": ";
 	}
 }

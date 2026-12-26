@@ -61,7 +61,7 @@ public final class NoInlineStylesTest {
 	@Test public void testClassesAreInStylesheet() throws IOException {
 		final String css = new String(Files.readAllBytes(new File(PAGES, "css/freetalk.css").toPath()), StandardCharsets.UTF_8);
 		for(String selector : new String[] { ".form-error", "textarea.message-text", "span.configshortdesc[title]",
-				".puzzle", ".subscribe-cell", ".unsubscribe-cell" }) {
+				".puzzle", ".list-table .action-cell" }) {
 			assertTrue(selector, css.contains(selector));
 		}
 	}

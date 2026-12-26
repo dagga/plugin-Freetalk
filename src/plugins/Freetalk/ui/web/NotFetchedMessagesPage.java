@@ -141,7 +141,6 @@ public class NotFetchedMessagesPage extends WebPageImpl {
 
 	private void makeBreadcrumbs() {
 		BreadcrumbTrail trail = new BreadcrumbTrail(l10n());
-		Welcome.addBreadcrumb(trail);
 		BoardsPage.addBreadcrumb(trail);
 		
 		if(mBoardIsSubscribed) 

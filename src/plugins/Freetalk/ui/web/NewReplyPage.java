@@ -324,7 +324,6 @@ public class NewReplyPage extends WebPageImpl {
 
 	private void makeBreadcrumbs() {
 		BreadcrumbTrail trail = new BreadcrumbTrail(l10n());
-		Welcome.addBreadcrumb(trail);
 		BoardsPage.addBreadcrumb(trail);
 		BoardPage.addBreadcrumb(trail, mBoard);
 		ThreadPage.addBreadcrumb(trail, mBoard, mParentThread);

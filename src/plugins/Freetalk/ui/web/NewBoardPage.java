@@ -119,7 +119,6 @@ public final class NewBoardPage extends WebPageImpl {
 
 	private void makeBreadcrumbs() {
 		final BreadcrumbTrail trail = new BreadcrumbTrail(l10n());
-		Welcome.addBreadcrumb(trail);
 		BoardsPage.addBreadcrumb(trail);
 		SelectBoardsPage.addBreadcrumb(trail);
 		trail.addBreadcrumbInfo(l10n().getString("NewBoardPage.NewBoardBox.Header"), Freetalk.PLUGIN_URI + "/NewBoard");

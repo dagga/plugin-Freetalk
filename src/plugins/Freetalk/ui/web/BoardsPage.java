@@ -3,22 +3,27 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.ui.web;
 
+import java.util.Map;
+
+import plugins.Freetalk.Board;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.Message;
 import plugins.Freetalk.MessageManager;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.SubscribedBoard;
 import plugins.Freetalk.SubscribedBoard.BoardMessageLink;
+import plugins.Freetalk.WoT.WoTMessageManager;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
 import freenet.clients.http.RedirectException;
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
+import freenet.support.Logger;
 import freenet.support.api.HTTPRequest;
 
 /**
- * Shows the boards to which the logged-in {@link OwnIdentity} has subscribed to.
+ * The start page: the boards to which the logged-in {@link OwnIdentity} has subscribed.
  * 
- * @author xor (xor@freenetproject.org)
+ * @author xor (xor@freenetproject.org), saces
  */
 public final class BoardsPage extends WebPageImpl {
 
@@ -30,17 +35,84 @@ public final class BoardsPage extends WebPageImpl {
 	}
 
 	@Override public final void make() throws RedirectException {
-		if(mOwnIdentity == null)
+		if(mOwnIdentity == null) {
 			throw new RedirectException(logIn);
-
+		}
 		makeBreadcrumbs();
-		makeBoardsList();
+		if(mRequest.isPartSet("ChooseLanguage") && mRequest.getMethod().equals("POST"))
+			subscribeToStartBoards(mRequest.getPartAsStringFailsafe("BoardLanguage", Board.MAX_BOARDNAME_TEXT_LENGTH));
+		if(!mFreetalk.getMessageManager().hasMessagesInSubscribedBoards(mOwnIdentity))
+			makeLoadingBox();
+		makeBoardsBox();
+		makeNewsreaderLink();
 	}
 
-	private void makeBoardsList() {
-		final HTMLNode boardsBox = addContentBox(l10n().getString("BoardsPage.BoardList.Header"));
-		addBoards(boardsBox, mFreetalk.getMessageManager(), mOwnIdentity, l10n());
-		addSelectBoardsButton(boardsBox, l10n());
+	/** After the installation the first messages take hours. Meanwhile the user can choose a language, instead of searching for boards. */
+	private void makeLoadingBox() {
+		final HTMLNode box = addContentBox(l10n().getString("BoardsPage.Loading.Header"));
+		final HTMLNode text = box.addChild("p");
+		Icon.Waiting.addTo(text);
+		text.addChild("#", l10n().getString("BoardsPage.Loading.Text"));
+
+		final HTMLNode form = addFormChild(box, Freetalk.PLUGIN_URI + "/", "ChooseLanguage");
+		addLanguageChoice(form, new LanguageNames(l10n()), l10n());
+	}
+
+	static void addLanguageChoice(HTMLNode form, LanguageNames names, BaseL10n l10n) {
+		form.addChild("label", "for", "BoardLanguage", l10n.getString("BoardsPage.Loading.Language") + " ");
+		final HTMLNode select = form.addChild("select", new String[] { "name", "id" }, new String[] { "BoardLanguage", "BoardLanguage" });
+		final String current = names.getInterfaceLanguage();
+		for(Map.Entry<String, String> language : names.getCommonLanguages().entrySet()) {
+			final HTMLNode option = select.addChild("option", "value", language.getValue(), language.getKey());
+			if(language.getValue().equals(current))
+				option.addAttribute("selected", "selected");
+		}
+		form.addChild("#", " ");
+		form.addChild("input", new String[] { "type", "name", "value" },
+			new String[] { "submit", "ChooseLanguage", l10n.getString("BoardsPage.Loading.Button") });
+		form.addChild("p", "class", "secondary", l10n.getString("BoardsPage.Loading.Explanation"));
+	}
+
+	private void subscribeToStartBoards(String language) {
+		try {
+			// Boards for all languages have no start board, except the test board, to which each new identity is subscribed
+			if(!Board.getAllowedLanguages().containsKey(language) || language.equals("mul"))
+				throw new IllegalArgumentException("Invalid language: " + language);
+
+			mFreetalk.getMessageManager().subscribeToStartBoards(mOwnIdentity, language);
+			addContentBox(l10n().getString("SelectBoardsPage.SubscriptionSucceededBox.Header")).addChild("p",
+				l10n().getString("BoardsPage.Loading.Subscribed", "boards", String.join(", ", MessageManager.getStartBoards(language))));
+		} catch(Exception e) {
+			Logger.error(this, "Subscribing to the start boards failed", e);
+			addAlertBox(l10n().getString("SelectBoardsPage.SubscribeFailed")).addChild("div", e.getMessage());
+		}
+	}
+
+	/** The boards come first: They are what the user wants to see. */
+	private void makeBoardsBox() {
+		final WoTMessageManager messageManager = mFreetalk.getMessageManager();
+		final int messagesWaiting;
+		synchronized(messageManager) {
+			// Not countUnsentMessages(): It counts the messages of all own identities, the outbox only shows those of this one.
+			messagesWaiting = messageManager.getNotInsertedOwnMessages(mOwnIdentity).size();
+		}
+
+		final HTMLNode box = addContentBox(l10n().getString("BoardsPage.BoardList.Header"));
+		addMessagesWaiting(box, messagesWaiting, l10n());
+		addBoards(box, messageManager, mOwnIdentity, l10n());
+		addSelectBoardsButton(box, l10n());
+	}
+
+	/** Adds the number of messages in the outbox, with a link to it. Nothing if it is empty. */
+	static void addMessagesWaiting(HTMLNode parent, int count, BaseL10n l10n) {
+		if(count > 0)
+			Icon.Outbox.addLinkTo(parent.addChild("p"), OutboxPage.getURI(), l10n.getString("BoardsPage.MessagesWaiting", "count", Integer.toString(count)));
+	}
+
+	/** Most users read it once at most, so it is not on this page. */
+	private void makeNewsreaderLink() {
+		mContentNode.addChild("p", "class", "secondary newsreader-link").addChild("a", "href", SettingsPage.NEWSREADER_HELP_URI,
+			l10n().getString("SettingsPage.Newsreader.Header"));
 	}
 
 	/** Adds the button to the page on which the user chooses the boards. */
@@ -138,13 +210,13 @@ public final class BoardsPage extends WebPageImpl {
 	}
 
 	private void makeBreadcrumbs() {
-		BreadcrumbTrail trail = new BreadcrumbTrail(l10n());
-		Welcome.addBreadcrumb(trail);
-		BoardsPage.addBreadcrumb(trail);
+		final BreadcrumbTrail trail = new BreadcrumbTrail(l10n());
+		addBreadcrumb(trail);
 		mContentNode.addChild(trail.getHTMLNode());
 	}
 
+	/** This page is the first one of each trail. */
 	public static void addBreadcrumb(BreadcrumbTrail trail) {
-		trail.addBreadcrumbInfo(trail.getL10n().getString("Breadcrumb.Boards"), Freetalk.PLUGIN_URI + "/SubscribedBoards");
+		trail.addBreadcrumbInfo("Freetalk", Freetalk.PLUGIN_URI + "/");
 	}
 }

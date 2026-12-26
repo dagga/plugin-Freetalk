@@ -274,7 +274,6 @@ public class SelectBoardsPage extends WebPageImpl {
 
 	private void makeBreadcrumbs() {
 		BreadcrumbTrail trail = new BreadcrumbTrail(l10n());
-		Welcome.addBreadcrumb(trail);
 		BoardsPage.addBreadcrumb(trail);
 		SelectBoardsPage.addBreadcrumb(trail);
 		mContentNode.addChild(trail.getHTMLNode());

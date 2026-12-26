@@ -119,7 +119,7 @@ public final class BoardsPageTest extends DatabaseBasedTest {
 		assertContains(html, "class=\"name unread\"");
 		assertContains(html, "href=\"/Freetalk/showBoard?name=eng.test\"");
 		assertContains(html, "data-label=\"Messages\">2</td>");
-		assertContains(html, "href=\"/Freetalk/showBoard?name=eng.test#FirstUnreadThread\"");
+		assertContains(html, "href=\"/Freetalk/showBoard?name=eng.test&amp;View=Unread#FirstUnreadThread\"");
 		assertContains(html, "aria-label=\"Unread messages in eng.test: 2\"");
 
 		// The latest message: its date, its subject as a link to it in its thread, and its author

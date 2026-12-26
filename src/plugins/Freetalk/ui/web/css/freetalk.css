@@ -152,7 +152,7 @@
 	font-size: 1.05em;
 }
 
-.freetalk .list-table .name.subscribed {
+.freetalk .list-table .name.unread {
 	font-weight: bold;
 }
 

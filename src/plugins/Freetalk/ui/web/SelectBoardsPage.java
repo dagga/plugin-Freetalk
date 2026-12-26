@@ -13,7 +13,6 @@ import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.MessageManager;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.SubscribedBoard;
-import plugins.Freetalk.exceptions.NoSuchMessageException;
 import freenet.clients.http.RedirectException;
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
@@ -82,39 +81,34 @@ public class SelectBoardsPage extends WebPageImpl {
 		HTMLNode boardsBox = addContentBox(l10n().getString("SelectBoardsPage.SelectBoardsBox.Header"));
 		boardsBox = boardsBox.addChild("div", "class", "select-boards");
 
-		final BoardFilter filter = BoardFilter.parse(mRequest);
-		final MessageManager messageManager = mFreetalk.getMessageManager();
+		final List<BoardListEntry> allBoards = readBoards();
+		BoardFilter filter = BoardFilter.parse(mRequest);
+		// After the installation no message is known yet: The user must be able to choose boards nevertheless
+		if(filter.mView == BoardFilter.View.WithMessages && !allBoards.stream().anyMatch(filter::matchesView))
+			filter = filter.withView(BoardFilter.View.All);
 
-		synchronized(messageManager) {
-			final Map<String, SubscribedBoard> subscriptions = new HashMap<String, SubscribedBoard>();
-			for(final SubscribedBoard board : messageManager.subscribedBoardIteratorSortedByName(mOwnIdentity))
-				subscriptions.put(board.getName(), board);
+		makeFilter(boardsBox, filter, allBoards);
 
-			int totalCount = 0;
-			// Sorted by the first part of the name of the boards, which is the language: "deu", "eng", ...
-			final SortedMap<String, List<Board>> hierarchies = new TreeMap<String, List<Board>>();
-			for(final Board board : messageManager.boardIteratorSortedByName()) {
-				++totalCount;
-				if(!filter.matchesExceptLanguage(board.getName(), board.getDescription(mOwnIdentity), board.getFirstSeenDate(),
-						subscriptions.containsKey(board.getName())))
-					continue;
-
-				final String language = board.getLanguage().id;
-				List<Board> boards = hierarchies.get(language);
-				if(boards == null)
-					hierarchies.put(language, boards = new ArrayList<Board>());
+		final List<BoardListEntry> boards = new ArrayList<BoardListEntry>();
+		int hiddenCount = 0;
+		for(BoardListEntry board : allBoards) {
+			if(!filter.matchesText(board) || !filter.matchesLanguage(board))
+				continue;
+			if(filter.matchesView(board))
 				boards.add(board);
-			}
+			else
+				++hiddenCount;
+		}
+		Collections.sort(boards, filter.getComparator());
 
-			makeFilter(boardsBox, filter, hierarchies, subscriptions.size());
+		if(!boards.isEmpty())
+			makeBoardsTable(boardsBox, filter, boards);
+		else if(!allBoards.isEmpty())
+			boardsBox.addChild("p", l10n().getString("SelectBoardsPage.NoMatch"));
 
-			if(!filter.mLanguage.isEmpty())
-				hierarchies.keySet().retainAll(Collections.singleton(filter.mLanguage));
-
-			if(!hierarchies.isEmpty())
-				makeBoardsTable(boardsBox, filter, hierarchies, subscriptions);
-			else if(totalCount > 0)
-				boardsBox.addChild("p", l10n().getString("SelectBoardsPage.NoMatch"));
+		if(filter.mView == BoardFilter.View.WithMessages && hiddenCount > 0) {
+			l10n().addL10nSubstitution(boardsBox.addChild("p"), "SelectBoardsPage.HiddenBoards", new String[] { "count", "link" },
+				new HTMLNode[] { HTMLNode.text(hiddenCount), HTMLNode.link(filter.withView(BoardFilter.View.All).getURI()) });
 		}
 
 		boardsBox.addChild("p", "class", "secondary", l10n().getString("SelectBoardsPage.SelectBoardsBox.Text"));
@@ -125,21 +119,40 @@ public class SelectBoardsPage extends WebPageImpl {
 			"SelectBoardsPage.SelectBoardsBox.DeleteEmptyBoardsButton");
 	}
 
+	private List<BoardListEntry> readBoards() {
+		final List<BoardListEntry> result = new ArrayList<BoardListEntry>();
+		final MessageManager messageManager = mFreetalk.getMessageManager();
+		synchronized(messageManager) {
+			final Map<String, SubscribedBoard> subscriptions = new HashMap<String, SubscribedBoard>();
+			for(final SubscribedBoard board : messageManager.subscribedBoardIteratorSortedByName(mOwnIdentity))
+				subscriptions.put(board.getName(), board);
+
+			for(final Board board : messageManager.boardIteratorSortedByName()) {
+				final SubscribedBoard subscription = subscriptions.get(board.getName());
+				result.add(subscription != null ? BoardListEntry.ofSubscribed(board, subscription, mOwnIdentity)
+					: BoardListEntry.ofNotSubscribed(board, messageManager.estimateMessages(board), mOwnIdentity));
+			}
+		}
+		return result;
+	}
+
 	private void addButton(HTMLNode buttonRow, String uri, String formName, String l10nKey) {
 		final HTMLNode form = addFormChild(buttonRow.addChild("div", "class", "button-row-button"), uri, formName);
 		form.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
 		form.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "submit", l10n().getString(l10nKey)});
 	}
 
-	/** Search, which boards to show, and the languages: only those which have boards, not all of the world. */
-	private void makeFilter(HTMLNode parent, BoardFilter filter, SortedMap<String, List<Board>> hierarchies, int subscriptionCount) {
+	/** Search, which boards to show, the languages, only those which have boards, not all of the world, and the order. */
+	private void makeFilter(HTMLNode parent, BoardFilter filter, List<BoardListEntry> allBoards) {
 		// GET, so the result can be bookmarked. It does not change anything, so it needs no form password.
 		final HTMLNode form = parent.addChild("form", new String[] { "class", "action", "method", "role" },
 			new String[] { "filter", getURI(), "get", "search" });
 		if(!filter.mLanguage.isEmpty())
-			form.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "BoardLanguage", filter.mLanguage });
-		if(filter.mView != BoardFilter.View.All)
-			form.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "View", filter.mView.name() });
+			addHiddenInput(form, "BoardLanguage", filter.mLanguage);
+		if(filter.mView != BoardFilter.View.WithMessages)
+			addHiddenInput(form, "View", filter.mView.name());
+		if(filter.mSort != BoardFilter.Sort.Name)
+			addHiddenInput(form, "Sort", filter.mSort.name());
 		form.addChild("label", "for", "Search", l10n().getString("SelectBoardsPage.Search") + " ");
 		form.addChild("input", new String[] { "type", "name", "id", "size", "maxlength", "value" },
 			new String[] { "text", "Search", "Search", "30", "128", filter.mText });
@@ -147,29 +160,46 @@ public class SelectBoardsPage extends WebPageImpl {
 		form.addChild("input", new String[] { "type", "value" }, new String[] { "submit", l10n().getString("SelectBoardsPage.SearchButton") });
 		if(filter.isActive()) {
 			form.addChild("#", " ");
-			form.addChild("a", "href", getURI(), l10n().getString("SelectBoardsPage.ShowAll"));
+			form.addChild("a", "href", getURI(), l10n().getString("SelectBoardsPage.Reset"));
 		}
 
+		// The number at each link is what the user gets with it
 		final HTMLNode views = addFilterLinks(parent, "SelectBoardsPage.View");
 		for(BoardFilter.View view : BoardFilter.View.values()) {
-			String text = l10n().getString("SelectBoardsPage.View." + view);
-			if(view == BoardFilter.View.Subscribed)
-				text += " (" + subscriptionCount + ")";
-			addFilterLink(views, text, filter.withView(view).getURI(), view == filter.mView);
+			final BoardFilter target = filter.withView(view);
+			int count = 0;
+			for(BoardListEntry board : allBoards) {
+				if(target.matchesText(board) && target.matchesLanguage(board) && target.matchesView(board))
+					++count;
+			}
+			addFilterLink(views, l10n().getString("SelectBoardsPage.View." + view) + " (" + count + ")", target.getURI(), view == filter.mView);
 		}
 
 		int count = 0;
-		for(List<Board> boards : hierarchies.values())
-			count += boards.size();
+		final SortedMap<String, Integer> countOfLanguage = new TreeMap<String, Integer>();
+		for(BoardListEntry board : allBoards) {
+			if(filter.matchesText(board) && filter.matchesView(board)) {
+				++count;
+				countOfLanguage.merge(board.mLanguage, 1, Integer::sum);
+			}
+		}
 		final HTMLNode languages = addFilterLinks(parent, "SelectBoardsPage.Language");
 		addFilterLink(languages, l10n().getString("SelectBoardsPage.AllLanguages") + " (" + count + ")", filter.withLanguage("").getURI(),
 			filter.mLanguage.isEmpty());
 		final LanguageNames names = new LanguageNames(l10n());
-		for(Map.Entry<String, List<Board>> hierarchy : hierarchies.entrySet()) {
-			final String language = hierarchy.getKey();
-			addFilterLink(languages, names.get(Board.getAllowedLanguages().get(language)) + " (" + hierarchy.getValue().size() + ")",
-				filter.withLanguage(language).getURI(), language.equals(filter.mLanguage));
+		for(Map.Entry<String, Integer> language : countOfLanguage.entrySet()) {
+			addFilterLink(languages, names.get(Board.getAllowedLanguages().get(language.getKey())) + " (" + language.getValue() + ")",
+				filter.withLanguage(language.getKey()).getURI(), language.getKey().equals(filter.mLanguage));
 		}
+
+		// Not in the header of the table, which small screens do not show
+		final HTMLNode sorts = addFilterLinks(parent, "SelectBoardsPage.Sort");
+		for(BoardFilter.Sort sort : BoardFilter.Sort.values())
+			addFilterLink(sorts, l10n().getString("SelectBoardsPage.Sort." + sort), filter.withSort(sort).getURI(), sort == filter.mSort);
+	}
+
+	private static void addHiddenInput(HTMLNode form, String name, String value) {
+		form.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", name, value });
 	}
 
 	private HTMLNode addFilterLinks(HTMLNode parent, String l10nKey) {
@@ -186,9 +216,8 @@ public class SelectBoardsPage extends WebPageImpl {
 			link.addAttribute("aria-current", "true");
 	}
 
-	/** Like the list of newsgroups of a newsreader: Each hierarchy has its own heading. */
-	private void makeBoardsTable(HTMLNode parent, BoardFilter filter, SortedMap<String, List<Board>> hierarchies,
-			Map<String, SubscribedBoard> subscriptions) {
+	/** Like the list of newsgroups of a newsreader: Each hierarchy has its own heading, if the boards are sorted by name. */
+	private void makeBoardsTable(HTMLNode parent, BoardFilter filter, List<BoardListEntry> boards) {
 		final String messagesHeader = l10n().getString("SelectBoardsPage.BoardTableHeader.Messages");
 		final String latestHeader = l10n().getString("SelectBoardsPage.BoardTableHeader.LatestMessage");
 
@@ -200,65 +229,59 @@ public class SelectBoardsPage extends WebPageImpl {
 		header.addChild("th", "class", "action-cell", l10n().getString("SelectBoardsPage.BoardTableHeader.Subscribe"));
 
 		final LanguageNames names = new LanguageNames(l10n());
-		for(Map.Entry<String, List<Board>> hierarchy : hierarchies.entrySet()) {
-			final HTMLNode body = table.addChild("tbody");
-			body.addChild("tr", "class", "group-row").addChild("th", new String[] { "colspan", "scope" }, new String[] { "4", "rowgroup" },
-				hierarchy.getKey() + ".* \u2013 " + names.get(Board.getAllowedLanguages().get(hierarchy.getKey())));
-
-			for(Board board : hierarchy.getValue())
-				addBoardRow(body, filter, board, subscriptions.get(board.getName()), messagesHeader, latestHeader);
+		HTMLNode body = null;
+		String hierarchy = null;
+		for(BoardListEntry board : boards) {
+			if(body == null || filter.mSort == BoardFilter.Sort.Name && !board.mLanguage.equals(hierarchy)) {
+				hierarchy = board.mLanguage;
+				body = table.addChild("tbody");
+				if(filter.mSort == BoardFilter.Sort.Name) {
+					body.addChild("tr", "class", "group-row").addChild("th", new String[] { "colspan", "scope" }, new String[] { "4", "rowgroup" },
+						hierarchy + ".* \u2013 " + names.get(Board.getAllowedLanguages().get(hierarchy)));
+				}
+			}
+			addBoardRow(body, filter, board, messagesHeader, latestHeader);
 		}
 	}
 
-	/** @param subscription Null if the board is not subscribed. */
-	private void addBoardRow(HTMLNode body, BoardFilter filter, Board board, SubscribedBoard subscription, String messagesHeader, String latestHeader) {
-		final HTMLNode row = body.addChild("tr", "id", board.getName());
+	private void addBoardRow(HTMLNode body, BoardFilter filter, BoardListEntry board, String messagesHeader, String latestHeader) {
+		final HTMLNode row = body.addChild("tr", "id", board.mName);
 
 		final HTMLNode nameCell = row.addChild("td", "class", "main-cell");
-		if(subscription != null && subscription.getUnreadMessageCount() > 0) {
+		if(board.mHasUnreadMessages) {
 			addUnreadMarker(nameCell, l10n());
 			nameCell.addChild("#", " ");
 		}
-		nameCell.addChild("a", new String[] { "class", "href", "title" }, new String[] { subscription != null ? "name subscribed" : "name",
-			subscription != null ? BoardPage.getURI(board) : NotFetchedMessagesPage.getURI(board),
-			l10n().getString("SelectBoardsPage.BoardTableHeader.FirstSeen") + ": " + formatDate(board.getFirstSeenDate()) }, board.getName());
-		final String description = board.getDescription(mOwnIdentity);
-		if(description != null && !description.isEmpty())
-			nameCell.addChild("div", "class", "secondary", description);
+		nameCell.addChild("a", new String[] { "class", "href", "title" }, new String[] { board.mHasUnreadMessages ? "name unread" : "name",
+			board.mIsSubscribed ? BoardPage.getURI(board.mName) : NotFetchedMessagesPage.getURI(board.mName),
+			l10n().getString("SelectBoardsPage.BoardTableHeader.FirstSeen") + ": " + formatDate(board.mFirstSeen) }, board.mName);
+		if(board.mDescription != null && !board.mDescription.isEmpty())
+			nameCell.addChild("div", "class", "secondary", board.mDescription);
 
 		final HTMLNode messagesCell = setColumnLabel(row.addChild("td", "class", "number-cell"), messagesHeader);
-		final HTMLNode latestCell = setColumnLabel(row.addChild("td", "class", "date-cell"), latestHeader);
-		if(subscription != null) {
-			messagesCell.addChild("#", Integer.toString(subscription.messageCount()));
-			try {
-				addDate(latestCell, subscription.getLatestMessage().getMessageDate());
-			} catch(NoSuchMessageException e) {
-				latestCell.addChild("#", "\u2013");
-			}
-		} else {
-			// The messages of the board are not downloaded, only the message lists tell about them.
-			final MessageManager.BoardEstimate estimate = mFreetalk.getMessageManager().estimateMessages(board);
-			messagesCell.addChild("#", estimate.mAvailableCount > 0
-				? l10n().getString("Common.EstimationPrefix") + " " + estimate.mAvailableCount : "0");
-			final int lostCount = estimate.mKnownCount - estimate.mAvailableCount;
-			if(lostCount > 0) {
-				messagesCell.addChild("#", " ");
-				messagesCell.addChild("span", "class", "secondary",
-					l10n().getString("SelectBoardsPage.LostMessages", "count", Integer.toString(lostCount)));
-			}
-			if(estimate.mNewestDate != null)
-				addDay(latestCell, estimate.mNewestDate);
-			else
-				latestCell.addChild("#", "\u2013");
+		messagesCell.addChild("#", (board.mIsSubscribed || board.mMessageCount == 0 ? "" : l10n().getString("Common.EstimationPrefix") + " ")
+			+ board.mMessageCount);
+		if(board.mLostCount > 0) {
+			messagesCell.addChild("#", " ");
+			messagesCell.addChild("span", "class", "secondary",
+				l10n().getString("SelectBoardsPage.LostMessages", "count", Integer.toString(board.mLostCount)));
 		}
 
-		final String action = subscription != null ? "Unsubscribe" : "Subscribe";
-		final HTMLNode form = addFormChild(row.addChild("td", "class", "action-cell"), filter.getURI() + "#" + board.getName(), action);
+		final HTMLNode latestCell = setColumnLabel(row.addChild("td", "class", "date-cell"), latestHeader);
+		if(board.mLatestMessage == null)
+			latestCell.addChild("#", "\u2013");
+		else if(board.mIsSubscribed)
+			addDate(latestCell, board.mLatestMessage);
+		else
+			addDay(latestCell, board.mLatestMessage);
+
+		final String action = board.mIsSubscribed ? "Unsubscribe" : "Subscribe";
+		final HTMLNode form = addFormChild(row.addChild("td", "class", "action-cell"), filter.getURI() + "#" + board.mName, action);
 		form.addChild("input", new String[] {"type", "name", "value"}, new String[] { "hidden", "OwnIdentityID", mOwnIdentity.getID()});
-		form.addChild("input", new String[] {"type", "name", "value"}, new String[] { "hidden", "BoardName", board.getName()});
+		form.addChild("input", new String[] {"type", "name", "value"}, new String[] { "hidden", "BoardName", board.mName});
 		// The label contains the name of the board for screen readers, which can list the buttons of a page
 		final String text = l10n().getString("SelectBoardsPage.BoardTable." + action + "Button");
-		form.addChild("input", new String[] {"type", "name", "value", "aria-label"}, new String[] { "submit", action, text, text + ": " + board.getName() });
+		form.addChild("input", new String[] {"type", "name", "value", "aria-label"}, new String[] { "submit", action, text, text + ": " + board.mName });
 	}
 
 	private void makeBreadcrumbs() {

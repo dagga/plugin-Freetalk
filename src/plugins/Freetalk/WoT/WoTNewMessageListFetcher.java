@@ -203,6 +203,9 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		private String mIdentityID;
 
 
+		/** Only for the database, which sets the fields. */
+		protected FetcherCommand() { }
+
 		protected FetcherCommand(String myIdentityID) {
 			mIdentityID = myIdentityID;
 		}
@@ -231,6 +234,9 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 	@IndexedClass
 	public static final class StartFetchCommand extends FetcherCommand {
 
+		/** Only for the database, which sets the fields. */
+		private StartFetchCommand() { }
+
 		protected StartFetchCommand(WoTIdentity identity) {
 			super(identity.getID());
 		}
@@ -244,6 +250,9 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 	@IndexedClass
 	public static final class AbortFetchCommand extends FetcherCommand {
 
+		/** Only for the database, which sets the fields. */
+		private AbortFetchCommand() { }
+
 		protected AbortFetchCommand(WoTIdentity identity) {
 			super(identity.getID());
 		}
@@ -252,6 +261,9 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 	
 	@IndexedClass
 	public static final class UpdateEditionHintCommand extends FetcherCommand {
+
+		/** Only for the database, which sets the fields. */
+		private UpdateEditionHintCommand() { }
 
 		protected UpdateEditionHintCommand(WoTIdentity identity) {
 			super(identity.getID());

@@ -59,6 +59,9 @@ public class WoTIdentity extends Persistent implements Identity {
 
 
 	// TODO: Remove ID parameter and compute the ID from the URI
+	/** Only for the database, which sets the fields. */
+	protected WoTIdentity() { }
+
 	public WoTIdentity(String myID, FreenetURI myRequestURI, String myNickname) {
 		if(myID == null) throw new IllegalArgumentException("ID == null");
 		if(myID.length() == 0) throw new IllegalArgumentException("ID.length() == 0");

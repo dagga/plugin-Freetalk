@@ -149,6 +149,9 @@ public abstract class Message extends Persistent {
 		
 		// TODO: Maybe store some hashes.
 		
+		/** Only for the database, which sets the fields. */
+		private Attachment() { }
+
 		public Attachment(FreenetURI myURI, MimeType myMIMEType, long mySize) {
 			if(myURI == null)
 				throw new IllegalArgumentException("URI is null");
@@ -377,6 +380,9 @@ public abstract class Message extends Persistent {
 		}
 	}
 
+
+	/** Only for the database, which sets the fields. */
+	protected Message() { }
 
 	protected Message(Freetalk myFreetalk, MessageURI newURI, FreenetURI newFreenetURI, MessageID newID, MessageList newMessageList, MessageURI newThreadURI, MessageURI newParentURI, Set<Board> newBoards, Board newReplyToBoard, Identity newAuthor, String newTitle, Date newDate, String newText, List<Attachment> newAttachments) throws InvalidParameterException {
 		initializeTransient(myFreetalk);

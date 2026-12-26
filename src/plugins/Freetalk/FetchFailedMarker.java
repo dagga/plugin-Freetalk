@@ -47,6 +47,9 @@ public class FetchFailedMarker extends Persistent {
 	private boolean mRetryAllowedNow;
 
 
+	/** Only for the database, which sets the fields. */
+	protected FetchFailedMarker() { }
+
 	public FetchFailedMarker(Reason myReason, Date myDate, Date myDateOfNextRetry) {
 		if(myReason == null) throw new NullPointerException();
 		if(myDate == null) throw new NullPointerException();

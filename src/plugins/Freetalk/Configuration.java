@@ -84,6 +84,9 @@ public final class Configuration extends Persistent {
 	}
 	
 
+	/** Only for the database, which sets the fields. */
+	private Configuration() { }
+
 	/**
 	 * Creates a new Config object and stores the default values in it.
 	 */

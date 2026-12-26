@@ -37,6 +37,9 @@ public final class WoTMessageURI extends MessageURI implements Cloneable {
 	private String mFreenetURI;
 	private String mMessageID;
 
+	/** Only for the database, which sets the fields. */
+	private WoTMessageURI() { }
+
 	public WoTMessageURI(FreenetURI myFreenetURI, MessageID myMessageID) {
 		if(myFreenetURI == null)
 			throw new IllegalArgumentException("Trying to create a WoTMessageURI without a FreenetURI.");

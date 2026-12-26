@@ -19,6 +19,9 @@ import freenet.keys.FreenetURI;
 //@IndexedField // I can't think of any query which would need to get all WoTMessageList objects.
 public final class WoTMessageList extends MessageList {
 
+	/** Only for the database, which sets the fields. */
+	private WoTMessageList() { }
+
 	public WoTMessageList(Freetalk myFreetalk, Identity myAuthor, FreenetURI myURI, List<MessageReference> newMessages) throws InvalidParameterException,
 			NoSuchIdentityException {
 		super(myFreetalk, myAuthor, myURI, newMessages);

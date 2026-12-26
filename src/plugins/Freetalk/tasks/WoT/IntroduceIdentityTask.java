@@ -56,6 +56,9 @@ public class IntroduceIdentityTask extends OwnMessageTask {
 	 */
 	private transient Integer mTrusterCount = null;
 
+	/** Only for the database, which sets the fields. */
+	private IntroduceIdentityTask() { }
+
 	public IntroduceIdentityTask(WoTOwnIdentity myOwner) {
 		super(myOwner);
 		

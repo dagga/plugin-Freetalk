@@ -61,7 +61,8 @@ public final class SubscribeToDefaultBoardsTaskTest extends DatabaseBasedTest {
 		messageManager.subscribeToStartBoards(identity, "fra");
 		messageManager.subscribeToStartBoards(identity, "deu");
 		messageManager.subscribeToStartBoards(identity, "deu"); // Again
-		assertEquals(Arrays.asList("deu.freenet", "deu.test", "fra.accueil", "fra.test", "mul.test"), getSubscriptions(identity));
+		assertEquals(Arrays.asList("deu.freenet", "deu.test", "eng.freenet", "eng.freenet.freetalk", "fra.accueil", "fra.test", "mul.test"),
+			getSubscriptions(identity));
 		assertFalse(messageManager.hasMessagesInSubscribedBoards(identity));
 	}
 

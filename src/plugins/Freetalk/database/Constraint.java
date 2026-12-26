@@ -6,7 +6,7 @@ package plugins.Freetalk.database;
 /** A constraint of a {@link Query}. Without calling any of the functions: The field equals the value. */
 public interface Constraint {
 
-	/** The field refers to the given object itself, or is null if the given object is null. */
+	/** The field refers to the given object itself, which must be stored, or is null if the given object is null. */
 	Constraint identity();
 
 	/** The value of the field is greater than the given one. False if the field is null. */
@@ -15,7 +15,7 @@ public interface Constraint {
 	/** The value of the field is smaller than the given one. False if the field is null. */
 	Constraint smaller();
 
-	/** Inverts the constraint: greater().not() means smaller or equal, or null. */
+	/** Inverts the constraint: greater().not() means smaller or equal, or null. For smaller().not() it is undefined whether null matches. */
 	Constraint not();
 
 }

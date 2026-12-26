@@ -17,12 +17,13 @@ import plugins.Freetalk.database.Database;
 import freenet.crypt.DummyRandomSource;
 
 /**
- * A JUnit <code>TestCase</code> which opens a db4o database in setUp() and closes it in tearDown().
+ * A JUnit <code>TestCase</code> which opens a database in setUp() and closes it in tearDown().
  * The filename of the database is chosen as the name of the test function currently run plus a
  * random number, and the file is deleted after the database has been closed.
  * When setting up the test, it is assured that the database file does not exist.
  * 
  * The database can be accessed through the member variable <code>db</code>.
+ * The library which stores it is chosen in {@link #openFreetalk(String)} only.
  * 
  * You have to call super.setUp() and super.tearDown() if you override one of those methods.
  * 
@@ -54,6 +55,20 @@ public abstract class DatabaseBasedTest extends TestCase {
 	}
 
 	/**
+	 * Creates the Freetalk of the test, which opens the database, and creates the database if it does not exist. All instances which use
+	 * the database of the test are created here: Override this, and {@link #getDatabaseFiles()}, to run a test with a different
+	 * implementation of {@link Database}.
+	 */
+	protected Freetalk openFreetalk(String databaseFilename) {
+		return new Freetalk(databaseFilename);
+	}
+
+	/** @return The files in which the database is stored: They must not exist before the test, and are deleted after it. */
+	protected File[] getDatabaseFiles() {
+		return new File[] { new File(getDatabaseFilename()) };
+	}
+
+	/**
 	 * You have to call super.setUp() if you override this method.
 	 */
 	@Override protected void setUp() throws Exception {
@@ -67,12 +82,13 @@ public abstract class DatabaseBasedTest extends TestCase {
 		// with the same seed will not cause collision with the file of the last run.
 		mDatabaseFilename = getName() + abs(new Random().nextLong()) + ".db4o";
 		
-		File databaseFile = new File(getDatabaseFilename());
-		if(databaseFile.exists())
-			throw new RuntimeException("Database file exists already: " + databaseFile);
-		databaseFile.deleteOnExit(); // Safeguard against tearDown() not being called.
+		for(File databaseFile : getDatabaseFiles()) {
+			if(databaseFile.exists())
+				throw new RuntimeException("Database file exists already: " + databaseFile);
+			databaseFile.deleteOnExit(); // Safeguard against tearDown() not being called.
+		}
 
-		mFreetalk = new Freetalk(getDatabaseFilename()); 
+		mFreetalk = openFreetalk(getDatabaseFilename());
 		db = mFreetalk.getDatabase();
 		
 		// Test if the developer has correctly configured his test launcher to set the
@@ -95,7 +111,8 @@ public abstract class DatabaseBasedTest extends TestCase {
 		
 		db.close();
 		db = null;
-		new File(getDatabaseFilename()).delete(); // Also done by Java's deleteOnExit() via setUp()
+		for(File databaseFile : getDatabaseFiles())
+			databaseFile.delete(); // Also done by Java's deleteOnExit() via setUp()
 	}
 
 	/**
@@ -104,7 +121,7 @@ public abstract class DatabaseBasedTest extends TestCase {
 	 */
 	protected void reopenDatabase() {
 		db.close();
-		mFreetalk = new Freetalk(getDatabaseFilename());
+		mFreetalk = openFreetalk(getDatabaseFilename());
 		db = mFreetalk.getDatabase();
 	}
 

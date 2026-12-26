@@ -4,6 +4,7 @@
 package plugins.Freetalk;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
@@ -40,6 +41,7 @@ import plugins.Freetalk.exceptions.NoSuchObjectException;
 import plugins.Freetalk.tasks.NewBoardTask;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 import plugins.Freetalk.tasks.SubscribeToAllBoardsTask;
+import plugins.Freetalk.tasks.SubscribeToDefaultBoardsTask;
 
 import plugins.Freetalk.database.Database;
 import plugins.Freetalk.database.ObjectSet;
@@ -506,14 +508,13 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	 * Called by the IdentityManager after a new Identity has been stored to the database and before committing the transaction.
 	 * The IdentityManager and PersistentTaskManager are locked when this function is called.
 	 * 
-	 * Creates a SubscribeToAllBoardsTask for the identity if auto-subscription to boards is enabled.
+	 * Creates a task which subscribes the identity to all boards if auto-subscription to boards is enabled, otherwise to {@link #DEFAULT_SUBSCRIPTIONS}.
 	 */
 	@Override public void onNewOwnIdentityAdded(OwnIdentity identity) {
-		if(identity.wantsAutoSubscribeToNewBoards()) {
-			// We cannot subscribe to the boards here because we lack the lock to the MessageManager
-			mFreetalk.getTaskManager().storeTaskWithoutCommit(new SubscribeToAllBoardsTask(identity));
-			mFreetalk.getTaskManager().processTasksSoon();
-		}
+		// We cannot subscribe to the boards here because we lack the lock to the MessageManager
+		mFreetalk.getTaskManager().storeTaskWithoutCommit(identity.wantsAutoSubscribeToNewBoards() ? new SubscribeToAllBoardsTask(identity)
+			: new SubscribeToDefaultBoardsTask(identity));
+		mFreetalk.getTaskManager().processTasksSoon();
 	}
 	
 	/**
@@ -1918,6 +1919,59 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	}
 
 	/**
+	 * Messages older than this which were never fetched are considered lost: Freenet drops data which nobody requests. Of 443 messages
+	 * from 2011 to 2014 in subscribed boards of a real node none could be fetched.
+	 */
+	public static final long AGE_OF_LOST_MESSAGES = 2 * 365 * 24 * 60 * 60 * 1000L;
+
+	/** What the message lists tell about the messages of a board which nobody has subscribed, so they are not downloaded. */
+	public static final class BoardEstimate {
+		/** All messages which message lists contain. */
+		public final int mKnownCount;
+		/** Those which can probably be read after subscribing: Not older than {@link #AGE_OF_LOST_MESSAGES}, and no fetch of them failed. */
+		public final int mAvailableCount;
+		/** The date of the newest known message, available or not: It shows whether the board is in use. Null if there is none. */
+		public final Date mNewestDate;
+
+		BoardEstimate(int knownCount, int availableCount, Date newestDate) {
+			mKnownCount = knownCount;
+			mAvailableCount = availableCount;
+			mNewestDate = newestDate;
+		}
+	}
+
+	/**
+	 * Computed when it is needed, not stored: If a message which was lost can be fetched after all, it is counted again.
+	 */
+	public synchronized BoardEstimate estimateMessages(final Board board) {
+		final Query query = db.query();
+		query.constrain(MessageList.MessageReference.class);
+		query.constrain(OwnMessageList.OwnMessageReference.class).not();
+		query.descend("mBoard").constrain(board).identity();
+		query.descend("mDate").orderDescending();
+		final ObjectSet<MessageList.MessageReference> references = new Persistent.InitializingObjectSet<MessageList.MessageReference>(mFreetalk, query);
+
+		final long now = CurrentTimeUTC.getInMillis();
+		// The date is from the message list, so it can be wrong. Message lists have only the day, which may have begun elsewhere already
+		final long latestPossible = now + 24 * 60 * 60 * 1000L;
+		int available = 0;
+		Date newest = null;
+		for(MessageList.MessageReference reference : references) {
+			final Date date = reference.getDate();
+			if(newest == null && date.getTime() <= latestPossible)
+				newest = date;
+			if(date.getTime() < now - AGE_OF_LOST_MESSAGES)
+				break; // The others are older
+			try {
+				getMessageFetchFailedMarker(reference);
+			} catch(NoSuchFetchFailedMarkerException e) {
+				++available;
+			}
+		}
+		return new BoardEstimate(references.size(), available, newest);
+	}
+
+	/**
 	 * Gets all downloadable messages for the given board and sorts them descending by date.
 	 * The date here is NOT the date specified by the author but the date when we got to know about the message.
 	 */
@@ -2113,6 +2167,41 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		}
 	}
 	
+	/**
+	 * New own identities are subscribed to them, see {@link SubscribeToDefaultBoardsTask}: a place to try writing, and the boards about
+	 * Freenet and Freetalk. They are in use, so there is something to read, and part of the {@link #DEFAULT_BOARDS}.
+	 */
+	public static final List<String> DEFAULT_SUBSCRIPTIONS = Collections.unmodifiableList(Arrays.asList("mul.test", "eng.freenet", "eng.freenet.freetalk"));
+
+	/**
+	 * The boards with which somebody who reads the given language can start: the one where new users are welcome, and one for trying to write.
+	 *
+	 * Most languages use "freenet" for all topics, see the boards which exist on the network. No new names are invented here: They would
+	 * split the few messages among even more boards.
+	 *
+	 * @param language The first part of the name of a board, for example "fra".
+	 */
+	public static List<String> getStartBoards(String language) {
+		return Arrays.asList(language + (language.equals("fra") ? ".accueil" : ".freenet"), language + ".test");
+	}
+
+	/** Subscribes the identity to the {@link #getStartBoards(String)}, and creates those which are not known yet. */
+	public synchronized void subscribeToStartBoards(OwnIdentity identity, String language) throws Exception {
+		for(String name : getStartBoards(language)) {
+			getOrCreateBoard(name);
+			subscribeToBoard(identity, name); // Does not throw if the subscription exists
+		}
+	}
+
+	/** @return True if a board to which the identity is subscribed has a message. */
+	public synchronized boolean hasMessagesInSubscribedBoards(OwnIdentity identity) {
+		for(SubscribedBoard board : subscribedBoardIteratorSortedByName(identity)) {
+			if(board.messageCount() > 0)
+				return true;
+		}
+		return false;
+	}
+
 	/**
 	 * A list of boards which is automatically created in new Freetalk databases.
 	 * The goal of this list is:

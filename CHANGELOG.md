@@ -50,6 +50,7 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 - **Identities:** the page listed all known identities at once, several thousands. It shows 50 per page, with the number
   of messages and the date of the latest one. It can be searched and sorted, and begins with those which wrote messages
   (#175).
+- **Statistics:** the version of Freetalk is at the top, too.
 - **Statistics:** charts show the messages per month, the state of the known messages, and the authors and boards with
   the most messages (#175).
 - **Thread:** each message has a line with its title, date and number, for example #3, which is a link to

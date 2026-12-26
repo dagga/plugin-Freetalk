@@ -407,13 +407,7 @@ public final class ThreadPage extends WebPageImpl {
 	}
 
 	private void addAuthorNode(HTMLNode authorNode, WoTIdentity author) {
-
-		authorNode.addChild("a", new String[] { "class", "href", "title" },
-				new String[] { "identity-link", Freetalk.WOT_PLUGIN_URI + "/ShowIdentity?id=" + author.getID(), "Web of Trust Page" })
-				.addChild("abbr", new String[] { "title" }, new String[] { author.getID() })
-				.addChild("span", "class", "name", author.getShortestUniqueName());
-		
-        authorNode.addChild("br");
+		addAvatarAndName(authorNode, author.getID(), author.getShortestUniqueName());
         authorNode.addChild("#", l10n().getString("ThreadPage.Author.Posts") + ": " + mFreetalk.getMessageManager().getMessagesBy(author).size());
         authorNode.addChild("br");
         authorNode.addChild("#", l10n().getString("ThreadPage.Author.TrustersCount") + ": ");
@@ -480,10 +474,17 @@ public final class ThreadPage extends WebPageImpl {
 	        
 	        authorNode.addChild("#", l10n().getString("Common.WebOfTrust.Score") + ": "+ txtScore);
         }
-        
-        authorNode.addChild("br");
-        authorNode.addChild("div", "class", "identicon").addChild("img", new String[] { "src", "width", "height" }, new String[] { Freetalk.WOT_PLUGIN_URI + "/GetIdenticon?identity=" + author.getID(), "128", "128"});
     }
+
+	/** Adds the small picture of an identity, and beside it the name with a link to the page of the identity. */
+	static void addAvatarAndName(HTMLNode authorNode, String identityID, String name) {
+		final HTMLNode line = authorNode.addChild("div", "class", "avatar-and-name");
+		Avatar.addTo(line, identityID);
+		line.addChild("a", new String[] { "class", "href", "title" },
+			new String[] { "identity-link", Freetalk.WOT_PLUGIN_URI + "/ShowIdentity?id=" + identityID, "Web of Trust Page" })
+			.addChild("abbr", "title", identityID)
+			.addChild("span", "class", "name", name);
+	}
 
 	/**
 	 * Shows the given message.

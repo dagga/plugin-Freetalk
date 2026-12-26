@@ -330,9 +330,43 @@
 	min-width: 0; /* Long lines of the text wrap instead of widening the page */
 }
 
-.freetalk .post .identicon img {
-	max-width: 100%;
-	height: auto;
+/* The small picture of the author on the left, the name beside it. Long names wrap. */
+.freetalk .author .avatar-and-name {
+	display: flex;
+	align-items: center;
+	margin-bottom: 0.3em;
+}
+
+/* See Avatar.java. 5 cells of 4 pixels, and the border */
+.freetalk .avatar {
+	flex: none;
+	box-sizing: border-box;
+	width: 30px;
+	height: 30px;
+	margin-right: 0.5em;
+	padding: 5px;
+	border-radius: 4px;
+	background: rgba(128, 128, 128, 0.15);
+	shape-rendering: crispEdges;
+}
+
+/* All with the same brightness: visible on light and on dark themes */
+.freetalk .avatar-0 { fill: #be5f5f; }
+.freetalk .avatar-1 { fill: #398a61; }
+.freetalk .avatar-2 { fill: #b953b9; }
+.freetalk .avatar-3 { fill: #5f8737; }
+.freetalk .avatar-4 { fill: #7373c6; }
+.freetalk .avatar-5 { fill: #a27242; }
+.freetalk .avatar-6 { fill: #378787; }
+.freetalk .avatar-7 { fill: #bc5b8b; }
+.freetalk .avatar-8 { fill: #398c39; }
+.freetalk .avatar-9 { fill: #9468c1; }
+.freetalk .avatar-10 { fill: #7f7f34; }
+.freetalk .avatar-11 { fill: #4a7fb5; }
+
+.freetalk .author .avatar-and-name .identity-link {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 @media (max-width: 40em) {
@@ -341,23 +375,11 @@
 	}
 
 	.freetalk .post > .author {
-		position: relative;
 		min-width: 0;
 		border-right-style: none;
 		border-bottom-style: solid;
 		border-bottom-width: 1px;
 		border-bottom-color: rgba(128, 128, 128, 0.5);
-	}
-
-	/* Beside the trust values, there is room */
-	.freetalk .post .identicon {
-		position: absolute;
-		top: 0.4em;
-		right: 0.4em;
-	}
-
-	.freetalk .post .identicon img {
-		width: 64px;
 	}
 }
 

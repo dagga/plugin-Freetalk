@@ -5,7 +5,9 @@ import static org.junit.Assert.*;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.io.File;
 import java.io.IOException;
@@ -54,6 +56,24 @@ public final class ThreadPageTest {
 	@Test public void testCycle() {
 		assertEquals(Arrays.asList(0, 1),
 			order(Arrays.asList("a", "b"), Arrays.asList("b", "a")));
+	}
+
+	/** A long chain in which each reply is dated before its parent, which a stranger can make: it does not overflow the stack. */
+	@Test public void testLongChain() {
+		final int size = 100000;
+		final List<String> ids = new ArrayList<String>(), parentIDs = new ArrayList<String>();
+		final List<Integer> expected = new ArrayList<Integer>();
+		for(int i = 0; i < size; ++i) {
+			ids.add("m" + i);
+			parentIDs.add(i < size - 1 ? "m" + (i + 1) : "thread");
+			expected.add(size - 1 - i);
+		}
+		assertEquals(expected, order(ids, parentIDs));
+
+		// The same as a cycle
+		parentIDs.set(size - 1, "m0");
+		Collections.reverse(expected);
+		assertEquals(expected, order(ids, parentIDs));
 	}
 
 	/** Renders a message text like the thread page does, in a td as there, for a viewer who does not want images. */

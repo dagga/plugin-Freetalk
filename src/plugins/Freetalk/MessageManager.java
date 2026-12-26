@@ -4,6 +4,7 @@
 package plugins.Freetalk;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
@@ -40,6 +41,7 @@ import plugins.Freetalk.exceptions.NoSuchObjectException;
 import plugins.Freetalk.tasks.NewBoardTask;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 import plugins.Freetalk.tasks.SubscribeToAllBoardsTask;
+import plugins.Freetalk.tasks.SubscribeToDefaultBoardsTask;
 
 import plugins.Freetalk.database.Database;
 import plugins.Freetalk.database.ObjectSet;
@@ -309,6 +311,7 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		return unsentCount;
 	}
 	
+	/** Counts the messages without the {@link OwnMessage}s. */
 	public synchronized int countMessages() {
 		final Query q = db.query();
 		q.constrain(Message.class);
@@ -316,6 +319,21 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		return q.execute().size() - countOwnMessages();
 	}
 	
+	/** Counts all downloaded messages, not those of the class {@link OwnMessage}, as {@link #getMessagesBy(Identity)}. */
+	public synchronized MessageStatistics getMessageStatistics() {
+		final Query query = db.query();
+		query.constrain(Message.class);
+		query.constrain(OwnMessage.class).not();
+		final MessageStatistics result = new MessageStatistics();
+		for(Message message : new Persistent.InitializingObjectSet<Message>(mFreetalk, query)) {
+			final List<String> boards = new ArrayList<String>();
+			for(Board board : message.getBoards())
+				boards.add(board.getName());
+			result.add(message.getAuthor().getID(), message.getDate(), boards);
+		}
+		return result;
+	}
+
 	public synchronized int countOwnMessages() {
 		final Query q = db.query();
 		q.constrain(OwnMessage.class);
@@ -506,14 +524,13 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	 * Called by the IdentityManager after a new Identity has been stored to the database and before committing the transaction.
 	 * The IdentityManager and PersistentTaskManager are locked when this function is called.
 	 * 
-	 * Creates a SubscribeToAllBoardsTask for the identity if auto-subscription to boards is enabled.
+	 * Creates a task which subscribes the identity to all boards if auto-subscription to boards is enabled, otherwise to {@link #DEFAULT_SUBSCRIPTIONS}.
 	 */
 	@Override public void onNewOwnIdentityAdded(OwnIdentity identity) {
-		if(identity.wantsAutoSubscribeToNewBoards()) {
-			// We cannot subscribe to the boards here because we lack the lock to the MessageManager
-			mFreetalk.getTaskManager().storeTaskWithoutCommit(new SubscribeToAllBoardsTask(identity));
-			mFreetalk.getTaskManager().processTasksSoon();
-		}
+		// We cannot subscribe to the boards here because we lack the lock to the MessageManager
+		mFreetalk.getTaskManager().storeTaskWithoutCommit(identity.wantsAutoSubscribeToNewBoards() ? new SubscribeToAllBoardsTask(identity)
+			: new SubscribeToDefaultBoardsTask(identity));
+		mFreetalk.getTaskManager().processTasksSoon();
 	}
 	
 	/**
@@ -2166,6 +2183,41 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		}
 	}
 	
+	/**
+	 * New own identities are subscribed to them, see {@link SubscribeToDefaultBoardsTask}: a place to try writing, and the boards about
+	 * Freenet and Freetalk. They are in use, so there is something to read, and part of the {@link #DEFAULT_BOARDS}.
+	 */
+	public static final List<String> DEFAULT_SUBSCRIPTIONS = Collections.unmodifiableList(Arrays.asList("mul.test", "eng.freenet", "eng.freenet.freetalk"));
+
+	/**
+	 * The boards with which somebody who reads the given language can start: the one where new users are welcome, and one for trying to write.
+	 *
+	 * Most languages use "freenet" for all topics, see the boards which exist on the network. No new names are invented here: They would
+	 * split the few messages among even more boards.
+	 *
+	 * @param language The first part of the name of a board, for example "fra".
+	 */
+	public static List<String> getStartBoards(String language) {
+		return Arrays.asList(language + (language.equals("fra") ? ".accueil" : ".freenet"), language + ".test");
+	}
+
+	/** Subscribes the identity to the {@link #getStartBoards(String)}, and creates those which are not known yet. */
+	public synchronized void subscribeToStartBoards(OwnIdentity identity, String language) throws Exception {
+		for(String name : getStartBoards(language)) {
+			getOrCreateBoard(name);
+			subscribeToBoard(identity, name); // Does not throw if the subscription exists
+		}
+	}
+
+	/** @return True if a board to which the identity is subscribed has a message. */
+	public synchronized boolean hasMessagesInSubscribedBoards(OwnIdentity identity) {
+		for(SubscribedBoard board : subscribedBoardIteratorSortedByName(identity)) {
+			if(board.messageCount() > 0)
+				return true;
+		}
+		return false;
+	}
+
 	/**
 	 * A list of boards which is automatically created in new Freetalk databases.
 	 * The goal of this list is:

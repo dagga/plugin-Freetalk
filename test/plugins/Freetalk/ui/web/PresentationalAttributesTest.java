@@ -52,9 +52,16 @@ public final class PresentationalAttributesTest {
 		final String css = new String(Files.readAllBytes(new File(NoInlineStylesTest.findPages(), "css/freetalk.css").toPath()),
 			StandardCharsets.UTF_8).replace("\r\n", "\n");
 		assertTrue(css.contains(".freetalk col.wide-column {\n\twidth: 100%;\n}"));
-		for(String page : new String[] { "BoardPage.java", "OutboxPage.java", "NotFetchedMessagesPage.java" }) {
+		for(String page : new String[] { "NotFetchedMessagesPage.java" }) {
 			final String code = new String(Files.readAllBytes(new File(NoInlineStylesTest.findPages(), page).toPath()), StandardCharsets.UTF_8);
 			assertTrue(page, code.contains("colgroup.addChild(\"col\", \"class\", \"wide-column\");"));
+		}
+
+		// The other lists have no col, the class of the cells does the same
+		assertTrue(css.contains(".freetalk .list-table .main-cell {\n\twidth: 100%;\n"));
+		for(String page : new String[] { "BoardPage.java", "SelectBoardsPage.java", "OutboxPage.java", "IdentityEditor.java" }) {
+			final String code = new String(Files.readAllBytes(new File(NoInlineStylesTest.findPages(), page).toPath()), StandardCharsets.UTF_8);
+			assertTrue(page, code.contains("header.addChild(\"th\", \"class\", \"main-cell\""));
 		}
 	}
 }

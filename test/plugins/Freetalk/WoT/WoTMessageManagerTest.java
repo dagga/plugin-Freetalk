@@ -540,6 +540,70 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		assertFalse(reopened.getReplyLink(threadID, reply1ID).wasRead());
 	}
 
+	/** A thread is unread if it or one of its replies is unread. The order is the one of all threads: the latest message first. */
+	public void testGetUnreadThreads() throws Exception {
+		final WoTMessage thread0 = createTestMessage(mOwnIdentities[0], null, null);
+		mMessageManager.onMessageReceived(thread0);
+		final WoTMessage thread1 = createTestMessage(mOwnIdentities[1], null, null);
+		mMessageManager.onMessageReceived(thread1);
+		final WoTMessage thread2 = createTestMessage(mOwnIdentities[2], null, null);
+		mMessageManager.onMessageReceived(thread2);
+
+		final SubscribedBoard board = mMessageManager.getSubscription(mOwnIdentities[0], "eng.test");
+		assertEquals(Arrays.asList(thread2.getID(), thread1.getID(), thread0.getID()), getUnreadThreadIDs(board));
+
+		board.getThreadLink(thread0.getID()).markThreadAndRepliesAsReadAndCommit();
+		board.getThreadLink(thread1.getID()).markThreadAndRepliesAsReadAndCommit();
+		assertEquals(Arrays.asList(thread2.getID()), getUnreadThreadIDs(board));
+
+		mMessageManager.onMessageReceived(createTestMessage(mOwnIdentities[1], thread0, thread0.getURI()));
+		assertEquals("A new reply", Arrays.asList(thread0.getID(), thread2.getID()), getUnreadThreadIDs(board));
+	}
+
+	/** All threads and replies are marked, the states are stored, and marking them again stores nothing. */
+	public void testMarkAllThreads() throws Exception {
+		final WoTMessage thread0 = createTestMessage(mOwnIdentities[0], null, null);
+		mMessageManager.onMessageReceived(thread0);
+		mMessageManager.onMessageReceived(createTestMessage(mOwnIdentities[1], thread0, thread0.getURI()));
+		final WoTMessage thread1 = createTestMessage(mOwnIdentities[2], null, null);
+		mMessageManager.onMessageReceived(thread1);
+		final String ownIdentityID = mOwnIdentities[0].getID();
+		final List<String> allThreads = Arrays.asList(thread1.getID(), thread0.getID());
+
+		SubscribedBoard board = mMessageManager.getSubscription(mOwnIdentities[0], "eng.test");
+		assertEquals(3, board.getUnreadMessageCount());
+		board.markAllThreadsAsReadAndCommit();
+		assertEquals(0, board.getUnreadMessageCount());
+
+		reopenDatabase();
+		board = mFreetalk.getMessageManager().getSubscription(mFreetalk.getIdentityManager().getOwnIdentity(ownIdentityID), "eng.test");
+		assertEquals(0, board.getUnreadMessageCount());
+		assertEquals(new ArrayList<String>(), getUnreadThreadIDs(board));
+
+		final int[] updates = { 0 };
+		db.addListener(new DatabaseListener() {
+			@Override public void beforeStore(Object object) {
+				++updates[0];
+			}
+		});
+		board.markAllThreadsAsReadAndCommit();
+		assertEquals("Nothing to change", 0, updates[0]);
+
+		board.markAllThreadsAsUnreadAndCommit();
+		assertEquals(3, updates[0]);
+		assertEquals(3, board.getUnreadMessageCount());
+		assertEquals(allThreads, getUnreadThreadIDs(board));
+	}
+
+	private static List<String> getUnreadThreadIDs(SubscribedBoard board) {
+		final List<String> result = new ArrayList<String>();
+		synchronized(board) {
+			for(BoardThreadLink thread : board.getUnreadThreads())
+				result.add(thread.getThreadID());
+		}
+		return result;
+	}
+
 	/**
 	 * Subscribing while the score of an author is not fetched from WoT yet stores the subscription without the messages, see
 	 * {@link MessageManager#subscribeToBoard(plugins.Freetalk.OwnIdentity, String)}: The processing of the new messages adds all the
@@ -802,6 +866,12 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		
 	}
 	
+	/** An object of a query has no transient fields if the garbage collector removed it from memory since it was stored. */
+	private String getID(MessageList list) {
+		list.initializeTransient(mFreetalk);
+		return list.getID();
+	}
+
 	@SuppressWarnings("unchecked")
 	public void testOnMessageListFetchFailed() {
 		WoTOwnIdentity author = mOwnIdentities[0];
@@ -832,6 +902,7 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		assertEquals(1, markers.size());
 		
 		marker = (MessageListFetchFailedMarker)markers.next();
+		marker.initializeTransient(mFreetalk);
 		
 		assertTrue((CurrentTimeUTC.getInMillis() - marker.getDate().getTime()) < 10 * 1000);
 		assertEquals(marker.getDate().getTime() + MessageManager.MINIMAL_MESSAGELIST_FETCH_RETRY_DELAY, marker.getDateOfNextRetry().getTime());
@@ -841,7 +912,7 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		q.constrain(MessageList.class);
 		messageLists = q.execute();
 		assertEquals(1, messageLists.size());
-		assertEquals(messageLists.next().getID(), marker.getMessageListID());
+		assertEquals(getID(messageLists.next()), marker.getMessageListID());
 		
 		// Now we simulate a retry of the message list fetch
 		
@@ -880,7 +951,7 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		q.constrain(MessageList.class);
 		messageLists = q.execute();
 		assertEquals(1, messageLists.size());
-		assertEquals(messageLists.next().getID(), marker.getMessageListID());
+		assertEquals(getID(messageLists.next()), marker.getMessageListID());
 		
 		// Simulate failure with existing marker and existing ghost message list, i.e. the message list fetcher tried to fetch even though it shouldn't.
 		
@@ -896,6 +967,6 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		q.constrain(MessageList.class);
 		messageLists = q.execute();
 		assertEquals(1, messageLists.size());
-		assertEquals(messageLists.next().getID(), marker.getMessageListID());
+		assertEquals(getID(messageLists.next()), marker.getMessageListID());
 	}
 }

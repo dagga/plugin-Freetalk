@@ -3,7 +3,7 @@
 /* General stuff */
 
 /*
- * A row of buttons, each in its own form: BoardPage, SelectBoardsPage, DeleteEmptyBoardsPage, the rating buttons of ThreadPage. A flex
+ * A row of buttons, each in its own form: BoardPage, SelectBoardsPage, DeleteEmptyBoardsPage, the buttons of a message of ThreadPage. A flex
  * row which wraps on a small screen and stays inside its box, in the order of the HTML, which is also the order of the keyboard focus.
  */
 .freetalk .button-row {
@@ -12,6 +12,11 @@
 	align-items: center;
 	gap: 0.5ex 1ex;
 	margin-bottom: 0.5em;
+}
+
+/* BoardPage: on the left, the other buttons on the right, or below it if there is no room */
+.freetalk .button-row .new-thread-button {
+	margin-right: auto;
 }
 
 .freetalk .button-row form {
@@ -78,16 +83,16 @@
 }
 
 /*
- * BoardPage: the title, OutboxPage: the title, NotFetchedMessagesPage: the URI. The column takes the width which the other columns,
- * whose content does not wrap, leave.
+ * OutboxPage: the title, NotFetchedMessagesPage: the URI. The column takes the width which the other columns, whose content does not
+ * wrap, leave.
  */
 .freetalk col.wide-column {
 	width: 100%;
 }
 
 /*
- * A list, used by SelectBoardsPage: a table with a line below its header, and every second row slightly darker, or lighter on a dark
- * theme. "main-cell" takes the width which the others leave. On a small screen each row is a block, see the end of this file.
+ * A list, used by BoardsPage, SelectBoardsPage and BoardPage: a table with a line below its header, and every second row slightly darker, or
+ * lighter on a dark theme. "main-cell" takes the width which the others leave. On a small screen each row is a block, see the end of this file.
  * Some themes, for example winterfacey, make tables scroll and do not let their text wrap.
  */
 .freetalk .list-table {
@@ -139,8 +144,25 @@
 	white-space: nowrap;
 }
 
-.freetalk .list-table .date-cell, .freetalk .list-table .action-cell {
+.freetalk .list-table .date-cell, .freetalk .list-table .state-cell, .freetalk .list-table .action-cell {
 	white-space: nowrap;
+}
+
+/* A name without spaces wraps, too, instead of making the column wider */
+.freetalk .list-table .author-cell {
+	min-width: 10em;
+	overflow-wrap: anywhere;
+}
+
+/* BoardsPage: the date of the latest message, below it its subject and its author */
+.freetalk .list-table .latest-cell {
+	min-width: 20em;
+	overflow-wrap: anywhere;
+}
+
+/* The author: not cut after "by" */
+.freetalk .list-table .latest-cell .secondary {
+	display: inline-block;
 }
 
 .freetalk .list-table form, .freetalk .list-table form div {
@@ -152,7 +174,7 @@
 	font-size: 1.05em;
 }
 
-.freetalk .list-table .name.unread {
+.freetalk .list-table .unread {
 	font-weight: bold;
 }
 
@@ -161,10 +183,137 @@
 	color: rgb(224, 112, 0);
 }
 
+/* The marker is small: The link around it is larger, without moving the text */
+.freetalk .list-table .first-unread {
+	padding: 0.4em;
+	margin: -0.4em;
+	text-decoration: none;
+}
+
 /* Text which is less important than the text beside it */
 .freetalk .secondary {
 	font-size: 0.9em;
 	opacity: 0.8;
+}
+
+/* StatisticsPage. Some themes make every second row darker, which disturbs the bars. */
+.freetalk .numbers-table, .freetalk .bar-chart {
+	border-collapse: collapse;
+}
+
+.freetalk .numbers-table tr, .freetalk .numbers-table tr > *, .freetalk .bar-chart tr, .freetalk .bar-chart tr > *,
+.freetalk .month-chart tr, .freetalk .month-chart tr > * {
+	background: transparent;
+}
+
+.freetalk .numbers-table th, .freetalk .bar-chart th {
+	padding: 0.15em 1em 0.15em 0;
+	font-weight: normal;
+	text-align: left;
+}
+
+.freetalk .numbers-table .number-cell, .freetalk .bar-chart .number-cell, .freetalk .month-chart .number-cell {
+	padding: 0.15em 0.6em;
+	text-align: right;
+}
+
+/* See Charts.java. One colour: The labels tell what a bar is. It is visible on light and dark themes. */
+.freetalk .bar {
+	display: block;
+	fill: #3b82d0;
+}
+
+.freetalk .bar-chart {
+	width: 100%;
+	max-width: 50em;
+	margin-top: 1.5em;
+}
+
+.freetalk .bar-chart caption, .freetalk .month-chart figcaption {
+	margin-bottom: 0.4em;
+	font-weight: bold;
+	text-align: left;
+}
+
+.freetalk .bar-chart thead th {
+	font-size: 0.9em;
+	opacity: 0.8;
+}
+
+.freetalk .bar-chart tbody th {
+	overflow-wrap: break-word;
+}
+
+.freetalk .bar-chart .bar-cell {
+	width: 70%;
+	padding: 0.15em 0;
+}
+
+.freetalk .bar-chart .bar {
+	width: 100%;
+	height: 0.9em;
+}
+
+.freetalk .month-chart {
+	max-width: 50em;
+	margin: 1.5em 0 0;
+}
+
+.freetalk .month-chart .columns {
+	display: flex;
+	gap: 2px;
+}
+
+/* The whole height shows the tooltip, not only the bar */
+.freetalk .month-chart .column {
+	flex: 1 1 0;
+	min-width: 0;
+	font-size: 0.75em;
+	text-align: center;
+	white-space: nowrap;
+}
+
+.freetalk .month-chart .column:hover {
+	background: rgba(128, 128, 128, 0.15);
+}
+
+.freetalk .month-chart .column span {
+	display: block;
+	overflow: visible;
+}
+
+.freetalk .month-chart .bar {
+	width: 100%;
+	max-width: 24px;
+	height: 8em;
+	margin: 0 auto;
+}
+
+.freetalk .month-chart .month {
+	border-top: 1px solid rgba(128, 128, 128, 0.5);
+}
+
+.freetalk .month-chart .month, .freetalk .month-chart .year {
+	opacity: 0.8;
+}
+
+/* See Icon.java: lines as large and in the same colour as the text beside them */
+.freetalk .icon {
+	width: 1.1em;
+	height: 1.1em;
+	margin-right: 0.3em; /* Not a space in the page: it would be underlined in links */
+	vertical-align: -0.2em;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	opacity: 0.8;
+}
+
+/* Welcome: the Freetalk address is one long word */
+.freetalk .newsreader-help {
+	overflow-wrap: anywhere;
 }
 
 /* The version of Freetalk at the bottom of each page */
@@ -187,16 +336,17 @@
 	box-sizing: border-box;
 }
 
-.freetalk .filter-links {
+/* PageLinks: the pages of a long list look like the links above */
+.freetalk .filter-links, .freetalk .page-links {
 	margin: 0.5em 0;
 	line-height: 1.9;
 }
 
-.freetalk .filter-links .filter-label {
+.freetalk .filter-label {
 	font-weight: bold;
 }
 
-.freetalk .filter-links a {
+.freetalk .filter-links a, .freetalk .page-links a {
 	padding: 0.15em 0.5em;
 	border: 1px solid rgba(128, 128, 128, 0.4);
 	border-radius: 0.3em;
@@ -204,7 +354,7 @@
 	white-space: nowrap;
 }
 
-.freetalk .filter-links a[aria-current] {
+.freetalk .filter-links a[aria-current], .freetalk .page-links a[aria-current] {
 	font-weight: bold;
 	background: rgba(128, 128, 128, 0.25);
 }
@@ -245,98 +395,6 @@
 	text-align: center;
 }
 
-/* BoardsPage */
-
-.freetalk * .boards-table .language-cell {
-	text-align: left;
-	white-space: nowrap;
-}
-
-.freetalk * .boards-table .name-cell {
-	text-align: left;
-	word-wrap: break-word;
-	word-break: break-all; 
-	overflow: hidden;
-	max-width: 400px;
-}
-
-.freetalk * .boards-table .latest-message-cell {
-	text-align: center;
-	white-space: nowrap;
-}
-
-.freetalk * .boards-table .message-count-cell {
-	text-align: center;
-}
-
-.freetalk * .boards-table .unread-count-cell {
-	text-align: center;
-}
-
-.freetalk * .boards-table .unread-count-0-cell {
-	text-align: center;
-}
-
-/* Threads page */
-
-/* The button for a new thread on the left, the others on the right, or below it if there is no room */
-.freetalk .threads .button-row .new-thread-button {
-	margin-right: auto;
-}
-
-.freetalk * .threads .threads-table {
-	width: 100%;
-}
-
-.freetalk * .threads .threads-table .thread-row {
-	height: 1.1em;
-}
-
-/* removed because it didn't help with too long titles:	display: block; */
-
-.freetalk * .threads .threads-table .title-read {
-	word-wrap: break-word;
-	word-break: break-all; 
-	overflow: hidden;
-	max-width: 500px;
-}
-
-/* removed because it didn't help with too long titles:	display: block; */
-
-.freetalk * .threads .threads-table .title-unread {
-	word-wrap: break-word;
-	word-break: break-all;
-	overflow: hidden;
-	max-width: 500px;
-	font-weight: bold;
-}
-
-.freetalk * .threads .threads-table .author-name {
-	text-align: left;
-	white-space: nowrap;
-}
-.freetalk * .threads .threads-table .author-score {
-	text-align: right;
-}
-
-.freetalk * .threads .threads-table .date {
-	text-align: center;
-	white-space:nowrap;
-}
-
-.freetalk * .threads .threads-table .reply-count {
-	text-align: right;
-}
-
-.freetalk * .threads .threads-table .unread-count {
-	text-align: right;
-	font-weight: bold;
-}
-
-.freetalk * .threads .threads-table .unread-count-0 {
-	text-align: right;
-}
-
 /* Thread page */
 
 /*
@@ -373,9 +431,43 @@
 	min-width: 0; /* Long lines of the text wrap instead of widening the page */
 }
 
-.freetalk .post .identicon img {
-	max-width: 100%;
-	height: auto;
+/* The small picture of the author on the left, the name beside it. Long names wrap. */
+.freetalk .avatar-and-name {
+	display: flex;
+	align-items: center;
+	margin-bottom: 0.3em;
+}
+
+/* See Avatar.java. 5 cells of 4 pixels, and the border */
+.freetalk .avatar {
+	flex: none;
+	box-sizing: border-box;
+	width: 30px;
+	height: 30px;
+	margin-right: 0.5em;
+	padding: 5px;
+	border-radius: 4px;
+	background: rgba(128, 128, 128, 0.15);
+	shape-rendering: crispEdges;
+}
+
+/* All with the same brightness: visible on light and on dark themes */
+.freetalk .avatar-0 { fill: #be5f5f; }
+.freetalk .avatar-1 { fill: #398a61; }
+.freetalk .avatar-2 { fill: #b953b9; }
+.freetalk .avatar-3 { fill: #5f8737; }
+.freetalk .avatar-4 { fill: #7373c6; }
+.freetalk .avatar-5 { fill: #a27242; }
+.freetalk .avatar-6 { fill: #378787; }
+.freetalk .avatar-7 { fill: #bc5b8b; }
+.freetalk .avatar-8 { fill: #398c39; }
+.freetalk .avatar-9 { fill: #9468c1; }
+.freetalk .avatar-10 { fill: #7f7f34; }
+.freetalk .avatar-11 { fill: #4a7fb5; }
+
+.freetalk .avatar-and-name .identity-link {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 @media (max-width: 40em) {
@@ -389,15 +481,6 @@
 		border-bottom-style: solid;
 		border-bottom-width: 1px;
 		border-bottom-color: rgba(128, 128, 128, 0.5);
-	}
-
-	.freetalk .post .identicon img {
-		width: 64px;
-	}
-
-	/* Below the date and the buttons: there is no room beside them */
-	.freetalk .post .title .text {
-		clear: both;
 	}
 }
 
@@ -415,23 +498,85 @@
 	color: #d33;
 }
 
-/* Holds the floating date and buttons */
+/*
+ * The tree of a thread above its messages, see ThreadPage.addTree(): a flat list whose items are indented by their level. The unread
+ * markers are in a column on the left.
+ */
+.freetalk .thread-tree {
+	margin: 0.5em 0;
+	padding: 0.4em 0.6em;
+	border: 1px solid rgba(128, 128, 128, 0.5);
+}
+
+.freetalk .thread-tree summary {
+	cursor: pointer;
+	font-weight: bold;
+}
+
+.freetalk .thread-tree ol {
+	list-style: none;
+	margin: 0.4em 0 0 0;
+	padding: 0;
+}
+
+.freetalk .thread-tree li {
+	--depth: 0;
+	--indentation: 1.5em;
+	margin: 0;
+	padding: 0.15em 0.3em 0.15em calc(1.3em + var(--depth) * var(--indentation));
+	position: relative;
+	overflow-wrap: anywhere;
+}
+
+.freetalk .thread-tree li:hover {
+	background: rgba(128, 128, 128, 0.2);
+}
+
+.freetalk .thread-tree .tree-marker {
+	position: absolute;
+	left: 0.2em;
+}
+
+.freetalk .thread-tree .depth-1 { --depth: 1; }
+.freetalk .thread-tree .depth-2 { --depth: 2; }
+.freetalk .thread-tree .depth-3 { --depth: 3; }
+.freetalk .thread-tree .depth-4 { --depth: 4; }
+.freetalk .thread-tree .depth-5 { --depth: 5; }
+.freetalk .thread-tree .depth-6 { --depth: 6; }
+.freetalk .thread-tree .depth-7 { --depth: 7; }
+.freetalk .thread-tree .depth-8 { --depth: 8; }
+.freetalk .thread-tree .depth-9 { --depth: 9; }
+.freetalk .thread-tree .depth-10 { --depth: 10; }
+
+@media (max-width: 40em) {
+	.freetalk .thread-tree li {
+		--indentation: 0.7em;
+	}
+}
+
+/* The message to which a link jumped, for example the number of a message */
+.freetalk .post:target {
+	border-color: rgba(224, 112, 0, 0.8);
+}
+
+/* The title, the date and the number of the message in one line, or in two if there is no room */
 .freetalk .message .title {
-	display: flow-root;
-	padding: 0.4em;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 0.6em;
+	padding: 0.4em 0.6em;
+	border-bottom: 1px solid rgba(128, 128, 128, 0.25);
 }
 
 .freetalk .message .title.unread {
 	background-color: rgba(128, 128, 128, 0.25);
 }
 
-.freetalk .message .title .date {
-	float: right;
-	margin-left: 1ex;
-}
-
 /* A heading for screen readers, but as large as the text */
 .freetalk .message .title .text {
+	flex: 1 1 15em;
+	min-width: 0;
 	font-size: inherit;
 	font-weight: bold;
 	margin: 0;
@@ -440,19 +585,73 @@
 	word-wrap: break-word;
 }
 
-.freetalk .message .title .mark-unread-button {
-	float: right;
+.freetalk .message .title .message-info {
+	font-size: 0.9em;
+	white-space: nowrap;
 }
 
-/* The rating buttons: on the left of the title, beside the date */
-.freetalk .message .title .button-row {
-	float: left;
-	margin-right: 1ex;
-	margin-bottom: 0;
+.freetalk .message .title .message-number {
+	margin-left: 0.4em;
+}
+
+/* Below the title, in its own line */
+.freetalk .message .title .in-reply-to {
+	flex-basis: 100%;
+	overflow-wrap: anywhere;
+}
+
+/* Instead of the text of a message which is not downloaded. The class infobox-error of the node is for whole boxes: Dark themes change only
+   its background, so the text was not readable. */
+.freetalk .message .not-downloaded {
+	padding: 0.4em 0.6em;
+	border-left: 3px solid rgba(208, 64, 64, 0.8);
+	background: rgba(208, 64, 64, 0.12);
+}
+
+/* The buttons of a message, below its text. Some themes give buttons a large margin. */
+.freetalk .message .message-actions {
+	margin: 0;
+	padding: 0.4em 0.6em;
+	border-top: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.freetalk .message .message-actions input[type="submit"] {
+	margin: 0;
+}
+
+/* The link to the next unread message: on the right of the buttons, or below them if there is no room */
+.freetalk .message .message-actions .next-unread {
+	margin-left: auto;
+}
+
+/* The headers of a message, closed at first: the names on the left, the values, which are long keys, on the right */
+.freetalk .message .message-headers {
+	padding: 0 0.6em 0.4em 0.6em;
+}
+
+.freetalk .message .message-headers summary {
+	cursor: pointer;
+}
+
+.freetalk .message .message-headers dl {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 0.2em 0.8em;
+	margin: 0.4em 0 0 0;
+}
+
+.freetalk .message .message-headers dt, .freetalk .message .message-headers dd {
+	margin: 0;
+	padding: 0;
+	overflow-wrap: anywhere;
+}
+
+.freetalk .message .message-headers dd {
+	font-family: monospace;
 }
 
 .freetalk .post .body {
-	padding: 0.4em;
+	padding: 0.6em;
 	overflow-wrap: break-word;
 	word-wrap: break-word;
 }
@@ -460,10 +659,6 @@
 .freetalk .content img {
 	max-width: 100%;
 	height: auto;
-}
-
-.freetalk .message .reply-button {
-	text-align: right;
 }
 
 /*
@@ -477,16 +672,30 @@
 	white-space: pre-wrap;
 }
 
+/*
+ * Quotes: A bar on the left for each level, so that the levels can be counted, as in mail programs. The first levels have different
+ * colours, which are visible on light and dark themes.
+ */
 .freetalk .content .quote {
 	display: block;
-	background-color: rgba(128, 128, 128, 0.15);
-	border-style: dashed;
-	border-width: 1px;
-	border-color: rgba(128, 128, 128, 0.8);
+	background-color: rgba(128, 128, 128, 0.08);
+	border-left: 3px solid rgba(64, 128, 224, 0.8);
 	margin-top: 0.5em;
 	margin-bottom: 0.5em;
-	margin-left: 1em;
-	padding: 0.5em;
+	margin-left: 0.2em;
+	padding: 0.3em 0 0.3em 0.7em;
+}
+
+.freetalk .content .quote .quote {
+	border-left-color: rgba(48, 160, 80, 0.8);
+}
+
+.freetalk .content .quote .quote .quote {
+	border-left-color: rgba(208, 128, 32, 0.8);
+}
+
+.freetalk .content .quote .quote .quote .quote {
+	border-left-color: rgba(176, 80, 176, 0.8);
 }
 
 .freetalk .content .quote .author {
@@ -669,95 +878,29 @@
 }
 
 
-/* Outbox page */
-
-.freetalk * .outbox .outbox-table {
-	width: 100%;
-}
-
-.freetalk * .outbox .outbox-table .message-row {
-	height: 1.1em;
-}
-
-.freetalk * .outbox .outbox-table .message-row .boards {
-	text-align: left;
-}
-.freetalk * .outbox .outbox-table .message-row .title {
-	text-align: left;
-}
-
-.freetalk * .outbox .outbox-table .message-row .date {
-	text-align: center;
-	white-space: nowrap;
-}
-
-.freetalk * .outbox .outbox-table .message-row .delete {
-	text-align: center;
-}
 
 
 
 /* Lists on small screens */
 
-/* OutboxPage, NotFetchedMessagesPage: the table scrolls instead of widening the page */
+/* NotFetchedMessagesPage: the table scrolls instead of widening the page */
 .freetalk .table-scroll {
 	overflow-x: auto;
 	max-width: 100%;
 }
 
-/*
- * BoardPage, BoardsPage: each row of the list is a block, the title or name on its own line, the other cells after it with the header
- * of their column, see WebPageImpl.setColumnLabel().
- */
+/* More room for the names */
 @media (max-width: 40em) {
-	.freetalk .threads .threads-table, .freetalk .threads .threads-table tbody, .freetalk .threads .threads-table tr,
-	.freetalk .boards .boards-table, .freetalk .boards .boards-table tbody, .freetalk .boards .boards-table tr {
-		display: block;
+	.freetalk .bar-chart {
+		table-layout: fixed;
+	}
+
+	.freetalk .bar-chart thead th:first-child {
+		width: 45%;
+	}
+
+	.freetalk .bar-chart .bar-cell {
 		width: auto;
-	}
-
-	.freetalk .threads .threads-table colgroup {
-		display: none;
-	}
-
-	/* Hidden, but still read by screen readers */
-	.freetalk .threads .threads-table thead, .freetalk .boards .boards-table thead {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip: rect(0 0 0 0);
-	}
-
-	.freetalk .threads .threads-table tr, .freetalk .threads .threads-table tr.thread-row, .freetalk .boards .boards-table tr {
-		height: auto;
-		padding: 0.4em 0;
-		border-bottom-style: solid;
-		border-bottom-width: 1px;
-		border-bottom-color: rgba(128, 128, 128, 0.5);
-	}
-
-	.freetalk .threads .threads-table td, .freetalk .boards .boards-table td, .freetalk .boards .boards-table th {
-		display: inline-block;
-		border-style: none;
-		padding: 0 1em 0 0;
-		text-align: left;
-		white-space: normal;
-		background: transparent;
-	}
-
-	.freetalk .threads .threads-table .title-read, .freetalk .threads .threads-table .title-unread,
-	.freetalk .boards .boards-table .name-cell {
-		display: block;
-		max-width: none;
-		word-break: normal;
-		overflow-wrap: break-word;
-		word-wrap: break-word;
-	}
-
-	.freetalk .threads .threads-table [data-label]::before, .freetalk .boards .boards-table [data-label]::before {
-		content: attr(data-label) ": ";
-		font-weight: normal;
 	}
 }
 
@@ -793,7 +936,17 @@
 		width: auto;
 	}
 
+	.freetalk .list-table tbody .author-cell {
+		min-width: 0;
+	}
+
+	.freetalk .list-table tbody .latest-cell {
+		display: block;
+		min-width: 0;
+	}
+
 	.freetalk .list-table [data-label]::before {
 		content: attr(data-label) ": ";
+		font-weight: normal;
 	}
 }

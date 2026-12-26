@@ -94,6 +94,9 @@ public class Board extends Persistent implements Comparable<Board> {
     	return ALLOWED_LANGUAGES;
     }
 
+    /** Only for the database, which sets the fields. */
+    protected Board() { }
+
     /**
      * Create a board. You have to store() it yourself after creation.
      * Only for being used directly by unit tests. The client interface for creating boards is {@link MessageManager.getOrCreateBoard}.
@@ -335,6 +338,9 @@ public class Board extends Persistent implements Comparable<Board> {
     	
     	private Identity mAuthor;
     	
+    	/** Only for the database, which sets the fields. */
+    	private DownloadedMessageLink() { }
+
     	private DownloadedMessageLink(Board myBoard, Message myMessage, int myIndex) {
     		if(myBoard == null) throw new NullPointerException();
     		if(myMessage == null) throw new NullPointerException();

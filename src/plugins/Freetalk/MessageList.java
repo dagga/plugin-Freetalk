@@ -190,6 +190,9 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 		private boolean mWasDownloaded = false;
 
 		
+		/** Only for the database, which sets the fields. */
+		protected MessageReference() { }
+
 		public MessageReference(MessageID newMessageID, FreenetURI newURI, Board myBoard, Date myDate) {			
 			if(newURI == null)
 				throw new NullPointerException("Message URI is null."); 
@@ -370,6 +373,9 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 		private String mMessageListID;
 		
 		
+		/** Only for the database, which sets the fields. */
+		private MessageListFetchFailedMarker() { }
+
 		public MessageListFetchFailedMarker(MessageList myMessageList, Reason myReason, Date myDate, Date myDateOfNextRetry) {
 			super(myReason, myDate, myDateOfNextRetry);
 			
@@ -410,6 +416,9 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 		private MessageReference mMessageReference;
 		
 		
+		/** Only for the database, which sets the fields. */
+		private MessageFetchFailedMarker() { }
+
 		public MessageFetchFailedMarker(MessageReference myMessageReference, Reason myReason, Date myDate, Date myDateOfNextRetry) {
 			super(myReason, myDate, myDateOfNextRetry);
 			
@@ -444,6 +453,9 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 		}
 	}
 
+
+	/** Only for the database, which sets the fields. */
+	protected MessageList() { }
 
 	/**
 	 * 

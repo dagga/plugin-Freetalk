@@ -45,6 +45,9 @@ public abstract class PersistentTask extends Persistent {
 	protected long mDeleteTime;
 	
 	
+	/** Only for the database, which sets the fields. */
+	protected PersistentTask() { }
+
 	protected PersistentTask(OwnIdentity myOwner) {
 		mID = UUID.randomUUID().toString();
 		mOwner = myOwner;

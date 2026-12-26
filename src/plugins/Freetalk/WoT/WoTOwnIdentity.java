@@ -45,6 +45,9 @@ public final class WoTOwnIdentity extends WoTIdentity implements OwnIdentity {
     private boolean mDisplayImages;
 
 
+	/** Only for the database, which sets the fields. */
+	private WoTOwnIdentity() { }
+
 	public WoTOwnIdentity(String myID, FreenetURI myRequestURI, FreenetURI myInsertURI, String myNickname, boolean autoSubscribeToNewBoards, boolean displayImages) {
 		super(myID, myRequestURI, myNickname);
 		if(myInsertURI == null)

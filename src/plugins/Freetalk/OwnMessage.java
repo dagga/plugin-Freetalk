@@ -16,6 +16,9 @@ import freenet.support.Logger;
 // @IndexedField // I can't think of any query which would need to get all OwnMessage objects.
 public abstract class OwnMessage extends Message {
 
+	/** Only for the database, which sets the fields. */
+	protected OwnMessage() { }
+
 	protected OwnMessage(Freetalk myFreetalk, MessageURI newURI, FreenetURI newFreenetURI, MessageID newID, MessageList newMessageList, MessageURI newThreadURI,
 			MessageURI newParentURI, Set<Board> newBoards, Board newReplyToBoard, Identity newAuthor, String newTitle, Date newDate,
 			String newText, List<Attachment> newAttachments) throws InvalidParameterException {

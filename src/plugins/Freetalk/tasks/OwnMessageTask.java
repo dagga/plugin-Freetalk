@@ -12,6 +12,9 @@ import plugins.Freetalk.OwnIdentity;
 // @IndexedField // I can't think of any query which would need to get all OwnMessageTask objects.
 public abstract class OwnMessageTask extends PersistentTask {
 
+	/** Only for the database, which sets the fields. */
+	protected OwnMessageTask() { }
+
 	protected OwnMessageTask(OwnIdentity myOwner) {
 		super(myOwner);
 	}

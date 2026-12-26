@@ -43,6 +43,9 @@ public abstract class MessageRating extends Persistent {
 	private Identity mMessageAuthor;
 
 
+	/** Only for the database, which sets the fields. */
+	protected MessageRating() { }
+
 	/**
 	 * Constructor for being used be the implementing child classes.
 	 * 

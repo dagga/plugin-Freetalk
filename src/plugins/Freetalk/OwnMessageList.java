@@ -24,6 +24,9 @@ public abstract class OwnMessageList extends MessageList {
 	 */
 	public static final class OwnMessageReference extends MessageReference {
 		
+		/** Only for the database, which sets the fields. */
+		private OwnMessageReference() { }
+
 		public OwnMessageReference(OwnMessage myMessage) {
 			super(MessageID.construct(myMessage), myMessage.getFreenetURI(), null, myMessage.getDate());
 		}
@@ -52,6 +55,9 @@ public abstract class OwnMessageList extends MessageList {
 		
 		// TODO: Validate mMessages content. Size is validated by parent
 	}
+
+	/** Only for the database, which sets the fields. */
+	protected OwnMessageList() { }
 
 	public OwnMessageList(OwnIdentity newAuthor, long newIndex) {
 		super(newAuthor, newIndex);

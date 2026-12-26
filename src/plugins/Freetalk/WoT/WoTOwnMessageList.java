@@ -12,6 +12,9 @@ import freenet.keys.FreenetURI;
 //@IndexedField // I can't think of any query which would need to get all WoTOwnMessageList objects.
 public final class WoTOwnMessageList extends OwnMessageList {
 
+	/** Only for the database, which sets the fields. */
+	private WoTOwnMessageList() { }
+
 	public WoTOwnMessageList(OwnIdentity newAuthor, long newIndex) {
 		super(newAuthor, newIndex);
 		// TODO Auto-generated constructor stub

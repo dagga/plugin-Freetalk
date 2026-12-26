@@ -66,6 +66,9 @@ public final class WoTMessageRating extends MessageRating {
 	}
 
 
+	/** Only for the database, which sets the fields. */
+	private WoTMessageRating() { }
+
 	/**
 	 * @param myTrustToSet The trust value which the rater must have for the author of the message in WoT once this rating is applied,
 	 *     see {@link #getTrustToSet()}. The new rating has a pending trust change.

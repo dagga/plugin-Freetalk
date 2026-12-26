@@ -41,6 +41,9 @@ public final class IdentityStatistics extends Persistent {
 	}
 	
 	
+	/** Only for the database, which sets the fields. */
+	private IdentityStatistics() { }
+
 	protected IdentityStatistics(final Identity myIdentity) {
 		mIdentity = myIdentity;
 	}

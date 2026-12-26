@@ -67,6 +67,9 @@ public final class SubscribedBoard extends Board {
 	}
 
 	
+	/** Only for the database, which sets the fields. */
+	private SubscribedBoard() { }
+
 	public SubscribedBoard(Board myParentBoard, OwnIdentity mySubscriber) throws InvalidParameterException {
 		super(myParentBoard.getName(), myParentBoard.getDescription(mySubscriber), true);
 		
@@ -1263,6 +1266,9 @@ public final class SubscribedBoard extends Board {
     	protected int mNumberOfRetries;
     	
  
+    	/** Only for the database, which sets the fields. */
+    	private UnwantedMessageLink() { }
+
     	private UnwantedMessageLink(SubscribedBoard myBoard, Message myMessage) {
     		if(myBoard == null) throw new NullPointerException();
     		if(myMessage == null) throw new NullPointerException();
@@ -1427,6 +1433,9 @@ public final class SubscribedBoard extends Board {
     	@IndexedField
     	protected Date mNextWantedCheckDate;
     	
+
+    	/** Only for the database, which sets the fields. */
+    	protected BoardMessageLink() { }
 
     	private BoardMessageLink(SubscribedBoard myBoard, String myThreadID, String myMessageID, String myMessageTitleGuess,
     			Date myMessageDateGuess, int myMessageIndex) {
@@ -1771,6 +1780,9 @@ public final class SubscribedBoard extends Board {
     // @Indexed // I can't think of any query which would need to get all BoardReplyLink objects.
     public static class BoardReplyLink extends BoardMessageLink { /* TODO: This is only public for configuring the database. Find a better way */
     	
+    	/** Only for the database, which sets the fields. */
+    	private BoardReplyLink() { }
+
 		/**
     	 * For constructing reply-links for messages which have been downloaded already.
     	 */
@@ -1833,6 +1845,9 @@ public final class SubscribedBoard extends Board {
     	
     	private boolean mWasThreadRead = false;
 
+
+    	/** Only for the database, which sets the fields. */
+    	private BoardThreadLink() { }
 
     	protected BoardThreadLink(SubscribedBoard myBoard, Message myThread, int myMessageIndex) {
     		super(myBoard, myThread.getID(), myThread, myMessageIndex);

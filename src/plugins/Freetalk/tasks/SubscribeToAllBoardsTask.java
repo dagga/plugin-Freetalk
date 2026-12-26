@@ -20,6 +20,9 @@ import freenet.support.codeshortification.IfNull;
  */
 public final class SubscribeToAllBoardsTask extends PersistentTask {
 
+	/** Only for the database, which sets the fields. */
+	private SubscribeToAllBoardsTask() { }
+
 	public SubscribeToAllBoardsTask(OwnIdentity myOwner) {
 		super(myOwner);
 		IfNull.thenThrow(myOwner, "Owner cannot be null");

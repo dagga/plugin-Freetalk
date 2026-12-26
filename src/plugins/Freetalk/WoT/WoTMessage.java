@@ -57,6 +57,9 @@ public final class WoTMessage extends Message {
 		return new WoTMessage(myFreetalk, WoTOwnMessage.calculateURI(newMessageList, newID), myFreenetURI, newID, newMessageList, newThreadURI, newParentURI, newBoards, newReplyToBoard, newAuthor, newTitle, newDate, newText, newAttachments);
 	}
 
+	/** Only for the database, which sets the fields. */
+	private WoTMessage() { }
+
 	protected WoTMessage(Freetalk myFreetalk, WoTMessageURI newURI, FreenetURI newFreenetURI, MessageID newID, MessageList newMessageList, WoTMessageURI newThreadURI,
 			WoTMessageURI newParentURI, Set<Board> newBoards, Board newReplyToBoard, Identity newAuthor, String newTitle, Date newDate,
 			String newText, List<Attachment> newAttachments) throws InvalidParameterException {

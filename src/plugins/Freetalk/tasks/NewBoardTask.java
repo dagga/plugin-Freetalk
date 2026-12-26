@@ -23,6 +23,9 @@ public final class NewBoardTask extends PersistentTask {
 	
 	String mBoardName;
 
+	/** Only for the database, which sets the fields. */
+	private NewBoardTask() { }
+
 	public NewBoardTask(Board board) {
 		super(null);
 		mBoardName = board.getName();

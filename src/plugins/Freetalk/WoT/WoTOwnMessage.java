@@ -30,6 +30,9 @@ public final class WoTOwnMessage extends OwnMessage {
 		return new WoTOwnMessage(myFreetalk, myParentThreadURI, newParentMessage, newBoards, newReplyToBoard, newAuthor, newTitle, newDate, newText, newAttachments);
 	}
 
+	/** Only for the database, which sets the fields. */
+	private WoTOwnMessage() { }
+
 	protected WoTOwnMessage(Freetalk myFreetalk, WoTMessageURI myParentThreadURI, Message newParentMessage, Set<Board> newBoards, Board newReplyToBoard, OwnIdentity newAuthor,
 			String newTitle, Date newDate, String newText, List<Attachment> newAttachments) throws InvalidParameterException {
 		

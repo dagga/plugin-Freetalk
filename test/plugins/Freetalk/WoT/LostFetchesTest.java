@@ -59,12 +59,16 @@ public class LostFetchesTest extends DatabaseBasedTest {
 
 	/** Receives a message list of the author with one message reference, as the fetchers do. */
 	private void receiveList(final long index) throws Exception {
+		receiveList(index, new Date(CurrentTimeUTC.getInMillis() - 60 * 60 * 1000));
+	}
+
+	private void receiveList(final long index, final Date messageDate) throws Exception {
 		final FreenetURI listURI = WoTMessageList.assembleURI(mAuthor.getRequestURI(), index);
 		final WoTMessageURI messageURI = new WoTMessageURI(listURI + "#" + UUID.randomUUID());
 		messageURI.initializeTransient(mFreetalk);
 		final List<MessageList.MessageReference> references = new ArrayList<MessageList.MessageReference>(1);
 		references.add(new MessageList.MessageReference(MessageID.construct(messageURI.getMessageID()), new FreenetURI("CHK@"),
-			mBoard, new Date(CurrentTimeUTC.getInMillis() - 60 * 60 * 1000)));
+			mBoard, messageDate));
 		mMessageManager.onMessageListReceived(new WoTMessageList(mFreetalk, mAuthor, listURI, references));
 	}
 
@@ -268,4 +272,35 @@ public class LostFetchesTest extends DatabaseBasedTest {
 		}
 		assertEquals(0, mMessageManager.countLostMessages());
 	}
+
+	private void assertEstimate(int known, int available, Date newest) {
+		final MessageManager.BoardEstimate estimate = mMessageManager.estimateMessages(mBoard);
+		assertEquals(known, estimate.mKnownCount);
+		assertEquals(available, estimate.mAvailableCount);
+		assertEquals(newest, estimate.mNewestDate);
+	}
+
+	/** The estimate of the messages of a board does not count those which cannot be fetched, but knows them. */
+	public void testEstimateDoesNotCountLostMessages() throws Exception {
+		assertEstimate(0, 0, null);
+
+		// Older than AGE_OF_LOST_MESSAGES and never tried
+		final Date old = new Date(CurrentTimeUTC.getInMillis() - MessageManager.AGE_OF_LOST_MESSAGES - DAY);
+		receiveList(1, old);
+		assertEstimate(1, 0, old);
+
+		final Date recent = new Date(CurrentTimeUTC.getInMillis() - 3 * DAY);
+		final Date newest = new Date(CurrentTimeUTC.getInMillis() - 2 * DAY);
+		receiveList(2, recent);
+		receiveList(3, newest);
+		assertEstimate(3, 2, newest);
+
+		mMessageManager.onMessageFetchFailed(getReference(3), FetchFailedMarker.Reason.DataNotFound);
+		assertEstimate(3, 1, newest);
+
+		// The author of a message list can claim any date
+		receiveList(4, new Date(CurrentTimeUTC.getInMillis() + 100 * DAY));
+		assertEstimate(4, 2, newest);
+	}
+
 }

@@ -11,15 +11,15 @@ import freenet.support.Logger;
 import freenet.support.codeshortification.IfNull;
 
 /**
- * Subscribes the owner of this task to {@link MessageManager#TEST_BOARD}, once. Used when a new {@link OwnIdentity} is created: So the user
- * sees messages without choosing a board first, and knows where to try to write one.
+ * Subscribes the owner of this task to {@link MessageManager#DEFAULT_SUBSCRIPTIONS}, once. Used when a new {@link OwnIdentity} is created:
+ * So the user sees messages without choosing a board first, and knows where to try to write one.
  */
-public final class SubscribeToTestBoardTask extends PersistentTask {
+public final class SubscribeToDefaultBoardsTask extends PersistentTask {
 
 	/** Only for the database, which sets the fields. */
-	private SubscribeToTestBoardTask() { }
+	private SubscribeToDefaultBoardsTask() { }
 
-	public SubscribeToTestBoardTask(OwnIdentity myOwner) {
+	public SubscribeToDefaultBoardsTask(OwnIdentity myOwner) {
 		super(myOwner);
 		IfNull.thenThrow(myOwner, "Owner cannot be null");
 		
@@ -45,13 +45,15 @@ public final class SubscribeToTestBoardTask extends PersistentTask {
 		
 		final MessageManager messageManager = mFreetalk.getMessageManager();
 		
-		try {
-			messageManager.getOrCreateBoard(MessageManager.TEST_BOARD);
-			messageManager.subscribeToBoard(getOwner(), MessageManager.TEST_BOARD); // Does not throw if subscription exists.
-		} catch(Exception e) {
-			Logger.error(this, "Subscribing to " + MessageManager.TEST_BOARD + " failed, will be retried", e);
-			mNextProcessingTime = CurrentTimeUTC.getInMillis() + 10 * 60 * 1000;
-			mDeleteTime = Long.MAX_VALUE;
+		for(String board : MessageManager.DEFAULT_SUBSCRIPTIONS) {
+			try {
+				messageManager.getOrCreateBoard(board);
+				messageManager.subscribeToBoard(getOwner(), board); // Does not throw if subscription exists.
+			} catch(Exception e) {
+				Logger.error(this, "Subscribing to " + board + " failed, will be retried", e);
+				mNextProcessingTime = CurrentTimeUTC.getInMillis() + 10 * 60 * 1000;
+				mDeleteTime = Long.MAX_VALUE;
+			}
 		}
 		
 		storeAndCommit();

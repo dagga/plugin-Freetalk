@@ -14,6 +14,11 @@ import java.util.TimeZone;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.Version;
 import plugins.Freetalk.Freetalk;
+import plugins.Freetalk.Identity;
+import plugins.Freetalk.WoT.WoTIdentity;
+import plugins.Freetalk.WoT.WoTOwnIdentity;
+import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
+import plugins.Freetalk.exceptions.NotInTrustTreeException;
 import plugins.Freetalk.tasks.PersistentTask;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 import freenet.clients.http.InfoboxNode;
@@ -23,6 +28,7 @@ import freenet.clients.http.RedirectException;
 import freenet.clients.http.ToadletContext;
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
+import freenet.support.Logger;
 import freenet.support.api.HTTPRequest;
 
 /**
@@ -391,6 +397,22 @@ public abstract class WebPageImpl implements WebPage {
 		if(isCurrent)
 			link.addAttribute("aria-current", "true");
 		return link;
+	}
+
+	/** @return The score of the identity in the view of {@link #mOwnIdentity}, "?" if it is not known. */
+	final String getScoreText(Identity identity) {
+		try {
+			// TODO: Get rid of the cast somehow
+			final int score = ((WoTOwnIdentity)mOwnIdentity).getScoreFor((WoTIdentity)identity);
+			return score == Integer.MAX_VALUE ? l10n().getString("Common.WebOfTrust.Score.Infinite") : Integer.toString(score);
+		} catch(NotInTrustTreeException e) {
+			return l10n().getString("Common.WebOfTrust.ScoreNull");
+		} catch(NotFetchedFromWoTYetException e) {
+			// Being fetched in the background, it must not be fetched while holding locks
+		} catch(Exception e) {
+			Logger.error(this, "getScoreFor() failed", e);
+		}
+		return "?";
 	}
 
 	/** Adds the marker of a board, thread or message which has something the user did not read yet: the same one on all pages. */

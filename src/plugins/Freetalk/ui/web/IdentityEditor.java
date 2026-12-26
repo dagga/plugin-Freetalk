@@ -3,13 +3,17 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.ui.web;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.Identity;
+import plugins.Freetalk.MessageStatistics;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.WoT.WoTIdentityManager;
 import plugins.Freetalk.WoT.WoTOwnIdentity;
-
-import plugins.Freetalk.database.ObjectSet;
+import plugins.Freetalk.exceptions.NoSuchIdentityException;
 
 import freenet.clients.http.RedirectException;
 import freenet.l10n.BaseL10n;
@@ -21,6 +25,9 @@ import freenet.support.api.HTTPRequest;
  * @author xor, saces
  */
 public final class IdentityEditor extends WebPageImpl {
+
+	/** The number of known identities on a page of the list. */
+	static final int PAGE_SIZE = 50;
 
 	public IdentityEditor(WebInterface myWebInterface, OwnIdentity viewer, HTTPRequest request, BaseL10n _baseL10n) {
 		super(myWebInterface, viewer, request, _baseL10n);
@@ -75,287 +82,140 @@ public final class IdentityEditor extends WebPageImpl {
 			new String[] { "submit", "DeleteOwnIdentity", l10n().getString("IdentityEditor.OwnIdentities.Delete.Button") });
 	}
 	
-	private final void makeOwnIdentitiesBox() {
-		HTMLNode box = addContentBox("Own Identities");
+	private void makeOwnIdentitiesBox() {
+		final HTMLNode box = addContentBox(l10n().getString("IdentityEditor.OwnIdentities.Header"));
 
-		ObjectSet<WoTOwnIdentity> ownIdentities = mFreetalk.getIdentityManager().ownIdentityIterator();
-		if (ownIdentities.hasNext() == false) {
-			box.addChild("p", "No own identities received from the WoT plugin yet. Please create one there and wait for 15 minutes until it appears here.");
-		} else {
-
-			HTMLNode identitiesTable = box.addChild("table");
-			HTMLNode row = identitiesTable.addChild("tr");
-			row.addChild("th", "Name");
-			row.addChild("th", "Freetalk address");
-			row.addChild("th", l10n().getString("IdentityEditor.OwnIdentities.WoT"));
-
-			while (ownIdentities.hasNext()) {
-				OwnIdentity id = ownIdentities.next();
-				row = identitiesTable.addChild("tr");
-				row.addChild("td", id.getNickname());
-
-				row.addChild("td", id.getFreetalkAddress());
-				final HTMLNode wotCell = row.addChild("td");
-				if(mFreetalk.getIdentityManager().isMissingFromWoT(id))
-					makeDeleteOwnIdentityForm(wotCell, id);
-				/*
-				HTMLNode lastUpdateCell = row.addChild("td");
-				
-				if (id.getLastInsert() == null) {
-					lastUpdateCell.addChild("p", "Insert in progress...");
-				} else if (id.getLastInsert().equals(new Date(0))) {
-					lastUpdateCell.addChild("p", "Never");
-				} else {
-					lastUpdateCell.addChild(new HTMLNode("a", "href", "/" + id.getRequestURI().toString(), id.getLastInsert().toString()));
-				}
-				*/
-				/* TODO: repair, i.e. make it use the WoT plugin */
-				/*
-				HTMLNode deleteCell = row.addChild("td");
-				HTMLNode deleteForm = ft.mPluginRespirator.addFormChild(deleteCell, Freetalk.PLUGIN_URI + "/deleteOwnIdentity", "deleteForm");
-				deleteForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "identity", id.getRequestURI().toACIIString()});
-				deleteForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "submit", "delete", "Delete" });
-				*/
-			}
+		final List<WoTOwnIdentity> ownIdentities = new ArrayList<WoTOwnIdentity>();
+		boolean isOneMissing = false;
+		for(WoTOwnIdentity id : mFreetalk.getIdentityManager().ownIdentityIterator()) {
+			ownIdentities.add(id);
+			isOneMissing |= mFreetalk.getIdentityManager().isMissingFromWoT(id);
+		}
+		if(ownIdentities.isEmpty()) {
+			box.addChild("p", l10n().getString("IdentityEditor.OwnIdentities.None"));
+			return;
 		}
 
-		/* TODO: repair, i.e. make it use the WoT plugin. 
-		 * SECURITY: Only accept new identity creation etc from POST's. */
-		/* contentNode.addChild(createNewOwnIdentityBox(ft)); */
-	}
+		final String addressHeader = l10n().getString("IdentityEditor.Address");
+		final String wotHeader = l10n().getString("IdentityEditor.OwnIdentities.WoT");
+		final HTMLNode table = box.addChild("table", "class", "list-table identities-table");
+		final HTMLNode header = table.addChild("thead").addChild("tr");
+		header.addChild("th", "class", "author-cell", l10n().getString("IdentityEditor.Name"));
+		header.addChild("th", "class", "main-cell", addressHeader);
+		if(isOneMissing)
+			header.addChild("th", wotHeader);
+		final HTMLNode body = table.addChild("tbody");
 
-	private final void makeKnownIdentitiesBox() {
-
-		HTMLNode box = addContentBox("Known Identities");
-
-
-		HTMLNode identitiesTable = box.addChild("table");
-		HTMLNode row = identitiesTable.addChild("tr");
-		row.addChild("th", "Name");
-		row.addChild("th", "Freetalk address");
-		//row.addChild("th");
-
-		for(Identity id : mFreetalk.getIdentityManager().getAllIdentities()) {
-			if (id instanceof OwnIdentity)
+		for(OwnIdentity id : ownIdentities) {
+			final HTMLNode row = body.addChild("tr");
+			ThreadPage.addAvatarAndName(row.addChild("td", "class", "author-cell"), id.getID(), id.getNickname());
+			setColumnLabel(row.addChild("td", "class", "main-cell", id.getFreetalkAddress()), addressHeader);
+			if(!isOneMissing)
 				continue;
+			final HTMLNode wotCell = row.addChild("td");
+			if(mFreetalk.getIdentityManager().isMissingFromWoT(id))
+				makeDeleteOwnIdentityForm(setColumnLabel(wotCell, wotHeader), id);
+		}
+	}
 
-			row = identitiesTable.addChild("tr");
-			row.addChild("td", id.getShortestUniqueName());
-			row.addChild("td", id.getFreetalkAddress());
-			//HTMLNode deleteCell = row.addChild("td");
-			/* TODO: repair, i.e. make it use the WoT plugin */
-			/*
-			HTMLNode deleteForm = ft.mPluginRespirator.addFormChild(deleteCell, Freetalk.PLUGIN_URI + "/deleteIdentity", "deleteForm");
-			deleteForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "identity", id.getRequestURI().toACIIString()});
-			deleteForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "submit", "delete", "Delete" });
-			*/
+	/** There are thousands of them: The page shows a part, see {@link IdentityFilter}. */
+	private void makeKnownIdentitiesBox() {
+		final HTMLNode box = addContentBox(l10n().getString("IdentityEditor.KnownIdentities.Header"));
+
+		final MessageStatistics statistics = mFreetalk.getMessageManager().getMessageStatistics();
+		final List<IdentityFilter.Entry> all = new ArrayList<IdentityFilter.Entry>();
+		for(Identity id : mFreetalk.getIdentityManager().getAllIdentities()) {
+			if(!(id instanceof OwnIdentity))
+				all.add(new IdentityFilter.Entry(id.getID(), id.getNickname(), statistics.getAuthors().get(id.getID())));
 		}
 
-		/* TODO: repair, i.e. make it use the WoT plugin */
-		/* contentNode.addChild(createNewKnownIdentityBox(ft)); */
-	}
-	
-	/* === new own identity ================== */
-	
-	/*
-	public static final String makeNewOwnIdentityPage(Freetalk ft, String nick, String requestUri, String insertUri, boolean publish, List<String> errors) {
-		HTMLNode pageNode = ft.getPageNode();
-		HTMLNode contentNode = ft.mPageMaker.getContentNode(pageNode);
-		contentNode.addChild(createNewOwnIdentityBox(ft, nick, requestUri, insertUri, publish, errors));
-		return pageNode.generate();
-	}
+		IdentityFilter filter = IdentityFilter.parse(mRequest);
+		// After the installation there are no messages: An empty list would look like an error
+		if(!all.stream().anyMatch(filter::matchesView))
+			filter = filter.withView(IdentityFilter.View.All);
+		addFilter(box, l10n(), filter, all);
 
-	private static final HTMLNode createNewOwnIdentityBox(Freetalk ft) {
-		return createNewOwnIdentityBox(ft, "", "", "", true, null);
-	}
+		final List<IdentityFilter.Entry> identities = new ArrayList<IdentityFilter.Entry>();
+		for(IdentityFilter.Entry identity : all) {
+			if(filter.matchesView(identity) && filter.matchesText(identity))
+				identities.add(identity);
+		}
+		if(identities.isEmpty()) {
+			box.addChild("p", l10n().getString("IdentityEditor.KnownIdentities.None"));
+			return;
+		}
+		Collections.sort(identities, filter.getComparator());
 
-	private static final HTMLNode createNewOwnIdentityBox(Freetalk ft, String nick, String requestUri, String insertUri, boolean publish, List<String> errors) {
-		HTMLNode addBox = ft.mPageMaker.getInfobox("New Identity");
-		HTMLNode addContent = ft.mPageMaker.getContentNode(addBox);
-
-		if (errors != null) {
-			HTMLNode errorBox = ft.mPageMaker.getInfobox("infobox-alert", "Typo");
-			HTMLNode errorContent = ft.mPageMaker.getContentNode(errorBox);
-			for (String s : errors) {
-				errorContent.addChild("#", s);
-				errorContent.addChild("br");
+		final IdentityFilter currentFilter = filter;
+		final int pageCount = PageLinks.getPageCount(identities.size(), PAGE_SIZE);
+		final int page = Math.min(filter.mPage, pageCount);
+		PageLinks.add(box, l10n(), page, pageCount, number -> currentFilter.withPage(number).getURI());
+		final HTMLNode body = addIdentitiesTable(box, l10n());
+		for(IdentityFilter.Entry entry : identities.subList((page - 1) * PAGE_SIZE, Math.min(page * PAGE_SIZE, identities.size()))) {
+			try {
+				final Identity identity = mFreetalk.getIdentityManager().getIdentity(entry.mID);
+				addIdentityRow(body, l10n(), entry, identity.getShortestUniqueName(), getScoreText(identity));
+			} catch(NoSuchIdentityException e) {
+				// Deleted meanwhile
 			}
-			addContent.addChild(errorBox);
+		}
+		PageLinks.add(box, l10n(), page, pageCount, number -> currentFilter.withPage(number).getURI());
+	}
+
+	/** The search, which identities to show, and the order. */
+	static void addFilter(HTMLNode parent, BaseL10n l10n, IdentityFilter filter, List<IdentityFilter.Entry> all) {
+		// GET, so the result can be bookmarked. It does not change anything, so it needs no form password.
+		final HTMLNode form = parent.addChild("form", new String[] { "class", "action", "method", "role" },
+			new String[] { "filter", Freetalk.PLUGIN_URI + "/identities", "get", "search" });
+		if(filter.mView != IdentityFilter.View.WithMessages)
+			form.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "View", filter.mView.name() });
+		if(filter.mSort != IdentityFilter.Sort.Latest)
+			form.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "Sort", filter.mSort.name() });
+		final HTMLNode label = form.addChild("label", "for", "Search");
+		Icon.Search.addTo(label);
+		label.addChild("#", l10n.getString("IdentityEditor.Search") + " ");
+		form.addChild("input", new String[] { "type", "name", "id", "size", "maxlength", "value" },
+			new String[] { "text", "Search", "Search", "30", "128", filter.mText });
+		form.addChild("#", " ");
+		form.addChild("input", new String[] { "type", "value" }, new String[] { "submit", l10n.getString("SelectBoardsPage.SearchButton") });
+
+		// The number at each link is what the user gets with it
+		final HTMLNode views = addFilterLinks(parent, l10n.getString("SelectBoardsPage.View"));
+		for(IdentityFilter.View view : IdentityFilter.View.values()) {
+			final IdentityFilter target = filter.withView(view);
+			final long count = all.stream().filter(identity -> target.matchesView(identity) && target.matchesText(identity)).count();
+			addFilterLink(views, l10n.getString("IdentityEditor.View." + view) + " (" + count + ")", target.getURI(), view == filter.mView);
 		}
 
-		HTMLNode addForm = ft.mPluginRespirator.addFormChild(addContent, Freetalk.PLUGIN_URI + "/createownidentity", "addForm");
+		final HTMLNode sorts = addFilterLinks(parent, l10n.getString("SelectBoardsPage.Sort"));
+		for(IdentityFilter.Sort sort : IdentityFilter.Sort.values())
+			addFilterLink(sorts, l10n.getString("SelectBoardsPage.Sort." + sort), filter.withSort(sort).getURI(), sort == filter.mSort);
+	}
 
-		HTMLNode table = addForm.addChild("table", "class", "column");
-		HTMLNode tr1 = table.addChild("tr");
-		tr1.addChild("td", "width", "10%", "Nick:\u00a0");
-		HTMLNode cell12 = tr1.addChild("td", "width", "90%");
-		cell12.addChild("input", new String[] { "type", "name", "size", "value" }, new String[] { "text", "nick", "70", nick });
+	/** @return The body of the table, for {@link #addIdentityRow}. */
+	static HTMLNode addIdentitiesTable(HTMLNode parent, BaseL10n l10n) {
+		final HTMLNode table = parent.addChild("table", "class", "list-table identities-table");
+		final HTMLNode header = table.addChild("thead").addChild("tr");
+		header.addChild("th", "class", "main-cell", l10n.getString("IdentityEditor.Name"));
+		header.addChild("th", "class", "number-cell", l10n.getString("BoardPage.ThreadTableHeader.Trust"));
+		header.addChild("th", "class", "number-cell", l10n.getString("SelectBoardsPage.BoardTableHeader.Messages"));
+		header.addChild("th", "class", "date-cell", l10n.getString("SelectBoardsPage.BoardTableHeader.LatestMessage"));
+		return table.addChild("tbody");
+	}
 
-		HTMLNode tr2 = table.addChild("tr");
-		tr2.addChild("td", "Request\u00a0URI:\u00a0");
-		HTMLNode cell22= tr2.addChild("td");
-		cell22.addChild("input", new String[] { "type", "name", "size", "value" }, new String[] { "text", "requestURI", "70", requestUri });
-
-		HTMLNode tr3 = table.addChild("tr");
-		tr3.addChild("td", "Insert\u00a0URI:\u00a0");
-		HTMLNode cell32= tr3.addChild("td");
-		cell32.addChild("input", new String[] { "type", "name", "size", "value" }, new String[] { "text", "insertURI", "70", insertUri });
-		
-		HTMLNode tr4 = table.addChild("tr");
-		tr4.addChild("td", "Publish\u00a0trust\u00a0list:\u00a0");
-		HTMLNode cell42= tr4.addChild("td");
-		if (publish)
-			cell42.addChild("input", new String[] { "type", "name", "value", "checked" }, new String[] { "checkbox", "publishTrustList", "true", "checked" });
+	static void addIdentityRow(HTMLNode body, BaseL10n l10n, IdentityFilter.Entry identity, String name, String score) {
+		final HTMLNode row = body.addChild("tr");
+		final HTMLNode nameCell = row.addChild("td", "class", "main-cell");
+		ThreadPage.addAvatarAndName(nameCell, identity.mID, name);
+		setColumnLabel(row.addChild("td", "class", "number-cell", score), l10n.getString("BoardPage.ThreadTableHeader.Trust"));
+		setColumnLabel(row.addChild("td", "class", "number-cell", Integer.toString(identity.mMessageCount)),
+			l10n.getString("SelectBoardsPage.BoardTableHeader.Messages"));
+		final HTMLNode dateCell = setColumnLabel(row.addChild("td", "class", "date-cell"),
+			l10n.getString("SelectBoardsPage.BoardTableHeader.LatestMessage"));
+		if(identity.mLatestMessage != null)
+			addDate(dateCell, identity.mLatestMessage);
 		else
-			cell42.addChild("input", new String[] { "type", "name", "value" }, new String[] { "checkbox", "publishTrustList", "false" });
-		addForm.addChild("br");
-		addForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "submit", "create", "Create a new identity !" });
-		return addBox;
+			dateCell.addChild("#", "\u2013");
 	}
-	*/
-	
-	/* === delete own identity =============== */
-	
-	/*
-	public static String makeDeleteOwnIdentityPage(Freetalk ft, String requestUri, List<String> err) {
-		HTMLNode pageNode = ft.getPageNode();
-		HTMLNode contentNode = ft.mPageMaker.getContentNode(pageNode);
-		contentNode.addChild(deleteOwnIdentityBox(ft, "nick", requestUri, "insertUri", false, err));
-		return pageNode.generate();
-	}
-	
-	private static final HTMLNode deleteOwnIdentityBox(Freetalk ft, String nick, String requestUri, String insertUri, boolean publish, List<String> errors) {
-		HTMLNode deleteBox = ft.mPageMaker.getInfobox("Delete Identity");
-		HTMLNode deleteContent = ft.mPageMaker.getContentNode(deleteBox);
-
-		if (errors != null) {
-			HTMLNode errorBox = ft.mPageMaker.getInfobox("infobox-alert", "Typo");
-			HTMLNode errorContent = ft.mPageMaker.getContentNode(errorBox);
-			for (String s : errors) {
-				errorContent.addChild("#", s);
-				errorContent.addChild("br");
-			}
-			deleteContent.addChild(errorBox);
-		}
-
-		HTMLNode deleteForm = ft.mPluginRespirator.addFormChild(deleteContent, Freetalk.PLUGIN_URI + "/deleteOwnIdentity", "deleteForm");
-		deleteForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "confirmed", "true"});
-		deleteForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "identity", requestUri});
-		deleteForm.addChild("#", "Nick:\u00a0"+nick);
-		deleteForm.addChild("br");
-		deleteForm.addChild("#", "Request URI:\u00a0"+requestUri);
-		deleteForm.addChild("br");
-		deleteForm.addChild("#", "Insert URI:\u00a0"+insertUri);
-		deleteForm.addChild("br");
-		deleteForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "submit", "delete", "Delete identity" });
-		return deleteBox;
-	}
-	*/
-	
-	
-	/* === new others identities ============= */
-	
-	/*
-	public static final String makeNewKnownIdentityPage(Freetalk ft, String requestUri, List<String> errors) {
-		HTMLNode pageNode = ft.getPageNode();
-		HTMLNode contentNode = ft.mPageMaker.getContentNode(pageNode);
-		contentNode.addChild(createNewKnownIdentityBox(ft, requestUri, errors));
-		contentNode.addChild("#", "makeNewIdentitiesPagecc");
-		return pageNode.generate();
-	}
-	
-	private static final HTMLNode createNewKnownIdentityBox(Freetalk ft) {
-		return createNewKnownIdentityBox(ft, "", null);
-	}
-
-	private static final HTMLNode createNewKnownIdentityBox(Freetalk ft, String requestUri, List<String> errors) {
-		HTMLNode addBox = ft.mPageMaker.getInfobox("Add Identity");
-		HTMLNode addContent = ft.mPageMaker.getContentNode(addBox);
-
-		if (errors != null) {
-			HTMLNode errorBox = ft.mPageMaker.getInfobox("infobox-alert", "Typo");
-			HTMLNode errorContent = ft.mPageMaker.getContentNode(errorBox);
-			for (String s : errors) {
-				errorContent.addChild("#", s);
-				errorContent.addChild("br");
-			}
-			addContent.addChild(errorBox);
-		}
-
-		HTMLNode addForm = ft.mPluginRespirator.addFormChild(addContent, Freetalk.PLUGIN_URI + "/addknownidentity", "addForm");
-
-		addForm.addChild("#", "Request URI : ");
-		addForm.addChild("input", new String[] { "type", "name", "size", "value" }, new String[] { "text", "requestURI", "70", requestUri });
-		addForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "submit", "create", "Add identity !" });
-		return addBox;
-	}
-	*/
-	
-	/* delete */
-	/*
-	public static String makeDeleteKnownIdentityPage(Freetalk ft, String requestUri, List<String> err) {
-		HTMLNode pageNode = ft.getPageNode();
-		HTMLNode contentNode = ft.mPageMaker.getContentNode(pageNode);
-		contentNode.addChild(deleteKnownIdentityBox(ft, "nick", requestUri, "insertUri", false, err));
-		return pageNode.generate();
-	}
-	
-	private static final HTMLNode deleteKnownIdentityBox(Freetalk ft, String nick, String requestUri, String insertUri, boolean publish, List<String> errors) {
-		HTMLNode deleteBox = ft.mPageMaker.getInfobox("Delete Identity");
-		HTMLNode deleteContent = ft.mPageMaker.getContentNode(deleteBox);
-
-		if (errors != null) {
-			HTMLNode errorBox = ft.mPageMaker.getInfobox("infobox-alert", "Typo");
-			HTMLNode errorContent = ft.mPageMaker.getContentNode(errorBox);
-			for (String s : errors) {
-				errorContent.addChild("#", s);
-				errorContent.addChild("br");
-			}
-			deleteContent.addChild(errorBox);
-		}
-
-		HTMLNode deleteForm = ft.mPluginRespirator.addFormChild(deleteContent, Freetalk.PLUGIN_URI + "/deleteIdentity", "deleteForm");
-		deleteForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "confirmed", "true"});
-		deleteForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "identity", requestUri});
-		deleteForm.addChild("#", "Nick:\u00a0"+nick);
-		deleteForm.addChild("br");
-		deleteForm.addChild("#", "Request URI:\u00a0"+requestUri);
-		deleteForm.addChild("br");
-		deleteForm.addChild("input", new String[] { "type", "name", "value" }, new String[] { "submit", "delete", "Delete identity" });
-		return deleteBox;
-	}
-	
-	public static final void checkInsertURI(List<String> err, String insertUri) {
-		if (insertUri.length() == 0) {
-			err.add("Insert URI is missing");
-			return;
-		}
-	}
-	
-	public static final void checkRequestURI(List<String> err, String requestUri) {
-		if (requestUri.length() == 0) {
-			err.add("Request URI is missing");
-			return;
-		}
-	}
-	
-	public static final void addNewOwnIdentity(Freetalk ft, OwnIdentity identity, List<String> err) {
-		try {
-			ft.getIdentityManager().addNewOwnIdentity(identity);
-		} catch (Throwable t) {
-			Logger.error(IdentityEditor.class, "Error while adding Identity: " + t.getMessage(), t);
-			err.add("Error while adding Identity: " + t.getMessage());
-		}
-	}
-	
-	public static final void addNewKnownIdentity(Freetalk ft, Identity identity, List<String> err) {
-		try {
-			ft.getIdentityManager().addNewIdentity(identity);
-		} catch (Throwable t) {
-			Logger.error(IdentityEditor.class, "Error while adding Identity: " + t.getMessage(), t);
-			err.add("Error while adding Identity: " + t.getMessage());
-		}
-	}
-	*/
 
 }

@@ -331,7 +331,7 @@
 }
 
 /* The small picture of the author on the left, the name beside it. Long names wrap. */
-.freetalk .author .avatar-and-name {
+.freetalk .avatar-and-name {
 	display: flex;
 	align-items: center;
 	margin-bottom: 0.3em;
@@ -364,7 +364,7 @@
 .freetalk .avatar-10 { fill: #7f7f34; }
 .freetalk .avatar-11 { fill: #4a7fb5; }
 
-.freetalk .author .avatar-and-name .identity-link {
+.freetalk .avatar-and-name .identity-link {
 	min-width: 0;
 	overflow-wrap: anywhere;
 }

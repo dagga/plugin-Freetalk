@@ -33,13 +33,12 @@ public final class ButtonRowsTest {
 		assertFalse(m.group(1), m.group(1).contains("float"));
 	}
 
-	/** Only the rating buttons of the thread page float, beside the date of the message. */
+	/** No row of buttons floats: It would overlap what is beside it on a small screen. */
 	@Test public void testButtonsDoNotFloat() throws IOException {
 		final Matcher m = Pattern.compile("([^{}]*)\\{([^}]*)\\}").matcher(read("css/freetalk.css"));
 		while(m.find()) {
 			final String selector = m.group(1).replaceAll("/\\*.*?\\*/", "").trim();
-			if(selector.contains("button-row") && m.group(2).contains("float"))
-				assertTrue(selector, selector.equals(".freetalk .message .title .button-row"));
+			assertFalse(selector, selector.contains("button-row") && m.group(2).contains("float"));
 		}
 	}
 

@@ -560,6 +560,41 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		assertEquals("A new reply", Arrays.asList(thread0.getID(), thread2.getID()), getUnreadThreadIDs(board));
 	}
 
+	/** All threads and replies are marked, the states are stored, and marking them again stores nothing. */
+	public void testMarkAllThreads() throws Exception {
+		final WoTMessage thread0 = createTestMessage(mOwnIdentities[0], null, null);
+		mMessageManager.onMessageReceived(thread0);
+		mMessageManager.onMessageReceived(createTestMessage(mOwnIdentities[1], thread0, thread0.getURI()));
+		final WoTMessage thread1 = createTestMessage(mOwnIdentities[2], null, null);
+		mMessageManager.onMessageReceived(thread1);
+		final String ownIdentityID = mOwnIdentities[0].getID();
+		final List<String> allThreads = Arrays.asList(thread1.getID(), thread0.getID());
+
+		SubscribedBoard board = mMessageManager.getSubscription(mOwnIdentities[0], "eng.test");
+		assertEquals(3, board.getUnreadMessageCount());
+		board.markAllThreadsAsReadAndCommit();
+		assertEquals(0, board.getUnreadMessageCount());
+
+		reopenDatabase();
+		board = mFreetalk.getMessageManager().getSubscription(mFreetalk.getIdentityManager().getOwnIdentity(ownIdentityID), "eng.test");
+		assertEquals(0, board.getUnreadMessageCount());
+		assertEquals(new ArrayList<String>(), getUnreadThreadIDs(board));
+
+		final int[] updates = { 0 };
+		db.addListener(new DatabaseListener() {
+			@Override public void beforeStore(Object object) {
+				++updates[0];
+			}
+		});
+		board.markAllThreadsAsReadAndCommit();
+		assertEquals("Nothing to change", 0, updates[0]);
+
+		board.markAllThreadsAsUnreadAndCommit();
+		assertEquals(3, updates[0]);
+		assertEquals(3, board.getUnreadMessageCount());
+		assertEquals(allThreads, getUnreadThreadIDs(board));
+	}
+
 	private static List<String> getUnreadThreadIDs(SubscribedBoard board) {
 		final List<String> result = new ArrayList<String>();
 		synchronized(board) {

@@ -948,6 +948,31 @@ public final class SubscribedBoard extends Board {
     	return new Persistent.InitializingObjectSet<BoardThreadLink>(mFreetalk, q);
     }
 
+    /** Marks all messages of the board as read, in one commit: One per thread would sync the database to the disk for each of them. */
+    public void markAllThreadsAsReadAndCommit() {
+    	changeReadStateOfAllThreadsAndCommit(true);
+    }
+
+    /** See {@link #markAllThreadsAsReadAndCommit()}. */
+    public void markAllThreadsAsUnreadAndCommit() {
+    	changeReadStateOfAllThreadsAndCommit(false);
+    }
+
+    private synchronized void changeReadStateOfAllThreadsAndCommit(boolean newReadState) {
+    	synchronized(Persistent.transactionLock(mDB)) {
+    		try {
+    			boolean changed = false;
+    			for(BoardThreadLink thread : newReadState ? getUnreadThreads() : getThreads())
+    				changed |= thread.changeThreadAndRepliesReadStateWithoutCommit(newReadState);
+
+    			if(changed)
+    				checkedCommit(this);
+    		} catch(RuntimeException e) {
+    			checkedRollbackAndThrow(e);
+    		}
+    	}
+    }
+
     public synchronized ObjectSet<BoardMessageLink> getAllMessages(final boolean sortByMessageIndexAscending) {
     	final Query q = mDB.query();
         q.constrain(BoardMessageLink.class);
@@ -2052,37 +2077,7 @@ public final class SubscribedBoard extends Board {
 			synchronized(mBoard) {
 			synchronized(Persistent.transactionLock(mDB)) {
 				try {
-					boolean changed = false;
-					
-					// Mark this object as unread
-					if(wasRead() != newReadState || mWasThreadRead != newReadState) {
-						if(newReadState) {
-							markAsRead();
-							markThreadAsRead();
-						} else {
-							markAsUnread();
-							markThreadAsUnread();
-						}
-						
-						mWasThreadRead = newReadState;
-						storeWithoutCommit();
-						changed = true;
-					}
-
-					// Mark its replies as unread
-					for(BoardReplyLink reference : getBoard().getAllThreadReplies(mThreadID, false)) {
-						if(reference.wasRead() != newReadState) {
-							// TODO: Encapsulate in BoardMessageLink
-							if(newReadState)
-								reference.markAsRead();
-							else 
-								reference.markAsUnread();
-							reference.storeWithoutCommit();
-							changed = true;
-						}
-					}
-
-					if(changed)
+					if(changeThreadAndRepliesReadStateWithoutCommit(newReadState))
 						checkedCommit(this);
 				}
 				catch(RuntimeException e) {
@@ -2092,6 +2087,45 @@ public final class SubscribedBoard extends Board {
 			}
 		}
 		
+		/**
+		 * Must be called in a transaction, while synchronized on the board.
+		 *
+		 * @return True if something was stored.
+		 */
+		private boolean changeThreadAndRepliesReadStateWithoutCommit(boolean newReadState) {
+			checkedActivate(1);
+			boolean changed = false;
+
+			// Mark this object
+			if(wasRead() != newReadState || mWasThreadRead != newReadState) {
+				if(newReadState) {
+					markAsRead();
+					markThreadAsRead();
+				} else {
+					markAsUnread();
+					markThreadAsUnread();
+				}
+
+				storeWithoutCommit();
+				changed = true;
+			}
+
+			// Mark its replies
+			for(BoardReplyLink reference : getBoard().getAllThreadReplies(mThreadID, false)) {
+				if(reference.wasRead() != newReadState) {
+					// TODO: Encapsulate in BoardMessageLink
+					if(newReadState)
+						reference.markAsRead();
+					else
+						reference.markAsUnread();
+					reference.storeWithoutCommit();
+					changed = true;
+				}
+			}
+
+			return changed;
+		}
+
 		public void markThreadAndRepliesAsUnreadAndCommit() {
 			changeThreadAndRepliesReadStateAndCommit(false);
 		}

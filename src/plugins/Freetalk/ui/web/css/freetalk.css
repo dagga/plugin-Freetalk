@@ -518,6 +518,14 @@
 	overflow-wrap: anywhere;
 }
 
+/* Instead of the text of a message which is not downloaded. The class infobox-error of the node is for whole boxes: Dark themes change only
+   its background, so the text was not readable. */
+.freetalk .message .not-downloaded {
+	padding: 0.4em 0.6em;
+	border-left: 3px solid rgba(208, 64, 64, 0.8);
+	background: rgba(208, 64, 64, 0.12);
+}
+
 /* The buttons of a message, below its text. Some themes give buttons a large margin. */
 .freetalk .message .message-actions {
 	margin: 0;

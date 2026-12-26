@@ -43,6 +43,7 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   Long subjects wrap between words instead of within them (#175).
 - **Threads of a board:** the link "Unread" shows only the threads with unread messages (#175).
 - **Threads of a board:** a long list is split into pages of 50 threads, so large boards open faster (#175).
+- "Mark all threads as read" and "as unread" are much faster on large boards (#175).
 - The button "Cancel" of the page which deletes empty boards works again.
 
 ### Fixes

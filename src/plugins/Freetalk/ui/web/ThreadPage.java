@@ -355,7 +355,7 @@ public final class ThreadPage extends WebPageImpl {
 	}
 
 	private static void addNotDownloadedText(HTMLNode body, String text) {
-		final HTMLNode box = body.addChild("div", "class", "infobox-error");
+		final HTMLNode box = body.addChild("div", "class", "not-downloaded");
 		Icon.Waiting.addTo(box);
 		box.addChild("#", text);
 	}

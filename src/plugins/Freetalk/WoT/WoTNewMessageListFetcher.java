@@ -24,9 +24,9 @@ import plugins.Freetalk.Persistent;
 import plugins.Freetalk.Persistent.IndexedClass;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 
-import plugins.Freetalk.db4o.ObjectSet;
-import plugins.Freetalk.db4o.ext.ExtObjectContainer;
-import plugins.Freetalk.db4o.query.Query;
+import plugins.Freetalk.database.Database;
+import plugins.Freetalk.database.ObjectSet;
+import plugins.Freetalk.database.Query;
 
 import freenet.client.FetchContext;
 import freenet.client.FetchException;
@@ -97,7 +97,7 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 	private final Freetalk mFreetalk;
 	private final WoTIdentityManager mIdentityManager;
 	private final WoTMessageManager mMessageManager;
-	private final ExtObjectContainer mDB;
+	private final Database mDB;
 	
 	private final HighLevelSimpleClient mClient;
 	private final ClientContext mClientContext;
@@ -174,7 +174,7 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 	
 	
 	
-	public WoTNewMessageListFetcher(Freetalk myFreetalk, String myName, WoTMessageListXML myMessageListXML, ExtObjectContainer myDB) {
+	public WoTNewMessageListFetcher(Freetalk myFreetalk, String myName, WoTMessageListXML myMessageListXML, Database myDB) {
 		mFreetalk = myFreetalk;
 		
 		mIdentityManager = mFreetalk.getIdentityManager();

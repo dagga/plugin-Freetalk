@@ -15,11 +15,11 @@ import plugins.Freetalk.exceptions.MessageNotFetchedException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
 import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 
-import plugins.Freetalk.db4o.ObjectSet;
-import plugins.Freetalk.db4o.ext.ExtObjectContainer;
+import plugins.Freetalk.database.Database;
+import plugins.Freetalk.database.ObjectSet;
+import plugins.Freetalk.database.Query;
 import plugins.Freetalk.db4o.ext.StoredClass;
 import plugins.Freetalk.db4o.ext.StoredField;
-import plugins.Freetalk.db4o.query.Query;
 
 import plugins.Freetalk.util.CurrentTimeUTC;
 import freenet.support.Logger;
@@ -200,8 +200,8 @@ public final class SubscribedBoard extends Board {
      * @return The number of copied descriptions.
      */
     static int upgradeDatabaseFormat3WithoutCommit(final Freetalk freetalk,
-            final ExtObjectContainer db) {
-        final StoredClass storedClass = db.storedClass(SubscribedBoard.class);
+            final Db4oDatabase db) {
+        final StoredClass storedClass = db.getContainer().storedClass(SubscribedBoard.class);
         if(storedClass == null)
             return 0; // No SubscribedBoard was ever stored.
         
@@ -1747,7 +1747,7 @@ public final class SubscribedBoard extends Board {
         	}
         }
         
-    	protected final void deleteWithoutCommit(ExtObjectContainer db) {
+    	protected final void deleteWithoutCommit(Database db) {
     		deleteWithoutCommit(1);
 		}
     	
@@ -1769,7 +1769,7 @@ public final class SubscribedBoard extends Board {
      * Helper class to associate messages with boards in the database
      */
     // @Indexed // I can't think of any query which would need to get all BoardReplyLink objects.
-    public static class BoardReplyLink extends BoardMessageLink { /* TODO: This is only public for configuring db4o. Find a better way */
+    public static class BoardReplyLink extends BoardMessageLink { /* TODO: This is only public for configuring the database. Find a better way */
     	
 		/**
     	 * For constructing reply-links for messages which have been downloaded already.

@@ -33,13 +33,9 @@ import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
 import plugins.Freetalk.exceptions.NoSuchMessageListException;
 
-import plugins.Freetalk.db4o.ObjectSet;
-import plugins.Freetalk.db4o.events.Event4;
-import plugins.Freetalk.db4o.events.EventArgs;
-import plugins.Freetalk.db4o.events.EventListener4;
-import plugins.Freetalk.db4o.events.EventRegistryFactory;
-import plugins.Freetalk.db4o.events.ObjectEventArgs;
-import plugins.Freetalk.db4o.query.Query;
+import plugins.Freetalk.database.DatabaseListener;
+import plugins.Freetalk.database.ObjectSet;
+import plugins.Freetalk.database.Query;
 
 import freenet.keys.FreenetURI;
 import plugins.Freetalk.util.CurrentTimeUTC;
@@ -489,7 +485,7 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 	/**
 	 * Marking a thread and its replies as read or unread, as the thread page and the board page do on every view: The states are
 	 * stored. Marking them again with the same state stores nothing: Each commit with changes syncs the database to the disk and holds
-	 * the lock of db4o meanwhile, which every page needs, and the thread page did it at each view.
+	 * the lock of the database meanwhile, which every page needs, and the thread page did it at each view.
 	 */
 	public void testMarkingAThreadAsReadStoresOnlyChanges() throws Exception {
 		final WoTMessage thread = createTestMessage(mOwnIdentities[0], null, null);
@@ -506,9 +502,9 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		assertFalse(board.getReplyLink(thread.getID(), reply0.getID()).wasRead());
 
 		final int[] updates = { 0 };
-		EventRegistryFactory.forObjectContainer(db).updated().addListener(new EventListener4() {
-			@Override public void onEvent(Event4 e, EventArgs args) {
-				if(((ObjectEventArgs)args).object() instanceof BoardMessageLink)
+		db.addListener(new DatabaseListener() {
+			@Override public void beforeStore(Object object) {
+				if(object instanceof BoardMessageLink)
 					++updates[0];
 			}
 		});
@@ -682,13 +678,12 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 	}
 	
 	/** Makes the message list fetch failures of the given editions of the author, and lets them expire. */
-	@SuppressWarnings("unchecked")
 	private List<MessageListFetchFailedMarker> expiredMessageListFetchFailures(WoTOwnIdentity author, int amount) {
 		for(int i = 1; i <= amount; ++i)
 			mMessageManager.onMessageListFetchFailed(author, WoTMessageList.assembleURI(author.getRequestURI(), i), FetchFailedMarker.Reason.DataNotFound);
 		final Query q = db.query();
 		q.constrain(MessageListFetchFailedMarker.class);
-		final ArrayList<MessageListFetchFailedMarker> markers = new ArrayList<MessageListFetchFailedMarker>(q.execute());
+		final List<MessageListFetchFailedMarker> markers = q.<MessageListFetchFailedMarker>execute().toList();
 		assertEquals(amount, markers.size());
 		synchronized(Persistent.transactionLock(db)) {
 			for(MessageListFetchFailedMarker marker : markers) {
@@ -787,8 +782,8 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		final int amount = 2 * MessageManager.CLEAR_MARKERS_BATCH_SIZE + 10;
 		expiredMessageListFetchFailures(mOwnIdentities[1], amount);
 		final int[] commits = { 0 };
-		EventRegistryFactory.forObjectContainer(db).committed().addListener(new EventListener4() {
-			@Override public void onEvent(Event4 e, EventArgs args) {
+		db.addListener(new DatabaseListener() {
+			@Override public void afterCommit() {
 				++commits[0];
 			}
 		});

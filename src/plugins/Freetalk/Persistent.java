@@ -7,18 +7,13 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.util.Collection;
 import java.util.Date;
 import java.util.Iterator;
-import java.util.List;
-import java.util.ListIterator;
 
-import plugins.Freetalk.db4o.ObjectSet;
-import plugins.Freetalk.db4o.ext.ExtObjectContainer;
-import plugins.Freetalk.db4o.ext.ExtObjectSet;
-import plugins.Freetalk.db4o.ext.ObjectInfo;
-import plugins.Freetalk.db4o.query.Query;
 
+import plugins.Freetalk.database.Database;
+import plugins.Freetalk.database.ObjectSet;
+import plugins.Freetalk.database.Query;
 import plugins.Freetalk.util.CurrentTimeUTC;
 import freenet.support.Logger;
 /**
@@ -49,7 +44,7 @@ public abstract class Persistent {
 	/**
 	 * A reference to the database in which this Persistent object resists.
 	 */
-	protected transient ExtObjectContainer mDB;
+	protected transient Database mDB;
 	
 	
 	/**
@@ -104,7 +99,7 @@ public abstract class Persistent {
 	/**
 	 * This function can be used for debugging, it is executed before and after store(), delete() and commit().
 	 */
-	public static void databaseModificationHook(Freetalk mFreetalk, ExtObjectContainer db) {
+	public static void databaseModificationHook(Freetalk mFreetalk, Database db) {
 
 	}
 
@@ -128,7 +123,7 @@ public abstract class Persistent {
 	 * 				{@link Freetalk.getDatabase()} would return.
 	 */
 	@Deprecated
-	public final void initializeTransient(final Freetalk myFreetalk, final ExtObjectContainer myDatabase) {
+	public final void initializeTransient(final Freetalk myFreetalk, final Database myDatabase) {
 		mFreetalk = myFreetalk;
 		mDB = myDatabase;
 	}
@@ -141,7 +136,7 @@ public abstract class Persistent {
 	 * The db parameter is currently ignored - the same lock will be returned for all databases!
 	 * We don't need multi-database support in Freetalk yet.
 	 */
-	public static final Object transactionLock(ExtObjectContainer db) {
+	public static final Object transactionLock(Database db) {
 		return mTransactionLock;
 	}
 
@@ -254,26 +249,21 @@ public abstract class Persistent {
 	 * 	catch(RuntimeException e) { Persistent.checkedRollback(mDB, this, e); }<br />
 	 * } 
 	 */
-	public static final void checkedRollback(final ExtObjectContainer db, final Object loggingObject, final Throwable error) {
-		// As of db4o 7.4 it seems necessary to call gc(); to cause rollback() to work.
+	public static final void checkedRollback(final Database db, final Object loggingObject, final Throwable error) {
 		databaseModificationHook(null, db);
-		System.gc();
 		db.rollback();
-		System.gc(); 
 		Logger.error(loggingObject, "ROLLED BACK!", error);
 		databaseModificationHook(null, db);
 	}
 
 	/**
-	 * Rolls back the current transaction like {@link #checkedRollback(ExtObjectContainer, Object, Throwable)}, but for an expected
+	 * Rolls back the current transaction like {@link #checkedRollback(Database, Object, Throwable)}, but for an expected
 	 * failure which the caller retries later, for example because the score of an author was not fetched from WoT yet: Logs it at
 	 * NORMAL level, without stack trace.
 	 */
-	public static final void rollbackToRetryLater(final ExtObjectContainer db, final Object loggingObject, final Exception reason) {
+	public static final void rollbackToRetryLater(final Database db, final Object loggingObject, final Exception reason) {
 		databaseModificationHook(null, db);
-		System.gc();
 		db.rollback();
-		System.gc();
 		Logger.normal(loggingObject, "Rolled back, trying again later: " + reason.getMessage());
 		databaseModificationHook(null, db);
 	}
@@ -286,7 +276,7 @@ public abstract class Persistent {
 	 * 	catch(RuntimeException e) { Persistent.checkedRollbackAndThrow(mDB, this, e); }<br />
 	 * } 
 	 */
-	public static final void checkedRollbackAndThrow(final ExtObjectContainer db, final Object loggingObject, final RuntimeException error) {
+	public static final void checkedRollbackAndThrow(final Database db, final Object loggingObject, final RuntimeException error) {
 		checkedRollback(db, loggingObject, error);
 		throw error;
 	}
@@ -373,7 +363,7 @@ public abstract class Persistent {
 	 * 	catch(RuntimeException e) { Persistent.checkedRollbackAndThrow(mDB, this, e); }<br />
 	 * } 
 	 */
-	public static final void checkedCommit(final ExtObjectContainer db, final Object loggingObject) {
+	public static final void checkedCommit(final Database db, final Object loggingObject) {
 		databaseModificationHook(null, db);
 		db.commit();
 		if(logDEBUG) Logger.debug(loggingObject, "COMMITED.");
@@ -414,11 +404,8 @@ public abstract class Persistent {
 		if(mDB == null)
 			databaseID = "mDB==null!";
 		else {
-			final ObjectInfo oi = mDB.getObjectInfo(this);
-			if(oi == null)
-				databaseID = "object not stored";
-			else
-				databaseID = Long.toString(oi.getInternalID());
+			final long id = mDB.getID(this);
+			databaseID = id != 0 ? Long.toString(id) : "object not stored";
 		}
 		
 		return super.toString() + " (databaseID: " + databaseID + ")";
@@ -433,18 +420,18 @@ public abstract class Persistent {
 		private final Freetalk mFreetalk;
 		private final ObjectSet<Type> mObjectSet;
 		
-		@SuppressWarnings("unchecked") // "ObjectSet<Type> myObjectSet" won't compile against db4o-7.12 so we use the Suppress trick
-		public InitializingObjectSet(final Freetalk myFreetalk, @SuppressWarnings("rawtypes") final ObjectSet myObjectSet) {
+		public InitializingObjectSet(final Freetalk myFreetalk, final ObjectSet<Type> myObjectSet) {
 			mFreetalk = myFreetalk;
-			mObjectSet = (ObjectSet<Type>)myObjectSet;
+			mObjectSet = myObjectSet;
 		}
 		
 		public InitializingObjectSet(final Freetalk myFreetalk, final Query myQuery) {
-			this(myFreetalk, myQuery.execute());
+			this(myFreetalk, myQuery.<Type>execute());
 		}
 
-		@Override public ExtObjectSet ext() {
-			throw new UnsupportedOperationException();
+		private Type initialize(final Type object) {
+			object.initializeTransient(mFreetalk);
+			return object;
 		}
 
 		@Override public boolean hasNext() {
@@ -452,62 +439,22 @@ public abstract class Persistent {
 		}
 
 		@Override public Type next() {
-			final Type next = mObjectSet.next();
-			next.initializeTransient(mFreetalk);
-			return next;
+			return initialize(mObjectSet.next());
 		}
 
-		@Override public void reset() {
-			mObjectSet.reset();
+		@Override public Type get(final int index) {
+			return initialize(mObjectSet.get(index));
 		}
 
 		@Override public int size() {
 			return mObjectSet.size();
 		}
 
-		@Override public boolean add(final Type e) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override public void add(final int index, final Type element) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override public boolean addAll(final Collection<? extends Type> c) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override public boolean addAll(final int index, final Collection<? extends Type> c) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override public void clear() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override public boolean contains(final Object o) {
-			return mObjectSet.contains(o);
-		}
-
-		@Override public boolean containsAll(final Collection<?> c) {
-			return mObjectSet.containsAll(c);
-		}
-
-		@Override public Type get(final int index) {
-			Type object = mObjectSet.get(index);
-			object.initializeTransient(mFreetalk);
-			return object;
-		}
-
-		@Override public int indexOf(final Object o) {
-			return mObjectSet.indexOf(o);
-		}
-
 		@Override public boolean isEmpty() {
 			return mObjectSet.isEmpty();
 		}
 
-		@Override public final Iterator<Type> iterator() {
+		@Override public Iterator<Type> iterator() {
 			return new Iterator<Type>() {
 				final Iterator<Type> mIterator = mObjectSet.iterator(); 
 
@@ -516,9 +463,7 @@ public abstract class Persistent {
 				}
 
 				@Override public Type next() {
-					final Type next = mIterator.next();
-					next.initializeTransient(mFreetalk);
-					return next;
+					return initialize(mIterator.next());
 				}
 
 				@Override public void remove() {
@@ -526,107 +471,6 @@ public abstract class Persistent {
 				}
 				
 			};
-		}
-
-		@Override public int lastIndexOf(final Object o) {
-			return mObjectSet.lastIndexOf(o);
-		}
-
-		private final class InitializingListIterator<ListType extends Persistent> implements ListIterator<ListType> {
-			private final ListIterator<ListType> mIterator;
-			
-			public InitializingListIterator(final ListIterator<ListType> myIterator) {
-				 mIterator = myIterator;
-			}
-
-			@Override public void add(final ListType e) {
-				throw new UnsupportedOperationException();
-			}
-
-			@Override public boolean hasNext() {
-				return mIterator.hasNext();
-			}
-
-			@Override public boolean hasPrevious() {
-				return mIterator.hasPrevious();
-			}
-
-			@Override public ListType next() {
-				final ListType next = mIterator.next();
-				next.initializeTransient(mFreetalk);
-				return next;
-			}
-
-			@Override public int nextIndex() {
-				return mIterator.nextIndex();
-			}
-
-			@Override public ListType previous() {
-				final ListType previous = mIterator.previous();
-				previous.initializeTransient(mFreetalk);
-				return previous;
-			}
-
-			@Override public int previousIndex() {
-				return mIterator.previousIndex();
-			}
-
-			@Override public void remove() {
-				throw new UnsupportedOperationException();
-			}
-
-			@Override public void set(final ListType e) {
-				throw new UnsupportedOperationException();
-			}
-		}
-		
-		@Override public ListIterator<Type> listIterator() {
-			return new InitializingListIterator<Type>(mObjectSet.listIterator());
-		}
-		
-		@Override public ListIterator<Type> listIterator(final int index) {
-			return new InitializingListIterator<Type>(mObjectSet.listIterator(index));
-		}
-
-		@Override public boolean remove(final Object o) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override public Type remove(final int index) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override public boolean removeAll(final Collection<?> c) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override public boolean retainAll(final Collection<?> c) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override public Type set(final int index, final Type element) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override public List<Type> subList(final int fromIndex, final int toIndex) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override public Object[] toArray() {
-			final Object[] result = mObjectSet.toArray();
-			for(final Object o : result) ((Persistent)o).initializeTransient(mFreetalk);
-			return result;
-		}
-
-		@Override public <T> T[] toArray(final T[] a) {
-			final T[] result = mObjectSet.toArray(a);
-			for(final T t : result)
-				((Persistent)t).initializeTransient(mFreetalk);
-			return result;
-		}
-
-		@Override public void remove() {
-			throw new UnsupportedOperationException();
 		}
 
 	}

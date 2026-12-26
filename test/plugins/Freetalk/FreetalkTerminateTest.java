@@ -50,7 +50,7 @@ public final class FreetalkTerminateTest extends DatabaseBasedTest {
 	 */
 	public void testTerminateWithoutTransfersAndUserInterfaces() {
 		assertEquals(new ArrayList<String>(), terminateAndCollectErrors(mFreetalk));
-		assertTrue(db.ext().isClosed());
+		assertTrue(db.isClosed());
 	}
 
 	/** Nothing exists, not even the database: Like after opening the database failed. */

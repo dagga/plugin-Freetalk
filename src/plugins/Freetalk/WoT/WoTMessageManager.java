@@ -43,10 +43,9 @@ import plugins.Freetalk.exceptions.WoTBusyException;
 import plugins.Freetalk.exceptions.WoTDisconnectedException;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 
-import plugins.Freetalk.db4o.ObjectContainer;
-import plugins.Freetalk.db4o.ObjectSet;
-import plugins.Freetalk.db4o.ext.ExtObjectContainer;
-import plugins.Freetalk.db4o.query.Query;
+import plugins.Freetalk.database.Database;
+import plugins.Freetalk.database.ObjectSet;
+import plugins.Freetalk.database.Query;
 
 import freenet.keys.FreenetURI;
 import freenet.node.PrioRunnable;
@@ -100,7 +99,7 @@ public final class WoTMessageManager extends MessageManager {
 	}
 	
 
-	public WoTMessageManager(ExtObjectContainer myDB, IdentityManager myIdentityManager, Freetalk myFreetalk, PluginRespirator myPluginRespirator) {
+	public WoTMessageManager(Database myDB, IdentityManager myIdentityManager, Freetalk myFreetalk, PluginRespirator myPluginRespirator) {
 		super(myDB, myIdentityManager, myFreetalk, myPluginRespirator);
 		
 		mRequestClient = new RequestClient() {

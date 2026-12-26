@@ -11,13 +11,13 @@ import java.util.Set;
 
 import plugins.Freetalk.WoT.WoTOwnIdentity;
 import plugins.Freetalk.db4o.Db4o;
-import plugins.Freetalk.db4o.ObjectSet;
+import plugins.Freetalk.database.ObjectSet;
+import plugins.Freetalk.database.Query;
 import plugins.Freetalk.db4o.config.Configuration;
 import plugins.Freetalk.db4o.config.WildcardAlias;
 import plugins.Freetalk.db4o.ext.ExtObjectContainer;
 import plugins.Freetalk.db4o.ext.StoredClass;
 import plugins.Freetalk.db4o.ext.StoredField;
-import plugins.Freetalk.db4o.query.Query;
 import plugins.Freetalk.db4o.reflect.jdk.JdkReflector;
 import freenet.keys.FreenetURI;
 
@@ -149,7 +149,7 @@ public final class SubscribedBoardDescriptionUpgradeTest extends DatabaseBasedTe
 		}
 		assertNotNull(storedField);
 
-		final Query q = database.query();
+		final plugins.Freetalk.db4o.query.Query q = database.query();
 		q.constrain(SubscribedBoard.class);
 		final List<Object> values = new ArrayList<Object>();
 		for(Object board : q.execute())
@@ -168,6 +168,10 @@ public final class SubscribedBoardDescriptionUpgradeTest extends DatabaseBasedTe
 	private void openWithFreetalk() {
 		mFreetalk = new Freetalk(getDatabaseFilename());
 		db = mFreetalk.getDatabase();
+	}
+
+	private ExtObjectContainer container() {
+		return ((Db4oDatabase)db).getContainer();
 	}
 
 	private SubscribedBoard getSubscription(String subscriberID) throws Exception {
@@ -201,13 +205,13 @@ public final class SubscribedBoardDescriptionUpgradeTest extends DatabaseBasedTe
 	public void testUpgradeFromFormat3() throws Exception {
 		openWithFreetalk();
 
-		assertEquals(set(SubscribedBoard.DESCRIPTION_FIELD), storedDescriptionFields(db));
+		assertEquals(set(SubscribedBoard.DESCRIPTION_FIELD), storedDescriptionFields(container()));
 		assertDescriptions();
 
 		// Opening again does not change anything.
 		db.close();
 		openWithFreetalk();
-		assertEquals(set(SubscribedBoard.DESCRIPTION_FIELD), storedDescriptionFields(db));
+		assertEquals(set(SubscribedBoard.DESCRIPTION_FIELD), storedDescriptionFields(container()));
 		assertDescriptions();
 	}
 
@@ -227,9 +231,9 @@ public final class SubscribedBoardDescriptionUpgradeTest extends DatabaseBasedTe
 
 		openWithFreetalk();
 		assertEquals(set(SubscribedBoard.LEGACY_DESCRIPTION_FIELD, SubscribedBoard.DESCRIPTION_FIELD),
-			storedDescriptionFields(db));
+			storedDescriptionFields(container()));
 		assertEquals(set(SUBSCRIBER_DESCRIPTION, null),
-			storedValues(db, SubscribedBoard.DESCRIPTION_FIELD));
+			storedValues(container(), SubscribedBoard.DESCRIPTION_FIELD));
 		assertEquals(SUBSCRIBER_DESCRIPTION, getSubscription(mSubscriberWithDescription).getDescription());
 		assertEquals(Freetalk.DATABASE_FORMAT_VERSION, mFreetalk.getConfig().getDatabaseFormatVersion());
 	}

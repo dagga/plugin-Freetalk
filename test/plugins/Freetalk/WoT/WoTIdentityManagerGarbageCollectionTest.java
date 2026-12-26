@@ -15,6 +15,7 @@ import plugins.Freetalk.DatabaseBasedTest;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.Message.MessageID;
 import plugins.Freetalk.MessageList;
+import plugins.Freetalk.database.Query;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.util.CurrentTimeUTC;
 
@@ -455,7 +456,7 @@ public final class WoTIdentityManagerGarbageCollectionTest extends DatabaseBased
 		assertEquals(1, mMessageManager.countMessages());
 		assertEquals(1, countMessagesBy(mA));
 		assertEquals(1, mMessageManager.getAllIdentityStatistics().size());
-		final plugins.Freetalk.db4o.query.Query q = db.query();
+		final Query q = db.query();
 		q.constrain(MessageList.class);
 		assertEquals(1, q.execute().size());
 	}

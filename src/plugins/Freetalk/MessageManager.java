@@ -41,9 +41,9 @@ import plugins.Freetalk.tasks.NewBoardTask;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 import plugins.Freetalk.tasks.SubscribeToAllBoardsTask;
 
-import plugins.Freetalk.db4o.ObjectSet;
-import plugins.Freetalk.db4o.ext.ExtObjectContainer;
-import plugins.Freetalk.db4o.query.Query;
+import plugins.Freetalk.database.Database;
+import plugins.Freetalk.database.ObjectSet;
+import plugins.Freetalk.database.Query;
 
 import freenet.keys.FreenetURI;
 import freenet.node.PrioRunnable;
@@ -66,7 +66,7 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	
 	protected final Freetalk mFreetalk;
 	
-	protected final ExtObjectContainer db;
+	protected final Database db;
 	
 	protected final PluginRespirator mPluginRespirator;
 	
@@ -137,7 +137,7 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	}
 	
 
-	public MessageManager(ExtObjectContainer myDB, IdentityManager myIdentityManager, Freetalk myFreetalk, PluginRespirator myPluginRespirator) {
+	public MessageManager(Database myDB, IdentityManager myIdentityManager, Freetalk myFreetalk, PluginRespirator myPluginRespirator) {
 		assert(myDB != null);
 		assert(myIdentityManager != null);
 		assert(myFreetalk != null);

@@ -19,7 +19,7 @@ import plugins.Freetalk.MessageList.MessageListID;
 import plugins.Freetalk.Persistent;
 import plugins.Freetalk.exceptions.NoSuchMessageListException;
 
-import plugins.Freetalk.db4o.query.Query;
+import plugins.Freetalk.database.Query;
 
 import freenet.keys.FreenetURI;
 import plugins.Freetalk.util.CurrentTimeUTC;

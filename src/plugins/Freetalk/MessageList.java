@@ -19,7 +19,7 @@ import plugins.Freetalk.exceptions.NoSuchFetchFailedMarkerException;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
 
-import plugins.Freetalk.db4o.query.Query;
+import plugins.Freetalk.database.Query;
 
 import freenet.keys.FreenetURI;
 import freenet.support.Logger;
@@ -581,7 +581,7 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 				ref.storeWithoutCommit();
 			}
 			
-			mDB.store(mMessages, 1); // TODO: Do not use the lowlevel db4o function, rather add something to class Persistent...
+			mDB.storeCollection(mMessages, 1);
 			checkedStore();
 		}
 		catch(RuntimeException e) {
@@ -612,7 +612,7 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 			checkedActivate(mMessages, 2);
 			MessageReference[] messages = mMessages.toArray(new MessageReference[mMessages.size()]);
 			mMessages.clear(); // I don't know why I'm doing this but it seems better to me - it makes clear that we delete the MessageReference objects on our own.
-			checkedDelete(mMessages);
+			mDB.deleteCollection(mMessages);
 			
 			for(MessageReference ref : messages) {
 				ref.initializeTransient(mFreetalk);

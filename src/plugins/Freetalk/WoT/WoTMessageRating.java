@@ -31,7 +31,7 @@ import freenet.support.Logger;
  * A removed rating stays in the database, marked as deleted, until its trust change is sent.<br /><br />
  *
  * Only {@link WoTMessageManager} may store or delete WoTMessageRatings, while holding its lock and the
- * {@link plugins.Freetalk.Persistent#transactionLock(plugins.Freetalk.db4o.ext.ExtObjectContainer)}.
+ * {@link plugins.Freetalk.Persistent#transactionLock(Database)}.
  *
  * @author xor (xor@freenetproject.org)
  */
@@ -198,4 +198,4 @@ public final class WoTMessageRating extends MessageRating {
 	@Override protected void deleteWithoutCommit() {
 		super.deleteWithoutCommit();
 	}
-}
+}

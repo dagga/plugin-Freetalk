@@ -123,7 +123,7 @@ public final class FCPInterfacePutMessageTest extends DatabaseBasedTest {
 	}
 
 	private List<WoTOwnMessage> postedMessages() {
-		return new ArrayList<WoTOwnMessage>(mFreetalk.getMessageManager().getNotInsertedOwnMessages());
+		return mFreetalk.getMessageManager().getNotInsertedOwnMessages().toList();
 	}
 
 	public void testNewThread() throws Exception {

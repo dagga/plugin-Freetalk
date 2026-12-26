@@ -167,6 +167,14 @@
 	opacity: 0.8;
 }
 
+/* The version of Freetalk at the bottom of each page */
+.freetalk .version {
+	margin: 1em 0.6em;
+	font-size: 0.8em;
+	text-align: right;
+	opacity: 0.65;
+}
+
 /* SelectBoardsPage: the search and the links which choose what is shown */
 .freetalk .filter {
 	margin: 0.5em 0;

@@ -971,24 +971,22 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		
 		try {
 			mUSKManager.hintCheck(usk.copy(newHint).getURI(), null, mClientContext, RequestStarter.UPDATE_PRIORITY_CLASS,
-				new USKManager.HintCallback() {
-					@Override public void success(FreenetURI origURI, Object token) {
-						synchronized(WoTNewMessageListFetcher.this) {
-							if(!mRequests.containsValue(retriever)) // The fetch was aborted meanwhile
-								return;
-						}
-						if(logDEBUG) Logger.debug(WoTNewMessageListFetcher.this, "Edition hint exists, fetching it: " + origURI);
-						// Fetches the edition and calls onFound(), as if the subscription had found it
-						retriever.onFoundEdition(newHint, usk, mClientContext, false, (short)-1, null, true, true);
-					}
-					
-					@Override public void dnf(FreenetURI origURI, Object token, FetchException e) { }
-					
-					@Override public void failed(FreenetURI origURI, Object token, FetchException e) { }
-				});
+				new EditionHintCallback(this, retriever, newHint));
 		} catch(MalformedURLException e) {
 			Logger.error(this, "Invalid edition hint for " + usk, e);
 		}
+	}
+
+	/** Called by {@link EditionHintCallback}. */
+	void onEditionHintExists(final USKRetriever retriever, final long edition) {
+		synchronized(this) {
+			if(!mRequests.containsValue(retriever)) // The fetch was aborted meanwhile
+				return;
+		}
+		final USK usk = retriever.getOriginalUSK();
+		if(logDEBUG) Logger.debug(this, "Edition hint exists, fetching it: " + usk.copy(edition));
+		// Fetches the edition and calls onFound(), as if the subscription had found it
+		retriever.onFoundEdition(edition, usk, mClientContext, false, (short)-1, null, true, true);
 	}
 
 	/**

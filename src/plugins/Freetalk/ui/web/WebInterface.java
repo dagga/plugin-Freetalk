@@ -716,8 +716,12 @@ public final class WebInterface {
 				cssUrlConnection.setUseCaches(false);
 				cssInputStream = cssUrlConnection.getInputStream();
 				if (cssInputStream != null) {
+					// Not filtered by the ContentFilter of fred: It is for content from the network, this is a file of our JAR. And
+					// the filter of fred 1507 removes "@media", ">" and "gap", so nothing was adapted to small screens.
 					cssBufferOutputStream = new ByteArrayOutputStream();
-					ContentFilter.filter(cssInputStream, cssBufferOutputStream, "text/css", uri, null, null, null);
+					final byte[] buffer = new byte[4096];
+					for(int read; (read = cssInputStream.read(buffer)) != -1; )
+						cssBufferOutputStream.write(buffer, 0, read);
 					cssBuffer = cssBufferOutputStream.toByteArray();
 				}
 				writeReply(context, 200, "text/css", "OK", cssBuffer, 0, cssBuffer.length);

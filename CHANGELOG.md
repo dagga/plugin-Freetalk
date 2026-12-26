@@ -31,6 +31,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 
 ### Fixes
 
+- The web interface adapts to small screens on the official version of the node, too. The node removed these
+  rules from the stylesheet of Freetalk (#175).
 - After a commit to the database failed, for example because the disk was full, Freetalk continues with
   what was saved before. The configuration could not be saved until the next start.
 - **After a loss of the database of Freetalk, new messages are not published at old indices anymore.**

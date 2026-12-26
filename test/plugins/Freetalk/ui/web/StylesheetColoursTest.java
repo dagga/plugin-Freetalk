@@ -46,4 +46,11 @@ public final class StylesheetColoursTest {
 		}
 		assertTrue("The stylesheet was parsed", count > 0);
 	}
+
+	/** The stylesheet is sent as it is, not filtered: It must not load anything, which could tell others who reads Freetalk. */
+	@Test public void testNothingIsLoaded() throws IOException {
+		final String css = stylesheet().toLowerCase(java.util.Locale.ROOT);
+		for(String forbidden : new String[] { "url(", "@import", "image-set(", "src(", "\\" })
+			assertTrue(forbidden, !css.contains(forbidden));
+	}
 }

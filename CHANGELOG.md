@@ -36,6 +36,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   link shows all of them (#175).
 - **Thread:** each message has a line with its title, date and number, for example #3, which is a link to
   the message. The buttons are together below the text (#175).
+- Above the messages of a thread is the tree of its replies, as in a newsreader, with the author, the date and
+  a marker for unread messages. It is closed if the thread has more than 20 messages (#175).
 - Each reply says to which message it is the answer, with a link to it (#175).
 - Quotes have a bar on the left for each level, in different colours, instead of dashed boxes (#175).
 - The button "Cancel" of the page which deletes empty boards works again.

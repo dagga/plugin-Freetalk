@@ -410,6 +410,62 @@
 	color: #d33;
 }
 
+/*
+ * The tree of a thread above its messages, see ThreadPage.addTree(): a flat list whose items are indented by their level. The unread
+ * markers are in a column on the left.
+ */
+.freetalk .thread-tree {
+	margin: 0.5em 0;
+	padding: 0.4em 0.6em;
+	border: 1px solid rgba(128, 128, 128, 0.5);
+}
+
+.freetalk .thread-tree summary {
+	cursor: pointer;
+	font-weight: bold;
+}
+
+.freetalk .thread-tree ol {
+	list-style: none;
+	margin: 0.4em 0 0 0;
+	padding: 0;
+}
+
+.freetalk .thread-tree li {
+	--depth: 0;
+	--indentation: 1.5em;
+	margin: 0;
+	padding: 0.15em 0.3em 0.15em calc(1.3em + var(--depth) * var(--indentation));
+	position: relative;
+	overflow-wrap: anywhere;
+}
+
+.freetalk .thread-tree li:hover {
+	background: rgba(128, 128, 128, 0.2);
+}
+
+.freetalk .thread-tree .tree-marker {
+	position: absolute;
+	left: 0.2em;
+}
+
+.freetalk .thread-tree .depth-1 { --depth: 1; }
+.freetalk .thread-tree .depth-2 { --depth: 2; }
+.freetalk .thread-tree .depth-3 { --depth: 3; }
+.freetalk .thread-tree .depth-4 { --depth: 4; }
+.freetalk .thread-tree .depth-5 { --depth: 5; }
+.freetalk .thread-tree .depth-6 { --depth: 6; }
+.freetalk .thread-tree .depth-7 { --depth: 7; }
+.freetalk .thread-tree .depth-8 { --depth: 8; }
+.freetalk .thread-tree .depth-9 { --depth: 9; }
+.freetalk .thread-tree .depth-10 { --depth: 10; }
+
+@media (max-width: 40em) {
+	.freetalk .thread-tree li {
+		--indentation: 0.7em;
+	}
+}
+
 /* The message to which a link jumped, for example the number of a message */
 .freetalk .post:target {
 	border-color: rgba(224, 112, 0, 0.8);

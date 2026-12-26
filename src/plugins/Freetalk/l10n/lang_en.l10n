@@ -316,6 +316,7 @@ ThreadPage.Rating.Rate.Ignore.Text=Spam, ${points} trust, delete author's messag
 ThreadPage.Rating.RatedWith.Text=Trust ${points}
 ThreadPage.Rating.Remove.Text=Remove ${points} trust
 ThreadPage.Rating.Remove.TrustChangePendingText=Remove ${points} trust (not yet sent to the Web of Trust)
+ThreadPage.Tree.Summary=Messages in this thread: ${count}, unread: ${unread}
 WebInterface.DiscussionMenuName=Forums
 WebInterface.DiscussionMenuName.Tooltip=Message boards
 WebInterface.DiscussionMenuItem.Home=Home

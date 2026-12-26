@@ -3,8 +3,12 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.ui.web;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -23,14 +27,19 @@ final class ThreadIndex {
 		final String mParentID;
 		/** The name of the author, null if the message is not downloaded. */
 		final String mAuthor;
+		final Date mDate;
+		final boolean mWasRead;
 		/** The position on the page: 1 for the first message. It changes if an older message is downloaded later. */
 		private int mNumber;
 		private Entry mParent;
+		private int mDepth;
 
-		Entry(String messageID, String parentID, String author) {
+		Entry(String messageID, String parentID, String author, Date date, boolean wasRead) {
 			mMessageID = messageID;
 			mParentID = parentID;
 			mAuthor = author;
+			mDate = date;
+			mWasRead = wasRead;
 		}
 
 		boolean isDownloaded() {
@@ -45,9 +54,15 @@ final class ThreadIndex {
 		Entry getParent() {
 			return mParent;
 		}
+
+		/** @return The level in the tree, see {@link ThreadIndex#getTree()}: 0 for the first message, 1 for the replies to it, and so on. */
+		int getDepth() {
+			return mDepth;
+		}
 	}
 
 	private final List<Entry> mEntries;
+	private final List<Entry> mTree;
 
 	/** @param entries In the order of the page. The first one is the message which started the thread. */
 	ThreadIndex(List<Entry> entries) {
@@ -66,6 +81,71 @@ final class ThreadIndex {
 			final Entry parent = i > 0 ? byID.get(entry.mParentID) : null;
 			entry.mParent = parent != entry ? parent : null;
 		}
+		mTree = makeTree();
+	}
+
+	/**
+	 * A message whose parent is not known is put below the first message. So is one of each cycle of parents, else none of them would be
+	 * in the tree. There is no recursion, see {@link ThreadIndex}.
+	 */
+	private List<Entry> makeTree() {
+		final Map<Entry, List<Entry>> children = new IdentityHashMap<Entry, List<Entry>>();
+		for(Entry entry : mEntries) {
+			if(entry.mNumber == 1)
+				continue;
+			final Entry parent = entry.mParent != null ? entry.mParent : mEntries.get(0);
+			List<Entry> siblings = children.get(parent);
+			if(siblings == null)
+				children.put(parent, siblings = new ArrayList<Entry>());
+			siblings.add(entry);
+		}
+
+		final List<Entry> tree = new ArrayList<Entry>(mEntries.size());
+		final boolean[] isInTree = new boolean[mEntries.size()];
+		final ArrayDeque<Entry> stack = new ArrayDeque<Entry>();
+		for(Entry start : mEntries) {
+			// The first message has all others below it, except the cycles
+			if(isInTree[start.mNumber - 1])
+				continue;
+			start.mDepth = start.mNumber == 1 ? 0 : 1;
+			stack.push(start);
+			while(!stack.isEmpty()) {
+				final Entry entry = stack.pop();
+				if(isInTree[entry.mNumber - 1])
+					continue;
+				isInTree[entry.mNumber - 1] = true;
+				tree.add(entry);
+				final List<Entry> replies = children.get(entry);
+				if(replies == null)
+					continue;
+				for(int i = replies.size() - 1; i >= 0; --i) {
+					final Entry reply = replies.get(i);
+					if(isInTree[reply.mNumber - 1])
+						continue; // The start of a cycle
+					reply.mDepth = entry.mDepth + 1;
+					stack.push(reply);
+				}
+			}
+		}
+		return tree;
+	}
+
+	/** @return All messages, each one before the replies to it, and the replies to the same message in the order of the page. */
+	List<Entry> getTree() {
+		return Collections.unmodifiableList(mTree);
+	}
+
+	int size() {
+		return mEntries.size();
+	}
+
+	int getUnreadCount() {
+		int count = 0;
+		for(Entry entry : mEntries) {
+			if(!entry.mWasRead)
+				++count;
+		}
+		return count;
 	}
 
 	/** @param index The position in the list which was given to the constructor. */

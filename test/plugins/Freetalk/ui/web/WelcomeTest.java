@@ -30,7 +30,7 @@ public final class WelcomeTest {
 
 	private static String newsreaderHelp(boolean serverEnabled, String nickname) {
 		final HTMLNode parent = new HTMLNode("div");
-		Welcome.addNewsreaderHelp(parent, serverEnabled, 1234, nickname, ADDRESS, NewReplyPageTest.english());
+		SettingsPage.addNewsreaderHelp(parent, serverEnabled, 1234, nickname, ADDRESS, NewReplyPageTest.english());
 		return parent.generate();
 	}
 
@@ -66,19 +66,20 @@ public final class WelcomeTest {
 		assertTrue(html, html.contains("&lt;Alice&gt;"));
 		assertTrue(html, html.contains(ADDRESS));
 		assertFalse(html, html.contains("${"));
-		assertFalse("The server is enabled already", html.contains("/Freetalk/Settings"));
+		assertFalse("The server is enabled already", html.contains("First enable"));
+		assertTrue("The link to it", html.contains("id=\"Newsreader\"") && SettingsPage.NEWSREADER_HELP_URI.endsWith("#Newsreader"));
 	}
 
 	@Test public void testNewsreaderHelpIfTheServerIsDisabled() {
 		final String html = newsreaderHelp(false, "Alice");
-		assertTrue(html, html.contains("<a href=\"/Freetalk/Settings\">settings</a>"));
+		assertTrue(html, html.contains("First enable the NNTP server above"));
 	}
 
-	/** The breadcrumbs are the first, the boards come before the help. The page needs a running node, so this checks its source code. */
+	/** The breadcrumbs are the first, the boards come before the link to the help. The page needs a running node, so this checks its source code. */
 	@Test public void testOrder() throws IOException {
 		final String code = new String(Files.readAllBytes(new File(NoInlineStylesTest.findPages(), "Welcome.java").toPath()), StandardCharsets.UTF_8);
 		final int breadcrumbs = code.indexOf("\t\tmakeBreadcrumbs();"), boards = code.indexOf("\t\tmakeBoardsBox();"),
-			newsreader = code.indexOf("\t\tmakeNewsreaderBox();");
+			newsreader = code.indexOf("\t\tmakeNewsreaderLink();");
 		assertTrue(0 < breadcrumbs && breadcrumbs < boards && boards < newsreader);
 	}
 }

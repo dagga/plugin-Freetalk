@@ -4,9 +4,7 @@
 package plugins.Freetalk.ui.web;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.fail;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.net.URI;
 
@@ -15,7 +13,6 @@ import org.junit.Test;
 import plugins.Freetalk.Freetalk;
 import freenet.clients.http.RedirectException;
 import freenet.clients.http.ToadletContext;
-import freenet.node.NodeClientCore;
 import freenet.support.MultiValueTable;
 import freenet.support.api.HTTPRequest;
 
@@ -36,19 +33,6 @@ public final class WebInterfaceToadletPOSTTest {
 	/** The reply which the toadlet sent: code and Location header. */
 	private int mReplyCode = -1;
 	private String mReplyLocation = null;
-
-	/** A NodeClientCore with only its form password: its constructor starts a node. */
-	private static NodeClientCore core() throws Exception {
-		final Field unsafeField = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
-		unsafeField.setAccessible(true);
-		final Object unsafe = unsafeField.get(null);
-		final NodeClientCore core = (NodeClientCore)unsafe.getClass().getMethod("allocateInstance", Class.class)
-			.invoke(unsafe, NodeClientCore.class);
-		final Field formPassword = NodeClientCore.class.getDeclaredField("formPassword");
-		formPassword.setAccessible(true);
-		formPassword.set(core, FORM_PASSWORD);
-		return core;
-	}
 
 	private ToadletContext context() {
 		return (ToadletContext)Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { ToadletContext.class },
@@ -96,32 +80,28 @@ public final class WebInterfaceToadletPOSTTest {
 	}
 
 	/** A toadlet whose page redirects, like all pages which need a session when it expired. */
-	private static WebInterfaceToadlet redirectingToadlet(NodeClientCore core) {
-		return new WebInterfaceToadlet(null, null, core, "Test") {
+	private static WebInterfaceToadlet redirectingToadlet() {
+		return new WebInterfaceToadlet(null, null, null, "Test") {
+			@Override String getFormPassword() {
+				return FORM_PASSWORD;
+			}
+
 			@Override WebPage makeWebPage(HTTPRequest req, ToadletContext context) throws RedirectException {
 				throw new RedirectException(LOG_IN);
 			}
 		};
 	}
 
+	/** The compiler checks that no {@link RedirectException} is thrown to fred, which would POST to its URI again. */
 	@Test public void testRedirectOfAPOSTIsAnHTTPRedirect() throws Exception {
-		try {
-			redirectingToadlet(core()).handleMethodPOST(URI.create(Freetalk.PLUGIN_URI + "/Test"), post(), context());
-		} catch(RedirectException e) {
-			fail("fred would POST to " + e.getTarget() + " again");
-		}
+		redirectingToadlet().handleMethodPOST(URI.create(Freetalk.PLUGIN_URI + "/Test"), post(), context());
 		// 303: The browser GETs the new URI, and does not POST the form again
 		assertEquals(303, mReplyCode);
 		assertEquals(LOG_IN.toString(), mReplyLocation);
 	}
 
 	@Test public void testWrongFormPassword() throws Exception {
-		try {
-			redirectingToadlet(core()).handleMethodPOST(URI.create(Freetalk.PLUGIN_URI + "/Test"), post("formPassword", "wrong"),
-				context());
-		} catch(RedirectException e) {
-			fail("fred would POST to " + e.getTarget() + " again");
-		}
+		redirectingToadlet().handleMethodPOST(URI.create(Freetalk.PLUGIN_URI + "/Test"), post("formPassword", "wrong"), context());
 		assertEquals(403, mReplyCode);
 	}
 }

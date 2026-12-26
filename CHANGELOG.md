@@ -76,6 +76,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 
 ### Fixes
 
+- After Freetalk was unloaded or updated, the node kept the old Freetalk in memory until its next restart, once for
+  each update: Two pages stayed registered at the node.
 - The notice about a message which is not downloaded can be read with dark themes, too.
 - The statistics counted too few messages of others: Your own messages were subtracted twice.
 - The web interface adapts to small screens on the official version of the node, too. The node removed these

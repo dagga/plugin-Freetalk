@@ -483,16 +483,30 @@
 	white-space: pre-wrap;
 }
 
+/*
+ * Quotes: A bar on the left for each level, so that the levels can be counted, as in mail programs. The first levels have different
+ * colours, which are visible on light and dark themes.
+ */
 .freetalk .content .quote {
 	display: block;
-	background-color: rgba(128, 128, 128, 0.15);
-	border-style: dashed;
-	border-width: 1px;
-	border-color: rgba(128, 128, 128, 0.8);
+	background-color: rgba(128, 128, 128, 0.08);
+	border-left: 3px solid rgba(64, 128, 224, 0.8);
 	margin-top: 0.5em;
 	margin-bottom: 0.5em;
-	margin-left: 1em;
-	padding: 0.5em;
+	margin-left: 0.2em;
+	padding: 0.3em 0 0.3em 0.7em;
+}
+
+.freetalk .content .quote .quote {
+	border-left-color: rgba(48, 160, 80, 0.8);
+}
+
+.freetalk .content .quote .quote .quote {
+	border-left-color: rgba(208, 128, 32, 0.8);
+}
+
+.freetalk .content .quote .quote .quote .quote {
+	border-left-color: rgba(176, 80, 176, 0.8);
 }
 
 .freetalk .content .quote .author {

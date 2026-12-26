@@ -5,6 +5,7 @@ package plugins.Freetalk.ui.web;
 
 import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -13,10 +14,12 @@ import plugins.Freetalk.Board;
 import plugins.Freetalk.util.CurrentTimeUTC;
 import freenet.support.api.HTTPRequest;
 
-/** Which boards {@link SelectBoardsPage} shows. It is in the URI of the page, so it can be bookmarked and is kept by the buttons. */
+/** Which boards {@link SelectBoardsPage} shows, and in which order. It is in the URI of the page, so it can be bookmarked and is kept by the buttons. */
 final class BoardFilter {
 
 	enum View {
+		/** The default: Most boards have only messages which nobody can fetch anymore. */
+		WithMessages,
 		All,
 		Subscribed,
 		New;
@@ -26,7 +29,22 @@ final class BoardFilter {
 				if(view.name().equals(name))
 					return view;
 			}
-			return All;
+			return WithMessages;
+		}
+	}
+
+	enum Sort {
+		/** Grouped by hierarchy. The others are one list, they compare all boards. */
+		Name,
+		Messages,
+		Latest;
+
+		static Sort parse(String name) {
+			for(Sort sort : values()) {
+				if(sort.name().equals(name))
+					return sort;
+			}
+			return Name;
 		}
 	}
 
@@ -38,17 +56,19 @@ final class BoardFilter {
 	final View mView;
 	/** The user searches for it in the names and descriptions. Empty for all. */
 	final String mText;
+	final Sort mSort;
 
-	BoardFilter(String language, View view, String text) {
+	BoardFilter(String language, View view, String text, Sort sort) {
 		mLanguage = language;
 		mView = view;
+		mSort = sort;
 		mText = text.trim();
 	}
 
 	static BoardFilter parse(HTTPRequest request) {
 		final String language = get(request, "BoardLanguage", Board.MAX_BOARDNAME_TEXT_LENGTH);
 		return new BoardFilter(Board.getAllowedLanguages().containsKey(language) ? language : "",
-			View.parse(get(request, "View", 32)), get(request, "Search", 128));
+			View.parse(get(request, "View", 32)), get(request, "Search", 128), Sort.parse(get(request, "Sort", 32)));
 	}
 
 	/** Buttons send a POST, whose URI has the filter, too. */
@@ -60,30 +80,60 @@ final class BoardFilter {
 	}
 
 	BoardFilter withLanguage(String language) {
-		return new BoardFilter(language, mView, mText);
+		return new BoardFilter(language, mView, mText, mSort);
 	}
 
 	BoardFilter withView(View view) {
-		return new BoardFilter(mLanguage, view, mText);
+		return new BoardFilter(mLanguage, view, mText, mSort);
+	}
+
+	BoardFilter withSort(Sort sort) {
+		return new BoardFilter(mLanguage, mView, mText, sort);
 	}
 
 	boolean isActive() {
-		return !mLanguage.isEmpty() || mView != View.All || !mText.isEmpty();
+		return !mLanguage.isEmpty() || mView != View.WithMessages || !mText.isEmpty();
 	}
 
-	/** Without the language: The page shows how many boards each language has. */
-	boolean matchesExceptLanguage(String name, String description, Date firstSeen, boolean isSubscribed) {
-		if(mView == View.Subscribed && !isSubscribed)
-			return false;
-		if(mView == View.New && firstSeen.getTime() < CurrentTimeUTC.getInMillis() - TimeUnit.DAYS.toMillis(NEW_DAYS))
-			return false;
+	boolean matchesLanguage(BoardListEntry board) {
+		return mLanguage.isEmpty() || mLanguage.equals(board.mLanguage);
+	}
 
-		final String text = (name + ' ' + (description != null ? description : "")).toLowerCase(Locale.ROOT);
+	boolean matchesView(BoardListEntry board) {
+		switch(mView) {
+			case WithMessages:
+				return board.mMessageCount > 0;
+			case Subscribed:
+				return board.mIsSubscribed;
+			case New:
+				return board.mFirstSeen.getTime() >= CurrentTimeUTC.getInMillis() - TimeUnit.DAYS.toMillis(NEW_DAYS);
+			default:
+				return true;
+		}
+	}
+
+	boolean matchesText(BoardListEntry board) {
+		final String text = (board.mName + ' ' + (board.mDescription != null ? board.mDescription : "")).toLowerCase(Locale.ROOT);
 		for(String word : mText.toLowerCase(Locale.ROOT).split("\\s+")) {
 			if(!text.contains(word))
 				return false;
 		}
 		return true;
+	}
+
+	/** Most messages or latest message first. Boards which are equal in this are sorted by name. */
+	Comparator<BoardListEntry> getComparator() {
+		final Comparator<BoardListEntry> byName = Comparator.comparing(board -> board.mName);
+		switch(mSort) {
+			case Messages:
+				return Comparator.<BoardListEntry>comparingInt(board -> board.mMessageCount).reversed().thenComparing(byName);
+			case Latest:
+				return Comparator.<BoardListEntry>comparingLong(board -> board.mLatestMessage != null ? board.mLatestMessage.getTime() : Long.MIN_VALUE)
+					.reversed().thenComparing(byName);
+			default:
+				// The boards of a hierarchy are together
+				return Comparator.<BoardListEntry, String>comparing(board -> board.mLanguage).thenComparing(byName);
+		}
 	}
 
 	String getURI() {
@@ -93,12 +143,16 @@ final class BoardFilter {
 			uri.append(separator).append("BoardLanguage=").append(encode(mLanguage));
 			separator = '&';
 		}
-		if(mView != View.All) {
+		if(mView != View.WithMessages) {
 			uri.append(separator).append("View=").append(mView);
 			separator = '&';
 		}
-		if(!mText.isEmpty())
+		if(!mText.isEmpty()) {
 			uri.append(separator).append("Search=").append(encode(mText));
+			separator = '&';
+		}
+		if(mSort != Sort.Name)
+			uri.append(separator).append("Sort=").append(mSort);
 		return uri.toString();
 	}
 

@@ -74,11 +74,10 @@ parent directory.
 Compile fred by command line using `( cd fred && ./gradlew jar copyRuntimeLibs )`, or for
 compiling it with Eclipse use the [below instructions](#compiling-with-eclipse).
 
-Gradle downloads the [H2 database engine](https://h2database.com) from Maven Central, checks its
-SHA-256 and bundles it in `Freetalk.jar`.  
+Gradle and Ant download the [H2 database engine](https://h2database.com) from Maven Central, check
+its SHA-256 and bundle it in `Freetalk.jar`.  
 To use a JAR which you already have add `-Ph2Jar=/path/to/h2-2.6.260.jar` to the command line of
-Gradle, its SHA-256 is checked as well.  
-The Ant build script does not bundle H2 yet.
+Gradle, or `-Dh2.location=/path/to/h2-2.6.260.jar` to the one of Ant. Its SHA-256 is checked as well.
 
 ### Compiling by command line
 

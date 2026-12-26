@@ -25,7 +25,7 @@
 	<!-- Optional, only needed if using "ant -Dtest.coverage=true"                              -->
 	<property name="cobertura.location" value="/usr/share/java/cobertura.jar"/>
 	<!-- Minimum Java version of Freetalk. It is higher than the one of fred, because current versions
-	     of MVStore, which will replace db4o, need it. -->
+	     of H2, which will replace db4o, need it. -->
 	<property name="source-version" value="11"/>
 	<property name="target-version" value="11"/>
 	<!-- To allow you to restart your debug node after recompiling without manually reloading
@@ -41,6 +41,11 @@
 	<property name="db4o-submodule.location" location="db4o-7.4"/>
 	<!-- JAR which the Ant builder of db4o produces. -->
 	<property name="db4o.location" location="${db4o-submodule.location}/db4o.jar"/>
+	<!-- The H2 database engine. Use the same version and SHA-256 as build.gradle, see there.
+	     Is downloaded if the file does not exist. -->
+	<property name="h2.version" value="2.6.260"/>
+	<property name="h2.sha256" value="f56d88d44918981255857ae400f0df7f81cc4b085dd93b0aedccd76f76b9dbc7"/>
+	<property name="h2.location" location="lib/h2-${h2.version}.jar"/>
 	<property name="svn.revision" value="@custom@"/>
 	<property name="build" location="build/"/>
 	<property name="build-test" location="build-test/"/>
@@ -58,6 +63,10 @@
 	<!-- Libraries whose classes are to be bundled in our own JAR. -->
 	<path id="submodules.path">
 		<pathelement location="${db4o.location}"/>
+	</path>
+	<!-- Not in submodules.path because we do not bundle all files of it. -->
+	<path id="h2.path">
+		<pathelement location="${h2.location}"/>
 	</path>
 	<!-- Libraries which we get from fred. -->
 	<path id="libraries.classpath">
@@ -148,6 +157,9 @@
 					to='translator.getClass().getName().replace("plugins.Freetalk.db4o.", "com.db4o.")'/>
 				<replacestring from="_typeHandler.getClass().getName()"
 					to='_typeHandler.getClass().getName().replace("plugins.Freetalk.db4o.", "com.db4o.")'/>
+				<!-- Do not set the fields of java.lang.Enum, see build.gradle. -->
+				<replacestring from="field.set(onObject, attribute);"
+					to="if(field.getDeclaringClass() != Enum.class) field.set(onObject, attribute);"/>
 			</filterchain>
 		</copy>
 		<ant dir="${db4o-submodule.location}" inheritAll="false" useNativeBasedir="true">
@@ -155,9 +167,22 @@
 			<!-- db4o's default is the parent directory of the relocated source code, and it makes a
 			     JAR of all of it. -->
 			<property name="build" location="${db4o-submodule.location}/build/classes"/>
-			<property name="javac.source.version" value="${source-version}"/>
-			<property name="javac.target.version" value="${target-version}"/>
+			<!-- Not ours: db4o uses sun.nio.ch, which the compiler hides for Java >= 9. -->
+			<property name="javac.source.version" value="8"/>
+			<property name="javac.target.version" value="8"/>
 		</ant>
+	</target>
+
+	<target name="get-h2" description="Downloads the H2 database engine and checks its SHA-256">
+		<dirname property="h2.directory" file="${h2.location}"/>
+		<mkdir dir="${h2.directory}"/>
+		<get src="https://repo.maven.apache.org/maven2/com/h2database/h2/${h2.version}/h2-${h2.version}.jar"
+			dest="${h2.location}" skipexisting="true"/>
+		<checksum file="${h2.location}" algorithm="SHA-256" property="${h2.sha256}"
+			verifyProperty="h2.isGenuine"/>
+		<fail message="Wrong SHA-256 of ${h2.location}">
+			<condition><not><equals arg1="${h2.isGenuine}" arg2="true"/></not></condition>
+		</fail>
 	</target>
 
 	<target name="clean-db4o" depends="get-submodules" description="Cleans the database submodule">
@@ -190,7 +215,7 @@
 	</target>
 
 	<!-- ================================================== -->
-	<target name="compile" depends="print-libs, db4o, mkdir">
+	<target name="compile" depends="print-libs, db4o, get-h2, mkdir">
 		<!-- Create the time stamp -->
 		<tstamp/>
 
@@ -206,6 +231,7 @@
 		<javac srcdir="${build}" destdir="${build}" debug="on" optimize="on" source="${source-version}" target="${target-version}">
 			<classpath>
 				<path refid="submodules.path"/>
+				<path refid="h2.path"/>
 				<path refid="libraries.classpath"/>
 			</classpath>
 			<include name="${version.src}"/>
@@ -214,6 +240,7 @@
 		<javac srcdir="src/" destdir="${build}" debug="on" optimize="on" source="${source-version}" target="${target-version}">
 			<classpath>
 				<path refid="submodules.path"/>
+				<path refid="h2.path"/>
 				<path refid="libraries.classpath"/>
 			</classpath>
 			<include name="**/*.java"/>
@@ -235,6 +262,7 @@
 			
 			<classpath>
 				<path refid="submodules.path"/>
+				<path refid="h2.path"/>
 				<path refid="libraries.classpath"/>
 				<pathelement path="${build}"/>
 				<path refid="junit.classpath"/>
@@ -260,6 +288,7 @@
 		<cobertura-instrument datafile="${build-test-coverage}/cobertura.ser">
 			<auxClasspath>
 				<path refid="submodules.path"/>
+				<path refid="h2.path"/>
 				<path refid="libraries.classpath"/>
 			</auxClasspath>
 			
@@ -283,6 +312,8 @@
 			<zipfileset>
 				<path refid="submodules.path"/>
 			</zipfileset>
+			<zipfileset src="${h2.location}" excludes="META-INF/**"/> <!-- See build.gradle -->
+			<fileset dir="." includes="licenses/**"/>
 		</jar>
 	</target>
 	
@@ -323,6 +354,7 @@
 			<sysproperty key="benchmark" value="${test.benchmark}" />
 			<sysproperty key="extensiveTesting" value="${extensiveTesting}" />
 			<sysproperty key="is_FT_unit_test" value="true"/>
+			<sysproperty key="FT_test_jar" file="${build-test-jar}"/>
 		</junit>
 		
 		<cobertura-report if:true="${test.coverage}" unless:true="${test.benchmark}"
@@ -348,6 +380,8 @@
 			<zipfileset>
 				<path refid="submodules.path"/>
 			</zipfileset>
+			<zipfileset src="${h2.location}" excludes="META-INF/**"/> <!-- See build.gradle -->
+			<fileset dir="." includes="licenses/**"/>
 		</jar>
 	</target>
 

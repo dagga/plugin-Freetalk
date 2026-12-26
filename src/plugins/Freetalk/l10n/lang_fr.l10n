@@ -66,6 +66,7 @@ CreateIdentityWizard.Step4.WoTBusy.Header=Le greffon Web of Trust est occupé
 CreateIdentityWizard.Step4.WoTBusy.Text=Le greffon Web of Trust n'a pas répondu à temps. Il créera probablement quand même votre identité : elle apparaîtra sur la page de connexion dès que le greffon Web of Trust aura répondu, en général en quelques minutes. Veuillez ne pas la créer à nouveau entre-temps, cela ferait une deuxième identité.
 Common.EstimationPrefix=~
 Common.MultipleLanguages=Plusieurs langues
+Common.Unread=Non lu
 Common.WebOfTrust.Score=Confiance effective
 Common.WebOfTrust.ScoreNull=Aucune
 Common.WebOfTrust.Score.Infinite=-

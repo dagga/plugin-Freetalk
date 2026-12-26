@@ -75,4 +75,10 @@ public final class BoardFilterTest {
 		assertTrue(WebPageImpl.addDate(new freenet.support.HTMLNode("td"), OLD).generate().contains("datetime=\"1970-01-01T00:00Z\""));
 	}
 
+	@Test public void testUnreadMarkerHasText() {
+		final String html = WebPageImpl.addUnreadMarker(new freenet.support.HTMLNode("td"), NewReplyPageTest.english()).generate();
+		assertTrue(html, html.contains("aria-label=\"Unread\""));
+		assertTrue(html, html.contains("role=\"img\""));
+	}
+
 }

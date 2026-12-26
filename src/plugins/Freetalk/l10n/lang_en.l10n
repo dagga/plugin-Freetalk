@@ -66,6 +66,7 @@ CreateIdentityWizard.Step4.WoTBusy.Header=The Web of Trust plugin is busy
 CreateIdentityWizard.Step4.WoTBusy.Text=The Web of Trust plugin did not reply in time. It will probably still create your identity: it appears on the login page as soon as the Web of Trust plugin has replied, usually within minutes. Please do not create it again meanwhile, it would make a second identity.
 Common.EstimationPrefix=~
 Common.MultipleLanguages=Multiple languages
+Common.Unread=Unread
 Common.WebOfTrust.Score=Effective Trust
 Common.WebOfTrust.ScoreNull=None
 Common.WebOfTrust.Score.Infinite=-

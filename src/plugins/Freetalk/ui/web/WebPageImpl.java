@@ -356,6 +356,12 @@ public abstract class WebPageImpl implements WebPage {
 		return cell;
 	}
 
+	/** Adds the marker of a board, thread or message which has something the user did not read yet: the same one on all pages. */
+	static HTMLNode addUnreadMarker(HTMLNode parent, BaseL10n l10n) {
+		final String text = l10n.getString("Common.Unread");
+		return parent.addChild("span", new String[] { "class", "role", "aria-label", "title" }, new String[] { "unread-marker", "img", text, text }, "\u25CF");
+	}
+
 	/** @return The date in the time zone of the node: the same format on all pages and in all languages, so dates can be compared. */
 	static String formatDate(Date date) {
 		return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(date);

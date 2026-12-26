@@ -31,7 +31,7 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 - **Choose boards:** only the languages which have boards are offered, instead of 6,928 languages. The page
   had 487 KB for 56 boards. The boards are grouped by hierarchy (`deu.*`, `eng.*`), can be searched, and
   can be limited to the subscribed or the new ones. There is one button per board, for subscribing or
-  unsubscribing (#175).
+  unsubscribing. An orange dot marks boards with unread messages (#175).
 - **New board:** the languages which boards use already are at the top of the list, then about 160 others. A
   link shows all of them (#175).
 - The button "Cancel" of the page which deletes empty boards works again.

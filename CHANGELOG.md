@@ -2,7 +2,11 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
-## Unreleased
+## 0.4 (version 27)
+
+The database is H2 instead of db4o: Freetalk copies the old one at its first start (#81). The web interface is
+new, with ideas from newsreaders and from FMS (#175). Freetalk needs Java 11 or later, and works without a
+change of the `wrapper.conf` of the node.
 
 ### Change of behaviour
 
@@ -50,9 +54,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 - **Identities:** the page listed all known identities at once, several thousands. It shows 50 per page, with the number
   of messages and the date of the latest one. It can be searched and sorted, and begins with those which wrote messages
   (#175).
-- **Statistics:** the version of Freetalk is at the top, too.
 - **Statistics:** charts show the messages per month, the state of the known messages, and the authors and boards with
-  the most messages (#175).
+  the most messages. The version of Freetalk is at the top (#175).
 - **Thread:** each message has a line with its title, date and number, for example #3, which is a link to
   the message. The buttons are together below the text (#175).
 - "Headers" below a message shows its ID, address, boards and other data, as newsreaders do (#175).
@@ -95,6 +98,34 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
     first time since Freetalk started. A list which was created before gets a new index if needed;
   - the own lists are looked for from that index too, so the old messages are found again if the
     network still has them.
+
+### Compatibility
+
+- The messages and message lists on the network do not change: 0.4 and older versions read each other.
+- To go back to 0.3, load it again: It opens `Freetalk.db4o`, with the state before the update. What happened
+  since then is only in `Freetalk.mv.db`: own messages, read messages, subscriptions and settings.
+- FCP and NNTP do not change, except that the NNTP command `NEWGROUPS` lists the new boards. Its list was always
+  empty (#158).
+- The old addresses of the web interface still work.
+
+### Tested
+
+- Unit tests: 792 (CI on Linux and Windows, Java 11 to 25), 441 of them new. Those which use a database run with
+  H2 and with db4o.
+- An update of a node with 0.3: the subscriptions and a message which waited to be sent were kept.
+- A copy of the database of a node in real use: 4,184 identities, 1,901 message lists, 193 boards and all
+  messages were the same after the copy, which took 2.3 s.
+- A new installation, also on a node without the option `--add-opens`.
+- This version runs on a real node with fred 1507.
+
+### Known limitations
+
+- WebOfTrust, which Freetalk needs, still uses db4o. With Java 16 or later it needs the option `--add-opens`,
+  which new installations of the node have.
+- The page of the messages which were not fetched still lists the lost ones, and they cannot be retried by hand.
+- The translations into German, Italian and Norwegian are incomplete: New texts are in English.
+- Freetalk begins to send some minutes after its start, and others see a message after its message list is sent
+  too. This takes up to half an hour.
 
 ## 0.3 (version 26)
 

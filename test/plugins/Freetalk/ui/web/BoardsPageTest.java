@@ -14,6 +14,7 @@ import freenet.keys.FreenetURI;
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
 import plugins.Freetalk.Board;
+import plugins.Freetalk.Configuration;
 import plugins.Freetalk.DatabaseBasedTest;
 import plugins.Freetalk.Message.MessageID;
 import plugins.Freetalk.MessageList;
@@ -165,7 +166,7 @@ public final class BoardsPageTest extends DatabaseBasedTest {
 	/** Tests {@link MenuUnreadMark}, here because it needs the same messages. */
 	public void testMenuUnreadMark() throws Exception {
 		final BaseL10n l10n = NewReplyPageTest.english();
-		final MenuUnreadMark mark = new MenuUnreadMark(mMessageManager, null);
+		final MenuUnreadMark mark = new MenuUnreadMark(mMessageManager, mFreetalk.getConfig(), null);
 		final SubscribedBoard board = subscribe("eng.test");
 		mark.update();
 		assertEquals("Forums\u2007", mark.getString(l10n, MenuUnreadMark.MENU_NAME));
@@ -182,6 +183,11 @@ public final class BoardsPageTest extends DatabaseBasedTest {
 		mark.setViewer(mAuthor.getID());
 		mark.update();
 		assertEquals("Forums\u2007", mark.getString(l10n, MenuUnreadMark.MENU_NAME));
+		// Also after Freetalk was restarted, before the user opens a page of it
+		assertEquals(mAuthor.getID(), Configuration.loadOrCreate(mFreetalk, db).getString(Configuration.WEB_INTERFACE_LAST_VIEWER));
+		final MenuUnreadMark restarted = new MenuUnreadMark(mMessageManager, mFreetalk.getConfig(), null);
+		restarted.update();
+		assertEquals("Forums\u2007", restarted.getString(l10n, MenuUnreadMark.MENU_NAME));
 		mark.setViewer(mReader.getID());
 		mark.update();
 		assertEquals("Forums\u25CF", mark.getString(l10n, MenuUnreadMark.MENU_NAME));

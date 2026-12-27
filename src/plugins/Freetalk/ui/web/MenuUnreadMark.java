@@ -9,6 +9,7 @@ import freenet.support.Executor;
 import freenet.support.Logger;
 import freenet.support.TrivialTicker;
 import freenet.support.io.NativeThread;
+import plugins.Freetalk.Configuration;
 import plugins.Freetalk.MessageManager;
 import plugins.Freetalk.SubscribedBoard;
 
@@ -37,19 +38,23 @@ final class MenuUnreadMark implements PrioRunnable {
 
 	private final MessageManager mMessageManager;
 
+	private final Configuration mConfig;
+
 	/** Null in unit tests. */
 	private final TrivialTicker mTicker;
 
-	/** The ID of the own identity which used the web interface last, null if none did since Freetalk was started. */
-	private volatile String mViewerID = null;
+	/** The ID of the own identity which used the web interface last, null if none did yet. {@link #update()} stores it. */
+	private volatile String mViewerID;
 
 	private volatile boolean mHasUnread = false;
 
 	/** Synchronized on this. */
 	private boolean mTerminated = false;
 
-	MenuUnreadMark(MessageManager messageManager, Executor executor) {
+	MenuUnreadMark(MessageManager messageManager, Configuration config, Executor executor) {
 		mMessageManager = messageManager;
+		mConfig = config;
+		mViewerID = config.getString(Configuration.WEB_INTERFACE_LAST_VIEWER);
 		mTicker = executor != null ? new TrivialTicker(executor) : null;
 	}
 
@@ -65,7 +70,7 @@ final class MenuUnreadMark implements PrioRunnable {
 
 	/**
 	 * Only the boards of this own identity count from now on. The menu cannot know the session of the page on which it is, and the boards
-	 * of an own identity which the user does not use anymore would keep the mark forever.
+	 * of an own identity which the user does not use anymore would keep the mark forever. Remembered when Freetalk is restarted.
 	 */
 	void setViewer(String ownIdentityID) {
 		mViewerID = ownIdentityID;
@@ -96,12 +101,26 @@ final class MenuUnreadMark implements PrioRunnable {
 	}
 
 	synchronized void update() {
-		if(!mTerminated)
-			mHasUnread = hasUnreadMessages();
+		if(mTerminated)
+			return;
+
+		final String viewerID = mViewerID;
+		mHasUnread = hasUnreadMessages(viewerID);
+		storeViewer(viewerID);
 	}
 
-	private boolean hasUnreadMessages() {
-		final String viewerID = mViewerID;
+	private void storeViewer(String viewerID) {
+		synchronized(mConfig) {
+			if(viewerID == null || viewerID.equals(mConfig.getString(Configuration.WEB_INTERFACE_LAST_VIEWER)))
+				return;
+
+			mConfig.set(Configuration.WEB_INTERFACE_LAST_VIEWER, viewerID);
+			mConfig.storeAndCommit();
+		}
+	}
+
+	/** @param viewerID Null for the boards of all own identities. */
+	private boolean hasUnreadMessages(String viewerID) {
 		synchronized(mMessageManager) {
 			for(final SubscribedBoard board : mMessageManager.subscribedBoardIterator()) {
 				if((viewerID == null || board.getSubscriber().getID().equals(viewerID)) && board.getUnreadMessageCount() > 0)

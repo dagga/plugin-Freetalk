@@ -56,6 +56,9 @@ public final class Configuration extends Persistent {
 	/** Parameter name for the TCP port of the NNTP server. */
 	public static transient final String NNTP_SERVER_PORT = "NNTP.Port";
 
+	/** The ID of the own identity which used the web interface last. Not set if none did yet. */
+	public static transient final String WEB_INTERFACE_LAST_VIEWER = "WebInterface.LastViewer";
+
 
 	/**
 	 * The database format version of this Freetalk-database.

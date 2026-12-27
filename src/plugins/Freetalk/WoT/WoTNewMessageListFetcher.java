@@ -1166,9 +1166,11 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 			Closer.close(bucket);
 		}
 		
-		if(authorID != null && newestMessageDate != Long.MIN_VALUE) {
+		if(authorID != null) {
 			synchronized(this) {
-				mSchedule.onPosted(authorID, newestMessageDate, CurrentTimeUTC.getInMillis());
+				mSchedule.onFetched(authorID, uri.getSuggestedEdition());
+				if(newestMessageDate != Long.MIN_VALUE)
+					mSchedule.onPosted(authorID, newestMessageDate, CurrentTimeUTC.getInMillis());
 			}
 		}
 	}

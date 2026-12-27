@@ -145,7 +145,8 @@ public class SelectBoardsPage extends WebPageImpl {
 	/** Search, which boards to show, the languages, only those which have boards, not all of the world, and the order. */
 	private void makeFilter(HTMLNode parent, BoardFilter filter, List<BoardListEntry> allBoards) {
 		// GET, so the result can be bookmarked. It does not change anything, so it needs no form password.
-		final HTMLNode form = parent.addChild("form", new String[] { "class", "action", "method", "role" },
+		final HTMLNode filters = addFilterBox(parent);
+		final HTMLNode form = filters.addChild("form", new String[] { "class", "action", "method", "role" },
 			new String[] { "filter", getURI(), "get", "search" });
 		if(!filter.mLanguage.isEmpty())
 			addHiddenInput(form, "BoardLanguage", filter.mLanguage);
@@ -153,20 +154,22 @@ public class SelectBoardsPage extends WebPageImpl {
 			addHiddenInput(form, "View", filter.mView.name());
 		if(filter.mSort != BoardFilter.Sort.Name)
 			addHiddenInput(form, "Sort", filter.mSort.name());
-		final HTMLNode label = form.addChild("label", "for", "Search");
+		final HTMLNode label = form.addChild("label", new String[] { "class", "for" }, new String[] { "filter-label", "Search" });
 		Icon.Search.addTo(label);
-		label.addChild("#", l10n().getString("SelectBoardsPage.Search") + " ");
-		form.addChild("input", new String[] { "type", "name", "id", "size", "maxlength", "value" },
+		label.addChild("#", l10n().getString("SelectBoardsPage.Search"));
+		final HTMLNode controls = form.addChild("span", "class", "filter-controls");
+		controls.addChild("#", " ");
+		controls.addChild("input", new String[] { "type", "name", "id", "size", "maxlength", "value" },
 			new String[] { "text", "Search", "Search", "30", "128", filter.mText });
-		form.addChild("#", " ");
-		form.addChild("input", new String[] { "type", "value" }, new String[] { "submit", l10n().getString("SelectBoardsPage.SearchButton") });
+		controls.addChild("#", " ");
+		controls.addChild("input", new String[] { "type", "value" }, new String[] { "submit", l10n().getString("SelectBoardsPage.SearchButton") });
 		if(filter.isActive()) {
-			form.addChild("#", " ");
-			form.addChild("a", "href", getURI(), l10n().getString("SelectBoardsPage.Reset"));
+			controls.addChild("#", " ");
+			controls.addChild("a", "href", getURI(), l10n().getString("SelectBoardsPage.Reset"));
 		}
 
 		// The number at each link is what the user gets with it
-		final HTMLNode views = addFilterLinks(parent, l10n().getString("SelectBoardsPage.View"));
+		final HTMLNode views = addFilterLinks(filters, l10n().getString("SelectBoardsPage.View"));
 		for(BoardFilter.View view : BoardFilter.View.values()) {
 			final BoardFilter target = filter.withView(view);
 			int count = 0;
@@ -185,7 +188,7 @@ public class SelectBoardsPage extends WebPageImpl {
 				countOfLanguage.merge(board.mLanguage, 1, Integer::sum);
 			}
 		}
-		final HTMLNode languages = addFilterLinks(parent, l10n().getString("SelectBoardsPage.Language"));
+		final HTMLNode languages = addFilterLinks(filters, l10n().getString("SelectBoardsPage.Language"));
 		addFilterLink(languages, l10n().getString("SelectBoardsPage.AllLanguages") + " (" + count + ")", filter.withLanguage("").getURI(),
 			filter.mLanguage.isEmpty());
 		final LanguageNames names = new LanguageNames(l10n());
@@ -195,7 +198,7 @@ public class SelectBoardsPage extends WebPageImpl {
 		}
 
 		// Not in the header of the table, which small screens do not show
-		final HTMLNode sorts = addFilterLinks(parent, l10n().getString("SelectBoardsPage.Sort"));
+		final HTMLNode sorts = addFilterLinks(filters, l10n().getString("SelectBoardsPage.Sort"));
 		for(BoardFilter.Sort sort : BoardFilter.Sort.values())
 			addFilterLink(sorts, l10n().getString("SelectBoardsPage.Sort." + sort), filter.withSort(sort).getURI(), sort == filter.mSort);
 	}

@@ -165,29 +165,32 @@ public final class IdentityEditor extends WebPageImpl {
 	/** The search, which identities to show, and the order. */
 	static void addFilter(HTMLNode parent, BaseL10n l10n, IdentityFilter filter, List<IdentityFilter.Entry> all) {
 		// GET, so the result can be bookmarked. It does not change anything, so it needs no form password.
-		final HTMLNode form = parent.addChild("form", new String[] { "class", "action", "method", "role" },
+		final HTMLNode filters = addFilterBox(parent);
+		final HTMLNode form = filters.addChild("form", new String[] { "class", "action", "method", "role" },
 			new String[] { "filter", Freetalk.PLUGIN_URI + "/identities", "get", "search" });
 		if(filter.mView != IdentityFilter.View.WithMessages)
 			form.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "View", filter.mView.name() });
 		if(filter.mSort != IdentityFilter.Sort.Latest)
 			form.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", "Sort", filter.mSort.name() });
-		final HTMLNode label = form.addChild("label", "for", "Search");
+		final HTMLNode label = form.addChild("label", new String[] { "class", "for" }, new String[] { "filter-label", "Search" });
 		Icon.Search.addTo(label);
-		label.addChild("#", l10n.getString("IdentityEditor.Search") + " ");
-		form.addChild("input", new String[] { "type", "name", "id", "size", "maxlength", "value" },
+		label.addChild("#", l10n.getString("IdentityEditor.Search"));
+		final HTMLNode controls = form.addChild("span", "class", "filter-controls");
+		controls.addChild("#", " ");
+		controls.addChild("input", new String[] { "type", "name", "id", "size", "maxlength", "value" },
 			new String[] { "text", "Search", "Search", "30", "128", filter.mText });
-		form.addChild("#", " ");
-		form.addChild("input", new String[] { "type", "value" }, new String[] { "submit", l10n.getString("SelectBoardsPage.SearchButton") });
+		controls.addChild("#", " ");
+		controls.addChild("input", new String[] { "type", "value" }, new String[] { "submit", l10n.getString("SelectBoardsPage.SearchButton") });
 
 		// The number at each link is what the user gets with it
-		final HTMLNode views = addFilterLinks(parent, l10n.getString("SelectBoardsPage.View"));
+		final HTMLNode views = addFilterLinks(filters, l10n.getString("SelectBoardsPage.View"));
 		for(IdentityFilter.View view : IdentityFilter.View.values()) {
 			final IdentityFilter target = filter.withView(view);
 			final long count = all.stream().filter(identity -> target.matchesView(identity) && target.matchesText(identity)).count();
 			addFilterLink(views, l10n.getString("IdentityEditor.View." + view) + " (" + count + ")", target.getURI(), view == filter.mView);
 		}
 
-		final HTMLNode sorts = addFilterLinks(parent, l10n.getString("SelectBoardsPage.Sort"));
+		final HTMLNode sorts = addFilterLinks(filters, l10n.getString("SelectBoardsPage.Sort"));
 		for(IdentityFilter.Sort sort : IdentityFilter.Sort.values())
 			addFilterLink(sorts, l10n.getString("SelectBoardsPage.Sort." + sort), filter.withSort(sort).getURI(), sort == filter.mSort);
 	}

@@ -27,8 +27,11 @@ final class MenuUnreadMark implements PrioRunnable {
 
 	private static final String MENU_TOOLTIP_UNREAD = "WebInterface.DiscussionMenuName.Tooltip.Unread";
 
-	/** Not a character with an own style: The node shows the name of a menu as plain text. */
-	private static final String MARK = "\u25CF ";
+	/** After the name of the menu, like the mark of the plugin HyphaGames. A character: The node shows the name as plain text. */
+	private static final String MARK = "\u25CF";
+
+	/** Instead of the mark if there is none: a space about as wide, so the menus do not move when the mark appears. */
+	private static final String BLANK = "\u2007";
 
 	private static final long UPDATE_PERIOD = 60 * 1000;
 
@@ -52,12 +55,11 @@ final class MenuUnreadMark implements PrioRunnable {
 
 	/** @return The translation of the given key, with the mark if it is the name of the menu and there are unread messages. */
 	String getString(BaseL10n l10n, String key) {
-		if(mHasUnread) {
-			if(key.equals(MENU_NAME))
-				return MARK + l10n.getString(key);
-			if(key.equals(MENU_TOOLTIP))
-				return l10n.getString(MENU_TOOLTIP_UNREAD);
-		}
+		final boolean hasUnread = mHasUnread;
+		if(key.equals(MENU_NAME))
+			return l10n.getString(key) + (hasUnread ? MARK : BLANK);
+		if(key.equals(MENU_TOOLTIP) && hasUnread)
+			return l10n.getString(MENU_TOOLTIP_UNREAD);
 		return l10n.getString(key);
 	}
 

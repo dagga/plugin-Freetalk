@@ -39,7 +39,7 @@ public final class StatisticsPage extends WebPageImpl {
 	/** The number of authors and boards in the charts of those with the most messages. */
 	private static final int TOP_COUNT = 10;
 
-	/** What the page shows, except the two numbers of {@link #addNumberOfPageOnly(HTMLNode, String, long)} and the state of the messages. */
+	/** What the page shows, except the numbers of {@link #addNumberOfPageOnly(HTMLNode, String, long)} and the state of the messages. */
 	private final MarkdownReport mReport = new MarkdownReport();
 
 	public StatisticsPage(WebInterface myWebInterface, OwnIdentity viewer,
@@ -93,7 +93,7 @@ public final class StatisticsPage extends WebPageImpl {
 			final HTMLNode statsbox = addStatisticsBox("StatisticsPage.MessageStatistics.Title");
 			final HTMLNode numbers = addNumbersTable(statsbox);
 			addNumber(numbers, "StatisticsPage.MessageStatistics.NonOwnMessageCount", messageManager.countMessages());
-			addNumber(numbers, "StatisticsPage.MessageStatistics.OwnMessageCount", messageManager.countOwnMessages());
+			addNumberOfPageOnly(numbers, "StatisticsPage.MessageStatistics.OwnMessageCount", messageManager.countOwnMessages());
 
 			final String monthsTitle = l10n().getString("StatisticsPage.Charts.Months", "count", Integer.toString(MONTH_COUNT));
 			final YearMonth lastMonth = YearMonth.now(ZoneOffset.UTC);
@@ -167,7 +167,10 @@ public final class StatisticsPage extends WebPageImpl {
 		mReport.addNumber(l10n().getString(l10nKey), number);
 	}
 
-	/** For the numbers which are not in the text to copy. */
+	/**
+	 * For the numbers which are not in the text to copy. The user may publish it: The number of own messages, compared with the authors
+	 * with the most messages, could tell which of them is the user.
+	 */
 	private void addNumberOfPageOnly(HTMLNode table, String l10nKey, long number) {
 		final HTMLNode row = table.addChild("tr");
 		row.addChild("th", "scope", "row", l10n().getString(l10nKey));

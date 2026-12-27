@@ -383,6 +383,7 @@ ThreadPage.Rating.Remove.TrustChangePendingText=Remove ${points} trust (not yet 
 ThreadPage.Tree.Summary=Messages in this thread: ${count}, unread: ${unread}
 WebInterface.DiscussionMenuName=Forums
 WebInterface.DiscussionMenuName.Tooltip=Message boards
+WebInterface.DiscussionMenuName.Tooltip.Unread=Message boards: there are unread messages
 WebInterface.DiscussionMenuItem.LogIn=Log in
 WebInterface.DiscussionMenuItem.LogIn.Tooltip=Log in
 WebInterface.DiscussionMenuItem.Outbox=Outbox

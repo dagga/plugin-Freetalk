@@ -58,6 +58,8 @@ public final class WebInterface {
 	private final RegisteredPages mPages;
 	
 	private final SessionManager mSessionManager;
+	
+	private final MenuUnreadMark mMenuUnreadMark;
 
 	/**
 	 * The IDs of the own identities of WoT which the user asked to use with Freetalk on the log-in page, until Freetalk imported them,
@@ -787,7 +789,9 @@ public final class WebInterface {
 			if(session == null)
 				throw new RedirectException(logIn);
 			
-			return mFreetalk.getIdentityManager().getOwnIdentityWithoutLock(session.getUserID());
+			final OwnIdentity ownIdentity = mFreetalk.getIdentityManager().getOwnIdentityWithoutLock(session.getUserID());
+			mMenuUnreadMark.setViewer(ownIdentity.getID());
+			return ownIdentity;
 		} catch(NoSuchIdentityException e) {
 			Logger.warning(this, "Session is invalid, the own identity was deleted already.", e);
 			mSessionManager.deleteSession(context);
@@ -809,6 +813,9 @@ public final class WebInterface {
 		mPages = new RegisteredPages(mFreetalk.getPluginRespirator().getToadletContainer());
 		
 		mSessionManager = mFreetalk.getPluginRespirator().getSessionManager(Freetalk.WEB_OF_TRUST_NAME);
+		
+		mMenuUnreadMark = new MenuUnreadMark(mFreetalk.getMessageManager(), mFreetalk.getPluginRespirator().getNode().executor);
+		mMenuUnreadMark.scheduleUpdate();
 		
 		mPageMaker.addNavigationCategory(Freetalk.PLUGIN_URI+"/", "WebInterface.DiscussionMenuName", "WebInterface.DiscussionMenuName.Tooltip", mFreetalk, 1);
 		
@@ -870,6 +877,16 @@ public final class WebInterface {
 		return mFreetalk;
 	}
 
+	/** @return The translation of a text which the node shows, for example in its menu. See {@link MenuUnreadMark}. */
+	public String getMenuString(String key) {
+		return mMenuUnreadMark.getString(l10n(), key);
+	}
+	
+	/** Must be called after each page of Freetalk, which may have marked messages as read. */
+	void onPageShown() {
+		mMenuUnreadMark.scheduleUpdate();
+	}
+
 	public final PageMaker getPageMaker() {
 		return mPageMaker;
 	}
@@ -877,5 +894,6 @@ public final class WebInterface {
 	public void terminate() {
 		mPages.unregisterAll();
 		mPageMaker.removeNavigationCategory("WebInterface.DiscussionMenuName");
+		mMenuUnreadMark.terminate();
 	}
 }

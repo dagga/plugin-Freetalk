@@ -383,6 +383,7 @@ ThreadPage.Rating.Remove.TrustChangePendingText=Annuler ${points} de confiance (
 ThreadPage.Tree.Summary=Messages de ce fil : ${count}, non lus : ${unread}
 WebInterface.DiscussionMenuName=Forums
 WebInterface.DiscussionMenuName.Tooltip=Forums de discussion
+WebInterface.DiscussionMenuName.Tooltip.Unread=Forums de discussion : il y a des messages non lus
 WebInterface.DiscussionMenuItem.LogIn=Se connecter
 WebInterface.DiscussionMenuItem.LogIn.Tooltip=Se connecter
 WebInterface.DiscussionMenuItem.Outbox=Boîte d'envoi

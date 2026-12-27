@@ -81,7 +81,13 @@ public final class BoardPageTest {
 		assertEquals("group", group.getAttribute("role"));
 		assertEquals("Show:", group.getAttribute("aria-label"));
 
-		final HTMLNode all = group.getChildren().get(2), unread = group.getChildren().get(4);
+		// The label and one element with all links: the columns of WebPageImpl.addFilterBox()
+		assertEquals(2, group.getChildren().size());
+		assertEquals("filter-label", group.getChildren().get(0).getAttribute("class"));
+		final HTMLNode links = group.getChildren().get(1);
+		assertEquals("filter-controls", links.getAttribute("class"));
+
+		final HTMLNode all = links.getChildren().get(1), unread = links.getChildren().get(3);
 		assertEquals("All (1200)", text(all));
 		assertEquals("/Freetalk/showBoard?name=eng.test", all.getAttribute("href"));
 		assertNull(all.getAttribute("aria-current"));

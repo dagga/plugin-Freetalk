@@ -380,11 +380,22 @@ public abstract class WebPageImpl implements WebPage {
 		return cell;
 	}
 
-	/** Adds a group for links which choose what a page shows, see {@link #addFilterLink(HTMLNode, String, String, boolean)}. */
+	/**
+	 * Adds a box for the search and the groups of links which choose what a page shows. The stylesheet shows them as rows whose labels are
+	 * a column, so what follows the labels is aligned. Each row has a "filter-label", and the rest in one "filter-controls".
+	 */
+	static HTMLNode addFilterBox(HTMLNode parent) {
+		return parent.addChild("div", "class", "filters");
+	}
+
+	/**
+	 * Adds a group for links which choose what a page shows, to a {@link #addFilterBox(HTMLNode)} if there are several.
+	 * @return The parent for {@link #addFilterLink(HTMLNode, String, String, boolean)}.
+	 */
 	static HTMLNode addFilterLinks(HTMLNode parent, String label) {
 		final HTMLNode links = parent.addChild("div", new String[] { "class", "role", "aria-label" }, new String[] { "filter-links", "group", label });
 		links.addChild("span", "class", "filter-label", label);
-		return links;
+		return links.addChild("span", "class", "filter-controls");
 	}
 
 	/**

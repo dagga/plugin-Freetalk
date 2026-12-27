@@ -311,6 +311,56 @@ public final class MessageListSubscriptionScheduleTest {
 	}
 
 	/** A hint which is not newer than the fetched lists is kept, as start of the checks, but does not make a check urgent. */
+	/** On a slow node a check may be cancelled before it finds the list. The author was only checked again 12 hours later. */
+	@Test public void testHintedListWhichWasNotFoundIsRetriedSoon() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.onIndexHint("a", 5, true);
+		schedule.add("a", START, true);
+		long now = START;
+		assertEquals(1, schedule.update(now).startChecks.size());
+		for(long delay : new long[] { HOUR / 2, HOUR, 2 * HOUR, 4 * HOUR, 8 * HOUR, CHECK_PERIOD, CHECK_PERIOD }) {
+			now += CHECK_TIMEOUT;
+			assertEquals(1, schedule.update(now).cancelChecks.size());
+			assertTrue(schedule.update(now + delay - MINUTE).startChecks.isEmpty());
+			now += delay;
+			assertEquals("Delay " + delay, 1, schedule.update(now).startChecks.size());
+		}
+		schedule.onFetched("a", 4); // An older one: the published one is still missing
+		schedule.onFetched("a", 5);
+		schedule.onCheckFinished("a", now);
+		assertTrue(schedule.update(now + CHECK_PERIOD - MINUTE).startChecks.isEmpty());
+		assertEquals(1, schedule.update(now + CHECK_PERIOD).startChecks.size());
+	}
+
+	@Test public void testNewerHintRestartsTheRetries() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.onIndexHint("a", 5, true);
+		schedule.add("a", START, false);
+		schedule.update(START);
+		schedule.onFetched("a", 5);
+		schedule.onIndexHint("a", 6, true);
+		schedule.onCheckFinished("a", START + MINUTE);
+		assertEquals(1, schedule.update(START + MINUTE).startChecks.size()); // The new hint
+		schedule.onCheckFinished("a", START + 2 * MINUTE);
+		assertTrue(schedule.update(START + HOUR / 2).startChecks.isEmpty());
+		assertEquals(1, schedule.update(START + HOUR + 2 * MINUTE).startChecks.size());
+	}
+
+	/** On a slow node the thousands of identities which never posted are always overdue: The authors must not wait for them. */
+	@Test public void testMissingHintedListsGoBeforeOverdueChecks() {
+		final MessageListSubscriptionSchedule schedule = newSchedule();
+		schedule.onIndexHint("author", 5, true);
+		schedule.add("author", START, false);
+		schedule.update(START);
+		schedule.onCheckFinished("author", START);
+		for(int i = 0; i < 100; i++)
+			schedule.add("silent" + i, START, false);
+
+		final Changes changes = schedule.update(START + HOUR);
+		assertEquals(MAX_RUNNING_CHECKS, changes.startChecks.size());
+		assertEquals("author", changes.startChecks.get(0));
+	}
+
 	@Test public void testHintWhichIsNotNew() {
 		final MessageListSubscriptionSchedule schedule = newSchedule();
 		schedule.add("a", START, false);

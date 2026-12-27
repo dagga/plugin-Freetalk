@@ -40,7 +40,9 @@ import java.util.Random;
  * <li>An identity which publishes in WoT the index of its latest message list, see {@link #onIndexHint(String, long, boolean)}, is
  * checked at the next update when that index is newer than the lists already fetched, before the other due checks: This finds the
  * lists of an author who posted, also when its first lists are not available anymore, which a lookup from index 0 cannot get past.
- * </li>
+ * If the check does not find that list, for example on a slow node, it is repeated after a delay which starts at
+ * {@link #FIRST_HINT_RETRY_DIVISOR} times less than the check period, and doubles up to the check period. The author is known to have
+ * a list, unlike most dormant identities, so these checks also go before the regular ones which are due.</li>
  * <li>A reply tells the index of the message list of its parent message and of its thread, see
  * {@link #onReferencedIndex(String, long)}: also for authors who do not publish their index in WoT. That index was written by the
  * replier, not by the author, so it only causes one extra check from it, before the other due checks, and does not change the index
@@ -111,6 +113,15 @@ final class MessageListSubscriptionSchedule {
 	 * due at once, before the other due checks.
 	 */
 	private final HashSet<String> mUrgentChecks = new HashSet<String>();
+
+	/**
+	 * The identities whose hint is newer than their fetched message lists, also after they were checked from it, with the number of checks
+	 * which did not find it, see {@link #onFetched(String, long)}.
+	 */
+	private final HashMap<String, Integer> mMissingHintedLists = new HashMap<String, Integer>();
+
+	/** The first retry of a hinted list which was not found is one check period divided by this later: 30 minutes instead of 12 hours. */
+	static final int FIRST_HINT_RETRY_DIVISOR = 24;
 
 	/** The due time of an urgent check, see {@link #mUrgentChecks}: before any other. */
 	private static final long URGENT = Long.MIN_VALUE;
@@ -202,6 +213,7 @@ final class MessageListSubscriptionSchedule {
 		mIndexHints.put(identityID, index);
 		if(!isNew)
 			return null;
+		mMissingHintedLists.put(identityID, 0);
 		final State state = getState(identityID);
 		if(state != State.SUBSCRIBED)
 			mUrgentChecks.add(identityID);
@@ -209,6 +221,15 @@ final class MessageListSubscriptionSchedule {
 			mNextCheckTimes.put(identityID, URGENT);
 		// CHECKING: onCheckFinished() makes the next check due at once
 		return state;
+	}
+
+	/**
+	 * Tells that the message list of the given identity with the given index was fetched. The index which it published in WoT is not
+	 * looked for anymore if it is not higher.
+	 */
+	void onFetched(String identityID, long index) {
+		if(index >= getIndexHint(identityID))
+			mMissingHintedLists.remove(identityID);
 	}
 
 	/** @return The index of the latest message list which the identity published in WoT, or -1 if it did not publish one. */
@@ -284,6 +305,7 @@ final class MessageListSubscriptionSchedule {
 		mNextCheckTimes.remove(identityID);
 		mNewestMessageDates.remove(identityID);
 		mIndexHints.remove(identityID);
+		mMissingHintedLists.remove(identityID);
 		mUrgentChecks.remove(identityID);
 		mOneShotIndices.remove(identityID);
 		mRunningOneShotIndices.remove(identityID);
@@ -319,6 +341,7 @@ final class MessageListSubscriptionSchedule {
 	 * Tells that the check of the given identity ended, whatever its result. Its next check is one check period later, or at once if
 	 * the identity published a newer hint meanwhile, see {@link #onIndexHint(String, long, boolean)}, or if a reply referenced a new
 	 * index, see {@link #onReferencedIndex(String, long)}. After a one-shot check, the next regular check is due when it was before.
+	 * It is sooner if the list which the identity published in WoT was not found, see {@link #onFetched(String, long)}.
 	 */
 	void onCheckFinished(String identityID, long now) {
 		if(mRunningChecks.remove(identityID) == null)
@@ -332,6 +355,12 @@ final class MessageListSubscriptionSchedule {
 			next = regularCheckTime;
 		else
 			next = now + mCheckPeriod;
+		final Integer failures = mMissingHintedLists.get(identityID);
+		if(failures != null) {
+			mMissingHintedLists.put(identityID, failures + 1);
+			final long delay = mCheckPeriod / FIRST_HINT_RETRY_DIVISOR << Math.min(failures, 10);
+			next = Math.min(next, now + Math.min(delay, mCheckPeriod));
+		}
 		if(mOneShotIndices.containsKey(identityID)) {
 			mRegularCheckTimes.put(identityID, next);
 			next = URGENT;
@@ -347,8 +376,8 @@ final class MessageListSubscriptionSchedule {
 
 	/**
 	 * Computes the changes to make now, and assumes that the fetcher makes them: subscribes the identities which posted recently,
-	 * unsubscribes the ones which did not, cancels the checks which timed out and starts the checks which are due, the most overdue
-	 * first, as long as fewer than {@link #getMaxRunningChecks()} run. Should be called about once per minute.
+	 * unsubscribes the ones which did not, cancels the checks which timed out and starts the checks which are due, first the urgent ones
+	 * and those of identities whose published list was not found yet, then the most overdue, as long as fewer than {@link #getMaxRunningChecks()} run. Should be called about once per minute.
 	 */
 	Changes update(long now) {
 		final Changes changes = new Changes();
@@ -387,7 +416,9 @@ final class MessageListSubscriptionSchedule {
 
 		Collections.sort(due, new Comparator<Map.Entry<String, Long>>() {
 			@Override public int compare(Map.Entry<String, Long> a, Map.Entry<String, Long> b) {
-				return Long.compare(a.getValue(), b.getValue());
+				final boolean aFirst = a.getValue() == URGENT || mMissingHintedLists.containsKey(a.getKey());
+				final boolean bFirst = b.getValue() == URGENT || mMissingHintedLists.containsKey(b.getKey());
+				return aFirst != bFirst ? (aFirst ? -1 : 1) : Long.compare(a.getValue(), b.getValue());
 			}
 		});
 		for(Map.Entry<String, Long> entry : due) {

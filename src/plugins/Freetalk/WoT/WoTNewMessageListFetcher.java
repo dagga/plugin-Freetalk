@@ -620,13 +620,15 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 	private synchronized void startCheck(WoTIdentity identity) throws MalformedURLException {
 		final USK usk;
 		final long minEdition;
+		final boolean isAnnounced;
 		synchronized(mMessageManager) {
 			minEdition = mMessageManager.getUnavailableNewMessageListIndex(identity);
 			// A one-shot check from an index referenced by a reply, see onMessageListReferenced(), only changes this check
 			final long index = Math.max(getStartIndex(identity), mSchedule.getOneShotIndex(identity.getID()));
 			usk = USK.create(WoTMessageList.generateURI(identity, index));
+			isAnnounced = index == mSchedule.getIndexHint(identity.getID()) || index == mSchedule.getOneShotIndex(identity.getID());
 		}
-		final Check check = new Check(identity.getID(), usk, minEdition);
+		final Check check = new Check(identity.getID(), usk, minEdition, isAnnounced);
 		mChecks.put(identity.getID(), check);
 		if(logDEBUG) Logger.debug(this, "Checking " + usk);
 		check.start();
@@ -771,6 +773,12 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		 */
 		private final long mMinEdition;
 		
+		/**
+		 * True if the author published the edition at which the lookup starts in WoT, or a reply referenced it: The {@link DirectFetch}
+		 * of it goes before the lookups of the thousands of identities which never posted.
+		 */
+		private final boolean mIsAnnounced;
+		
 		/** Synchronized on the fetcher. */
 		private ClientGetState mLookup = null;
 		
@@ -782,10 +790,11 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		
 		private final DirectFetch mDirectFetch = new DirectFetch();
 		
-		Check(String identityID, USK usk, long minEdition) {
+		Check(String identityID, USK usk, long minEdition, boolean isAnnounced) {
 			mIdentityID = identityID;
 			mUSK = usk;
 			mMinEdition = minEdition;
+			mIsAnnounced = isAnnounced;
 		}
 		
 		/** Must be called while holding the lock of the fetcher. */
@@ -809,14 +818,14 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 			return mChecks.get(mIdentityID) == this;
 		}
 		
-		private ClientGetter fetchEdition(long edition, ClientGetCallback callback) throws FetchException {
+		private ClientGetter fetchEdition(long edition, ClientGetCallback callback, short priority) throws FetchException {
 			final FetchContext fetchContext = mClient.getFetchContext();
 			fetchContext.maxSplitfileBlockRetries = 2;
 			fetchContext.maxNonSplitfileRetries = 2;
 			fetchContext.maxOutputLength = WoTMessageListXML.MAX_XML_SIZE;
 			// A SSK, to disallow redirects
 			return mClient.fetch(mUSK.copy(edition).getURI().sskForUSK(), WoTMessageListXML.MAX_XML_SIZE, callback, fetchContext,
-				RequestStarter.UPDATE_PRIORITY_CLASS);
+				priority);
 		}
 		
 		private void finish() {
@@ -837,7 +846,7 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 					if(logDEBUG) Logger.debug(WoTNewMessageListFetcher.this, "Check found edition " + edition + " of " + mUSK);
 					mEdition = edition;
 					try {
-						mGetter = fetchEdition(edition, this);
+						mGetter = fetchEdition(edition, this, RequestStarter.UPDATE_PRIORITY_CLASS);
 						return;
 					} catch(FetchException e) {
 						Logger.error(WoTNewMessageListFetcher.this, "Fetching the message list found by a check failed: " + mUSK, e);
@@ -904,7 +913,8 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 			/** Must be called while holding the lock of the fetcher. */
 			void start() {
 				try {
-					mDirectGetter = fetchEdition(mUSK.suggestedEdition, this);
+					mDirectGetter = fetchEdition(mUSK.suggestedEdition, this,
+						mIsAnnounced ? RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS : RequestStarter.UPDATE_PRIORITY_CLASS);
 				} catch(FetchException e) {
 					Logger.error(WoTNewMessageListFetcher.this, "Fetching the first message list of a check failed: " + mUSK, e);
 				}
@@ -1166,9 +1176,11 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 			Closer.close(bucket);
 		}
 		
-		if(authorID != null && newestMessageDate != Long.MIN_VALUE) {
+		if(authorID != null) {
 			synchronized(this) {
-				mSchedule.onPosted(authorID, newestMessageDate, CurrentTimeUTC.getInMillis());
+				mSchedule.onFetched(authorID, uri.getSuggestedEdition());
+				if(newestMessageDate != Long.MIN_VALUE)
+					mSchedule.onPosted(authorID, newestMessageDate, CurrentTimeUTC.getInMillis());
 			}
 		}
 	}

@@ -39,6 +39,9 @@ public final class StatisticsPage extends WebPageImpl {
 	/** The number of authors and boards in the charts of those with the most messages. */
 	private static final int TOP_COUNT = 10;
 
+	/** What the page shows, except the two numbers of {@link #addNumberOfPageOnly(HTMLNode, String, long)} and the state of the messages. */
+	private final MarkdownReport mReport = new MarkdownReport();
+
 	public StatisticsPage(WebInterface myWebInterface, OwnIdentity viewer,
 			HTTPRequest request) {
 		super(myWebInterface, viewer, request);
@@ -51,28 +54,30 @@ public final class StatisticsPage extends WebPageImpl {
 		
 		// Also at the bottom of each page, but here users look for it when they report a problem
 		mContentNode.addChild("p", "class", "running-version", VERSION);
+		mReport.addParagraph(VERSION);
+		final HTMLNode reportNode = addReport(mContentNode); // Filled below, once all numbers are known
 
 		// Without the lock of the identity manager: a background task which holds it for long, for example the garbage collection of
 		// the identities, must not block this page, which the user opens to see what Freetalk is doing.
 		{
-			final HTMLNode statsbox = addContentBox(l10n().getString("StatisticsPage.IdentityStatistics.Title"));
+			final HTMLNode statsbox = addStatisticsBox("StatisticsPage.IdentityStatistics.Title");
 			final HTMLNode numbers = addNumbersTable(statsbox);
 			addNumber(numbers, "StatisticsPage.IdentityStatistics.NonOwnIdentities", identityManager.countKnownIdentities());
-			addNumber(numbers, "StatisticsPage.IdentityStatistics.OwnIdentities", identityManager.ownIdentityIterator().size());
+			addNumberOfPageOnly(numbers, "StatisticsPage.IdentityStatistics.OwnIdentities", identityManager.ownIdentityIterator().size());
 		}
 
 		final MessageStatistics statistics;
 		synchronized(messageManager) {
 		statistics = messageManager.getMessageStatistics();
 		{
-			final HTMLNode statsbox = addContentBox(l10n().getString("StatisticsPage.MessageListStatistics.Title"));
+			final HTMLNode statsbox = addStatisticsBox("StatisticsPage.MessageListStatistics.Title");
 			final HTMLNode numbers = addNumbersTable(statsbox);
 			final int waitingCount = messageManager.notDownloadedMessageIterator().size();
 			final int lostCount = messageManager.countLostMessages();
 			addNumber(numbers, "StatisticsPage.MessageListStatistics.MessageListEditionSum", computeMessageListEditionSum());
 			addNumber(numbers, "StatisticsPage.MessageListStatistics.FetchedMessageListCount", messageManager.countNonOwnMessageLists());
 			addNumber(numbers, "StatisticsPage.MessageListStatistics.LostMessageListCount", messageManager.countLostMessageLists());
-			addNumber(numbers, "StatisticsPage.MessageListStatistics.KnownMessageCount", messageManager.countNonOwnMessageListMessageReferences());
+			addNumberOfPageOnly(numbers, "StatisticsPage.MessageListStatistics.KnownMessageCount", messageManager.countNonOwnMessageListMessageReferences());
 			addNumber(numbers, "StatisticsPage.MessageListStatistics.MessageFetchQueueSize", waitingCount);
 			addNumber(numbers, "StatisticsPage.MessageListStatistics.LostMessageCount", lostCount);
 
@@ -85,38 +90,71 @@ public final class StatisticsPage extends WebPageImpl {
 		}
 		
 		{
-			final HTMLNode statsbox = addContentBox(l10n().getString("StatisticsPage.MessageStatistics.Title"));
+			final HTMLNode statsbox = addStatisticsBox("StatisticsPage.MessageStatistics.Title");
 			final HTMLNode numbers = addNumbersTable(statsbox);
 			addNumber(numbers, "StatisticsPage.MessageStatistics.NonOwnMessageCount", messageManager.countMessages());
 			addNumber(numbers, "StatisticsPage.MessageStatistics.OwnMessageCount", messageManager.countOwnMessages());
 
-			Charts.addMonths(statsbox, l10n(), l10n().getString("StatisticsPage.Charts.Months", "count", Integer.toString(MONTH_COUNT)),
-				statistics.getMonths(), YearMonth.now(ZoneOffset.UTC), MONTH_COUNT);
-			Charts.addBars(statsbox, l10n().getString("StatisticsPage.Charts.Authors"), l10n().getString("IdentityEditor.Name"),
-				l10n().getString("SelectBoardsPage.BoardTableHeader.Messages"), getTopAuthors(statistics));
+			final String monthsTitle = l10n().getString("StatisticsPage.Charts.Months", "count", Integer.toString(MONTH_COUNT));
+			final YearMonth lastMonth = YearMonth.now(ZoneOffset.UTC);
+			Charts.addMonths(statsbox, l10n(), monthsTitle, statistics.getMonths(), lastMonth, MONTH_COUNT);
+			final List<Charts.Bar> months = new ArrayList<Charts.Bar>(MONTH_COUNT);
+			for(final YearMonth month : Charts.getMonths(lastMonth, MONTH_COUNT))
+				months.add(new Charts.Bar(month.toString(), null, statistics.getMonths().getOrDefault(month, 0)));
+			mReport.addTable(monthsTitle, l10n().getString("StatisticsPage.Charts.Month"),
+				l10n().getString("SelectBoardsPage.BoardTableHeader.Messages"), months);
+
+			addTop(statsbox, "StatisticsPage.Charts.Authors", "IdentityEditor.Name", getTopAuthors(statistics));
 		}
 		
 		{
-			final HTMLNode statsbox = addContentBox(l10n().getString("StatisticsPage.BoardStatistics.Title"));
+			final HTMLNode statsbox = addStatisticsBox("StatisticsPage.BoardStatistics.Title");
 			final HTMLNode numbers = addNumbersTable(statsbox);
 			addNumber(numbers, "StatisticsPage.BoardStatistics.BoardCount", messageManager.boardIteratorSortedByName().size());
 			addNumber(numbers, "StatisticsPage.BoardStatistics.SubscribedBoardCount", messageManager.subscribedBoardIterator().size());
 			addNumber(numbers, "StatisticsPage.BoardStatistics.BoardMessageCount", computeBoardMessageCount());
 			addNumber(numbers, "StatisticsPage.BoardStatistics.SubscribedBoardMessageCount", computeSubscribedBoardMessageCount());
 
-			Charts.addBars(statsbox, l10n().getString("StatisticsPage.Charts.Boards"), l10n().getString("BoardsPage.BoardTableHeader.Name"),
-				l10n().getString("SelectBoardsPage.BoardTableHeader.Messages"), getTopBoards(statistics));
+			addTop(statsbox, "StatisticsPage.Charts.Boards", "BoardsPage.BoardTableHeader.Name", getTopBoards(statistics));
 		}
 		}
 		
 		{
-			final HTMLNode statsbox = addContentBox(l10n().getString("StatisticsPage.TrafficStatistics.Title"));
+			final HTMLNode statsbox = addStatisticsBox("StatisticsPage.TrafficStatistics.Title");
 			final HTMLNode numbers = addNumbersTable(statsbox);
 			addNumber(numbers, "StatisticsPage.TrafficStatistics.RunningMessageListSubscriptions", mFreetalk.getNewMessageListFetcher().getRunningFetchCount());
 			addNumber(numbers, "StatisticsPage.TrafficStatistics.RunningMessageListFetches", mFreetalk.getOldMessageListFetcher().getRunningFetchCount());
 			addNumber(numbers, "StatisticsPage.TrafficStatistics.RunningMessageFetches", mFreetalk.getMessageFetcher().getRunningFetchCount());
 		}
 
+		reportNode.addChild("#", mReport.toString());
+	}
+
+	/**
+	 * Adds the text which the user can copy. A button which copies it would need a script, which FProxy does not allow.
+	 * @return The node to which the text must be added.
+	 */
+	private HTMLNode addReport(HTMLNode parent) {
+		final String title = l10n().getString("StatisticsPage.Markdown.Title");
+		final HTMLNode details = parent.addChild("details", "class", "markdown-report");
+		details.addChild("summary", title);
+		details.addChild("p", "class", "secondary", l10n().getString("StatisticsPage.Markdown.Explanation"));
+		return details.addChild("textarea", new String[] { "readonly", "aria-label", "cols", "rows" },
+			new String[] { "readonly", title, "80", "15" });
+	}
+
+	/** Adds a box to the page, and its title to the report. */
+	private HTMLNode addStatisticsBox(String l10nKey) {
+		final String title = l10n().getString(l10nKey);
+		mReport.addHeading(title);
+		return addContentBox(title);
+	}
+
+	private void addTop(HTMLNode parent, String titleKey, String labelHeaderKey, List<Charts.Bar> bars) {
+		final String title = l10n().getString(titleKey), labelHeader = l10n().getString(labelHeaderKey);
+		final String countHeader = l10n().getString("SelectBoardsPage.BoardTableHeader.Messages");
+		Charts.addBars(parent, title, labelHeader, countHeader, bars);
+		mReport.addTable(title, labelHeader, countHeader, bars);
 	}
 	
 	/** @return The body of a table for {@link #addNumber(HTMLNode, String, long)}. */
@@ -125,6 +163,12 @@ public final class StatisticsPage extends WebPageImpl {
 	}
 
 	private void addNumber(HTMLNode table, String l10nKey, long number) {
+		addNumberOfPageOnly(table, l10nKey, number);
+		mReport.addNumber(l10n().getString(l10nKey), number);
+	}
+
+	/** For the numbers which are not in the text to copy. */
+	private void addNumberOfPageOnly(HTMLNode table, String l10nKey, long number) {
 		final HTMLNode row = table.addChild("tr");
 		row.addChild("th", "scope", "row", l10n().getString(l10nKey));
 		row.addChild("td", "class", "number-cell", Long.toString(number));

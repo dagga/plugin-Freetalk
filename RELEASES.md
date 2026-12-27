@@ -5,6 +5,20 @@ your node ("Load a plugin from Freenet") with its key. The changes are listed in
 archives are for reading and comparing. To build a release, use a git clone of its tag: the Gradle build
 needs git.
 
+## 0.4 (2026-12-27)
+
+Freetalk stores its data with H2 instead of db4o, and copies the old database at the first start (#81). Do
+not skip this version if you want to keep your data: 0.5 will be without db4o (#208). The web interface is
+new (#175). Java 11 or later is needed. See CHANGELOG.md.
+
+| File | SHA-256 | Hyphanet |
+|---|---|---|
+| Freetalk-0.4.jar (plugin) | `32b834e27d8078f63f0e776bf832427642390f67e3a83df01c240e56f2dcc01a` | `CHK@-5u~5YAFDJLXmdMcpDA8e8u3eYXbId5rzI425NV4PXo,N6BatnwS~RIBGRwe~fy6a2zwEXpyS46zhTZQkJySXZs,AAMC--8/Freetalk-0.4.jar` |
+| Freetalk-0.4-src.zip (sources) | `bc329b64b72a218bd624aaa72176944fefbb8e8a23f3fa917ced4fcc3ea31ba7` | `CHK@HdxonmeKtoPldPZa20LmabSo~zG28DhxnTy3fb5DfbA,d9zAwz8xqnIl7v0CTw3wupFUQDHe2UPoKxqvxvHhqrk,AAMC--8/Freetalk-0.4-src.zip` |
+| Freetalk-0.3-to-0.4.diff.zip (diff from 0.3) | `b820b740efae5dcfd03cc5750a02edf8986937c1df84406407734af90e99e753` | `CHK@lqqIJlemNSZgjAwkC--jFQZVY2H~i0VryPMlpa1hGTo,on5Oe6jGhsAhfBF4KJz80jUgpqfDcVYnGw4zlDTnBN0,AAMC--8/Freetalk-0.3-to-0.4.diff.zip` |
+
+Tag `v0.4` (`737bfdd3`). Diff from 0.3: 149 files changed, 11850 insertions(+), 2353 deletions(-).
+
 ## 0.3 (2026-12-24)
 
 A new user finds the recent messages of the other authors: Freetalk publishes the index of the latest

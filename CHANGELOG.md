@@ -2,6 +2,11 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## Unreleased
+
+- On a slow node, the message lists of an author who neither posted in the last 30 days nor published the index in WoT arrived one
+  per 12 hours. Now the following lists are fetched as soon as one was found, up to 32 at a time.
+
 ## 0.4.1 (version 28)
 
 For users who receive no messages, probably because their node is slow: Freetalk fetches the message lists of the authors

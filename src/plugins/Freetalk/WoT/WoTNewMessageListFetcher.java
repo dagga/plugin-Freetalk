@@ -91,6 +91,12 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 	/** At most this many checks run at a time, like the fetcher of old message lists. */
 	private static final int MAX_RUNNING_CHECKS = 32;
 	
+	/**
+	 * A check fetches at most this many consecutive message lists directly, see {@link Check}. The others follow at the next check, or
+	 * the {@link WoTOldMessageListFetcher} fetches them.
+	 */
+	private static final int MAX_DIRECT_FETCHES_PER_CHECK = 32;
+	
 	/** How often the schedule is updated: subscriptions started and stopped, checks started and timed out. */
 	private static final long SCHEDULE_UPDATE_PERIOD = Freetalk.FAST_DEBUG_MODE ? (20 * 1000) : (60 * 1000);
 	
@@ -758,7 +764,9 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 	 * The lookup only tells what it found when it ends: once the next editions and the date hints were not found either, which takes many
 	 * minutes. On a slow node it takes longer than {@link #CHECK_TIMEOUT}, so all checks were cancelled and nothing was ever found. So the
 	 * message list at the start of the lookup is also fetched directly: It is the one which the author published in WoT, or the next
-	 * one. This takes seconds if it exists, and it is stored whatever happens to the lookup.
+	 * one. This takes seconds if it exists, and it is stored whatever happens to the lookup. Then the following list is fetched the same
+	 * way, and so on until one is not found or the check ends: On a slow node a check found a single list otherwise, so the lists of an
+	 * author who did not post recently arrived one per {@link #CHECK_PERIOD}.
 	 */
 	private final class Check implements USKFetcherCallback, ClientGetCallback {
 		
@@ -788,13 +796,14 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		/** The edition which the lookup found. Synchronized on the fetcher. */
 		private long mEdition = -1;
 		
-		private final DirectFetch mDirectFetch = new DirectFetch();
+		private final DirectFetch mDirectFetch;
 		
 		Check(String identityID, USK usk, long minEdition, boolean isAnnounced) {
 			mIdentityID = identityID;
 			mUSK = usk;
 			mMinEdition = minEdition;
 			mIsAnnounced = isAnnounced;
+			mDirectFetch = new DirectFetch();
 		}
 		
 		/** Must be called while holding the lock of the fetcher. */
@@ -899,8 +908,8 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		}
 		
 		/**
-		 * The fetch of the edition at which the lookup starts, see {@link Check}. The check does not wait for it: It ends with the
-		 * lookup, which also tries that edition.
+		 * The fetches of the edition at which the lookup starts and of the following ones, one after the other, see {@link Check}. The
+		 * check does not wait for them: It ends with the lookup, which also tries these editions.
 		 */
 		private final class DirectFetch implements ClientGetCallback {
 			
@@ -908,15 +917,15 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 			private ClientGetter mDirectGetter = null;
 			
 			/** Synchronized on the fetcher. */
-			private boolean mFetched = false;
+			private final ConsecutiveEditions mEditions = new ConsecutiveEditions(mUSK.suggestedEdition, MAX_DIRECT_FETCHES_PER_CHECK);
 			
 			/** Must be called while holding the lock of the fetcher. */
 			void start() {
 				try {
-					mDirectGetter = fetchEdition(mUSK.suggestedEdition, this,
+					mDirectGetter = fetchEdition(mEditions.getNext(), this,
 						mIsAnnounced ? RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS : RequestStarter.UPDATE_PRIORITY_CLASS);
 				} catch(FetchException e) {
-					Logger.error(WoTNewMessageListFetcher.this, "Fetching the first message list of a check failed: " + mUSK, e);
+					Logger.error(WoTNewMessageListFetcher.this, "Fetching a message list directly failed: " + mUSK, e);
 				}
 			}
 			
@@ -928,20 +937,23 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 			
 			/** Must be called while holding the lock of the fetcher. */
 			boolean hasFetched(long edition) {
-				return mFetched && edition == mUSK.suggestedEdition;
+				return mEditions.hasFetched(edition);
 			}
 			
 			@Override public void onSuccess(FetchResult result, ClientGetter state) {
+				final FreenetURI uri;
 				synchronized(WoTNewMessageListFetcher.this) {
-					mFetched = true;
+					uri = mUSK.copy(mEditions.getNext()).getURI();
+					// Not if the check ended: The lookup found the latest list then, the WoTOldMessageListFetcher fetches the ones before
+					if(mEditions.onFetched() && isRunning())
+						start();
 				}
-				final FreenetURI uri = mUSK.getURI();
-				Logger.normal(WoTNewMessageListFetcher.this, "Fetched the first WoTMessageList of a check: " + uri);
+				Logger.normal(WoTNewMessageListFetcher.this, "Fetched WoTMessageList directly: " + uri);
 				onMessageListFetched(uri, result);
 			}
 			
 			@Override public void onFailure(FetchException e, ClientGetter state) {
-				if(logDEBUG) Logger.debug(WoTNewMessageListFetcher.this, "No message list at the start of a check: " + state.getURI(), e);
+				if(logDEBUG) Logger.debug(WoTNewMessageListFetcher.this, "No message list to fetch directly: " + state.getURI(), e);
 			}
 			
 			@Override public void onResume(ClientContext context) throws ResumeFailedException {

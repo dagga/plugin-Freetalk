@@ -58,6 +58,17 @@
 	box-sizing: border-box;
 }
 
+/* StatisticsPage: the numbers as text to copy */
+.freetalk .markdown-report {
+	margin: 0.5em 0;
+}
+
+.freetalk .markdown-report textarea {
+	max-width: 100%;
+	box-sizing: border-box;
+	font-family: monospace;
+}
+
 /* The subject of a new thread or reply: size="100" is the maximum */
 .freetalk input.message-subject {
 	max-width: 100%;

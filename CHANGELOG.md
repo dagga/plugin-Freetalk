@@ -8,6 +8,7 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   per 12 hours. Now the following lists are fetched as soon as one was found, up to 32 at a time.
 - A dot to the right of "Forums" in the menu of the node shows that there are unread messages in your boards.
 - The search and the filters of the boards and of the identities are aligned.
+- The statistics page has its numbers as Markdown, to copy them into a message.
 
 ## 0.4.1 (version 28)
 

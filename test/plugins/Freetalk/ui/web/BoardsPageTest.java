@@ -168,28 +168,28 @@ public final class BoardsPageTest extends DatabaseBasedTest {
 		final MenuUnreadMark mark = new MenuUnreadMark(mMessageManager, null);
 		final SubscribedBoard board = subscribe("eng.test");
 		mark.update();
-		assertEquals("Forums", mark.getString(l10n, MenuUnreadMark.MENU_NAME));
+		assertEquals("Forums\u2007", mark.getString(l10n, MenuUnreadMark.MENU_NAME));
 		assertEquals("Message boards", mark.getString(l10n, MenuUnreadMark.MENU_TOOLTIP));
 
 		receiveMessage("eng.test", null, "Subject");
-		assertEquals("Forums", mark.getString(l10n, MenuUnreadMark.MENU_NAME)); // Does not use the database
+		assertEquals("Forums\u2007", mark.getString(l10n, MenuUnreadMark.MENU_NAME)); // Does not use the database
 		mark.update();
-		assertEquals("\u25CF Forums", mark.getString(l10n, MenuUnreadMark.MENU_NAME));
+		assertEquals("Forums\u25CF", mark.getString(l10n, MenuUnreadMark.MENU_NAME));
 		assertEquals("Message boards: there are unread messages", mark.getString(l10n, MenuUnreadMark.MENU_TOOLTIP));
 		assertEquals("Log in", mark.getString(l10n, "WebInterface.DiscussionMenuItem.LogIn"));
 
 		// The messages of the own identity which does not use the web interface do not count
 		mark.setViewer(mAuthor.getID());
 		mark.update();
-		assertEquals("Forums", mark.getString(l10n, MenuUnreadMark.MENU_NAME));
+		assertEquals("Forums\u2007", mark.getString(l10n, MenuUnreadMark.MENU_NAME));
 		mark.setViewer(mReader.getID());
 		mark.update();
-		assertEquals("\u25CF Forums", mark.getString(l10n, MenuUnreadMark.MENU_NAME));
+		assertEquals("Forums\u25CF", mark.getString(l10n, MenuUnreadMark.MENU_NAME));
 
 		for(final SubscribedBoard.BoardThreadLink thread : board.getUnreadThreads())
 			thread.markThreadAndRepliesAsReadAndCommit();
 		mark.update();
-		assertEquals("Forums", mark.getString(l10n, MenuUnreadMark.MENU_NAME));
+		assertEquals("Forums\u2007", mark.getString(l10n, MenuUnreadMark.MENU_NAME));
 	}
 
 }

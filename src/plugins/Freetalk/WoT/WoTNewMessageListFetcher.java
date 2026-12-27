@@ -752,6 +752,11 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 	 * A check of a wanted identity which did not post recently: a single USK lookup from the index after its latest fetched message list,
 	 * which ends when the node has searched, then the fetch of the latest edition if the lookup found one. Unlike a subscription, it
 	 * leaves no USK poller and no watched keys in the node. Tells {@link #mSchedule} when it ends.
+	 *
+	 * The lookup only tells what it found when it ends: once the next editions and the date hints were not found either, which takes many
+	 * minutes. On a slow node it takes longer than {@link #CHECK_TIMEOUT}, so all checks were cancelled and nothing was ever found. So the
+	 * message list at the start of the lookup is also fetched directly: It is the one which the author published in WoT, or the next
+	 * one. This takes seconds if it exists, and it is stored whatever happens to the lookup.
 	 */
 	private final class Check implements USKFetcherCallback, ClientGetCallback {
 		
@@ -775,6 +780,8 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		/** The edition which the lookup found. Synchronized on the fetcher. */
 		private long mEdition = -1;
 		
+		private final DirectFetch mDirectFetch = new DirectFetch();
+		
 		Check(String identityID, USK usk, long minEdition) {
 			mIdentityID = identityID;
 			mUSK = usk;
@@ -783,12 +790,14 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		
 		/** Must be called while holding the lock of the fetcher. */
 		void start() {
+			mDirectFetch.start();
 			mLookup = mUSKManager.getFetcher(mUSK, mClient.getFetchContext(), false, false, false, this, false, mClientContext, false);
 			mLookup.schedule(mClientContext);
 		}
 		
 		/** Cancels the lookup or the fetch. Must be called while holding the lock of the fetcher, after removing it from mChecks. */
 		void cancel() {
+			mDirectFetch.cancel();
 			if(mGetter != null)
 				mGetter.cancel(mClientContext);
 			else if(mLookup != null)
@@ -798,6 +807,16 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		/** Must be called while holding the lock of the fetcher. */
 		private boolean isRunning() {
 			return mChecks.get(mIdentityID) == this;
+		}
+		
+		private ClientGetter fetchEdition(long edition, ClientGetCallback callback) throws FetchException {
+			final FetchContext fetchContext = mClient.getFetchContext();
+			fetchContext.maxSplitfileBlockRetries = 2;
+			fetchContext.maxNonSplitfileRetries = 2;
+			fetchContext.maxOutputLength = WoTMessageListXML.MAX_XML_SIZE;
+			// A SSK, to disallow redirects
+			return mClient.fetch(mUSK.copy(edition).getURI().sskForUSK(), WoTMessageListXML.MAX_XML_SIZE, callback, fetchContext,
+				RequestStarter.UPDATE_PRIORITY_CLASS);
 		}
 		
 		private void finish() {
@@ -814,17 +833,11 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 			synchronized(WoTNewMessageListFetcher.this) {
 				if(!isRunning())
 					return;
-				if(edition >= mMinEdition) {
+				if(edition >= mMinEdition && !mDirectFetch.hasFetched(edition)) {
 					if(logDEBUG) Logger.debug(WoTNewMessageListFetcher.this, "Check found edition " + edition + " of " + mUSK);
 					mEdition = edition;
-					final FetchContext fetchContext = mClient.getFetchContext();
-					fetchContext.maxSplitfileBlockRetries = 2;
-					fetchContext.maxNonSplitfileRetries = 2;
-					fetchContext.maxOutputLength = WoTMessageListXML.MAX_XML_SIZE;
 					try {
-						// A SSK, to disallow redirects
-						mGetter = mClient.fetch(mUSK.copy(edition).getURI().sskForUSK(), WoTMessageListXML.MAX_XML_SIZE, this,
-							fetchContext, RequestStarter.UPDATE_PRIORITY_CLASS);
+						mGetter = fetchEdition(edition, this);
 						return;
 					} catch(FetchException e) {
 						Logger.error(WoTNewMessageListFetcher.this, "Fetching the message list found by a check failed: " + mUSK, e);
@@ -874,6 +887,60 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		
 		@Override public short getPollingPriorityProgress() {
 			return RequestStarter.UPDATE_PRIORITY_CLASS;
+		}
+		
+		/**
+		 * The fetch of the edition at which the lookup starts, see {@link Check}. The check does not wait for it: It ends with the
+		 * lookup, which also tries that edition.
+		 */
+		private final class DirectFetch implements ClientGetCallback {
+			
+			/** Synchronized on the fetcher. */
+			private ClientGetter mDirectGetter = null;
+			
+			/** Synchronized on the fetcher. */
+			private boolean mFetched = false;
+			
+			/** Must be called while holding the lock of the fetcher. */
+			void start() {
+				try {
+					mDirectGetter = fetchEdition(mUSK.suggestedEdition, this);
+				} catch(FetchException e) {
+					Logger.error(WoTNewMessageListFetcher.this, "Fetching the first message list of a check failed: " + mUSK, e);
+				}
+			}
+			
+			/** Must be called while holding the lock of the fetcher. */
+			void cancel() {
+				if(mDirectGetter != null)
+					mDirectGetter.cancel(mClientContext);
+			}
+			
+			/** Must be called while holding the lock of the fetcher. */
+			boolean hasFetched(long edition) {
+				return mFetched && edition == mUSK.suggestedEdition;
+			}
+			
+			@Override public void onSuccess(FetchResult result, ClientGetter state) {
+				synchronized(WoTNewMessageListFetcher.this) {
+					mFetched = true;
+				}
+				final FreenetURI uri = mUSK.getURI();
+				Logger.normal(WoTNewMessageListFetcher.this, "Fetched the first WoTMessageList of a check: " + uri);
+				onMessageListFetched(uri, result);
+			}
+			
+			@Override public void onFailure(FetchException e, ClientGetter state) {
+				if(logDEBUG) Logger.debug(WoTNewMessageListFetcher.this, "No message list at the start of a check: " + state.getURI(), e);
+			}
+			
+			@Override public void onResume(ClientContext context) throws ResumeFailedException {
+				throw new ResumeFailedException("Checks are not persistent");
+			}
+			
+			@Override public RequestClient getRequestClient() {
+				return mRequestClient;
+			}
 		}
 	}
 

@@ -2,6 +2,13 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## Unreleased
+
+- **Some users received no messages at all.** Freetalk looked for the message lists of an author with a search which only told its
+  result at its end, once the next lists were not found either. That took minutes on a good node, and on a slow one longer than the
+  15 minutes after which it was cancelled, each time. Now the list which the author published in WoT, or the next one, is also
+  fetched directly, which takes seconds.
+
 ## 0.4 (version 27)
 
 The database is H2 instead of db4o: Freetalk copies the old one at its first start (#81). The web interface is

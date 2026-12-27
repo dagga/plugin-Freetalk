@@ -9,6 +9,7 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 - A dot to the right of "Forums" in the menu of the node shows that there are unread messages in your boards.
 - The search and the filters of the boards and of the identities are in one line if the page is wide enough.
 - The statistics page has its numbers as Markdown, to copy them into a message.
+- A long subject does not make the rows of the board list higher anymore: Its column is wider, and it is cut if it is still too long.
 
 ## 0.4.1 (version 28)
 

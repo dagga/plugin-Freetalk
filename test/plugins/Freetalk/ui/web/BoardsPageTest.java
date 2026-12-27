@@ -153,16 +153,17 @@ public final class BoardsPageTest extends DatabaseBasedTest {
 		assertContains(html, "data-label=\"Latest message\">&ndash;</td>");
 	}
 
-	/** The subject may have 256 characters. The whole one is the title of the link. */
-	public void testLongSubjectIsCut() throws Exception {
+	/** The subject may have 256 characters. The stylesheet cuts it where the column ends, the whole one is also the title of the link. */
+	public void testLongSubject() throws Exception {
 		subscribe("eng.test");
 		final String subject = new String(new char[25]).replace("\0", "subject ").trim();
 		receiveMessage("eng.test", null, subject);
 		final String html = boardsHTML();
 		assertContains(html, "title=\"" + subject + "\"");
-		assertContainsNot(html, ">" + subject + "<");
-		assertContains(html, "...</a>");
+		assertContains(html, ">" + subject + "</a></div></td>");
+		assertContains(html, "<table class=\"list-table boards-table\"");
 	}
+
 	/** Tests {@link MenuUnreadMark}, here because it needs the same messages. */
 	public void testMenuUnreadMark() throws Exception {
 		final BaseL10n l10n = NewReplyPageTest.english();

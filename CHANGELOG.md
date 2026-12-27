@@ -2,7 +2,12 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
-## Unreleased
+## 0.4.1 (version 28)
+
+For users who receive no messages, probably because their node is slow: Freetalk fetches the message lists of the authors
+directly (#215, #216).
+
+### Fixes
 
 - **Some users received no messages at all.** Freetalk looked for the message lists of an author with a search which only told its
   result at its end, once the next lists were not found either. That took minutes on a good node, and on a slow one longer than the
@@ -10,6 +15,26 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   fetched directly, which takes seconds.
 - The list which an author published in WoT is looked for again after 30 minutes if it was not found, then after increasing delays,
   instead of after 12 hours, and before those of the thousands of identities which never wrote.
+
+### Compatibility
+
+- The database does not change. To update from 0.3 or older to 0.5, start 0.4 or 0.4.1 once before (#208).
+- The messages and message lists on the network, FCP and NNTP do not change.
+
+### Tested
+
+- Unit tests: 795 (CI on Linux and Windows, Java 11 to 25), 3 of them new.
+- On isolated test nodes with a search which never ends: a new reader with 0.4 received no message list, a new reader
+  with this change received the one which the author had published as soon as its check started.
+- On a node in real use the published lists of 7 authors were fetched directly in 2 to 25 s. The search took 5 to 8
+  minutes.
+- This version runs on a real node with fred 1507.
+
+### Known limitations
+
+- That slow searches are the reason for each user who receives nothing is not proven: the node of such a user could
+  not be examined.
+- The known limitations of 0.4 remain.
 
 ## 0.4 (version 27)
 

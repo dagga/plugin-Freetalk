@@ -55,6 +55,7 @@ public abstract class WebInterfaceToadlet extends Toadlet implements LinkEnabled
 		} finally {
 			WoTIdentityManager.useNormalTimeoutInThisThread();
 		}
+		webInterface.onPageShown();
 		writeHTMLReply(ctx, 200, "OK", ret);
 	}
 	
@@ -99,6 +100,7 @@ public abstract class WebInterfaceToadlet extends Toadlet implements LinkEnabled
 		} finally {
 			WoTIdentityManager.useNormalTimeoutInThisThread();
 		}
+		webInterface.onPageShown();
 		writeHTMLReply(ctx, 200, "OK", ret);
 	}
 	

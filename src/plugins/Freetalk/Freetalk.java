@@ -124,7 +124,8 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	
 	private PersistentTaskManager mTaskManager;
 
-	private WebInterface mWebInterface;
+	/** Volatile: The threads of the node use it in {@link #getString(String)}, also while Freetalk starts. */
+	private volatile WebInterface mWebInterface;
 	
 	private FCPInterface mFCPInterface;
 	
@@ -652,13 +653,11 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	}
 
     /**
-     * This code is only used by FredPluginL10n...
-     * 
-     * @param arg0
-     * @return
+     * Used by the node for the menu, on each of its pages: Must not wait for anything.
      */
-    @Override public String getString(String arg0) {
-        return getBaseL10n().getString(arg0);
+    @Override public String getString(String key) {
+        final WebInterface webInterface = mWebInterface;
+        return webInterface != null ? webInterface.getMenuString(key) : getBaseL10n().getString(key);
     }
 
 	

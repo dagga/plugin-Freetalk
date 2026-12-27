@@ -8,6 +8,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   result at its end, once the next lists were not found either. That took minutes on a good node, and on a slow one longer than the
   15 minutes after which it was cancelled, each time. Now the list which the author published in WoT, or the next one, is also
   fetched directly, which takes seconds.
+- The list which an author published in WoT is looked for again after 30 minutes if it was not found, then after increasing delays,
+  instead of after 12 hours, and before those of the thousands of identities which never wrote.
 
 ## 0.4 (version 27)
 

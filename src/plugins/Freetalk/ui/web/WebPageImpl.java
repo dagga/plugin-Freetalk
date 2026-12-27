@@ -381,8 +381,8 @@ public abstract class WebPageImpl implements WebPage {
 	}
 
 	/**
-	 * Adds a box for the search and the groups of links which choose what a page shows. The stylesheet shows them as rows whose labels are
-	 * a column, so what follows the labels is aligned. Each row has a "filter-label", and the rest in one "filter-controls".
+	 * Adds a box for the search and the groups of links which choose what a page shows. The stylesheet shows them in one line if the
+	 * page is wide enough. Each group has a "filter-label", and the rest in one "filter-controls".
 	 */
 	static HTMLNode addFilterBox(HTMLNode parent) {
 		return parent.addChild("div", "class", "filters");

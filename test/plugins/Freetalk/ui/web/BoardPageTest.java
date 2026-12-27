@@ -81,7 +81,7 @@ public final class BoardPageTest {
 		assertEquals("group", group.getAttribute("role"));
 		assertEquals("Show:", group.getAttribute("aria-label"));
 
-		// The label and one element with all links: the columns of WebPageImpl.addFilterBox()
+		// The label and one element with all links: see WebPageImpl.addFilterBox()
 		assertEquals(2, group.getChildren().size());
 		assertEquals("filter-label", group.getChildren().get(0).getAttribute("class"));
 		final HTMLNode links = group.getChildren().get(1);

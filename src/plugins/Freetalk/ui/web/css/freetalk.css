@@ -345,25 +345,23 @@
 }
 
 /*
- * SelectBoardsPage, IdentityEditor: the search and the links which choose what is shown. The labels are a column as wide as the longest one,
- * in each language, so the search field and the links are aligned.
+ * SelectBoardsPage, IdentityEditor: the search and the groups of links which choose what is shown, in one line. A group which does not fit
+ * goes to the next line as a whole, its links are only divided if it is wider than the page.
  */
 .freetalk .filters {
-	display: table;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.3em 1.5em;
 	margin: 0.5em 0;
 }
 
 .freetalk .filters > .filter, .freetalk .filters > .filter-links {
-	display: table-row;
-}
-
-.freetalk .filters .filter-label, .freetalk .filters .filter-controls {
-	display: table-cell;
-	padding: 0.25em 0;
+	margin: 0;
+	max-width: 100%;
 }
 
 .freetalk .filters .filter-label {
-	padding-right: 0.4em;
 	white-space: nowrap;
 }
 
@@ -395,22 +393,6 @@
 .freetalk .filter-links a[aria-current], .freetalk .page-links a[aria-current] {
 	font-weight: bold;
 	background: rgba(128, 128, 128, 0.25);
-}
-
-/* Small screens have no room for a column of labels */
-@media (max-width: 40em) {
-	.freetalk .filters, .freetalk .filters > .filter, .freetalk .filters > .filter-links {
-		display: block;
-	}
-
-	.freetalk .filters > .filter, .freetalk .filters > .filter-links {
-		margin: 0.5em 0;
-	}
-
-	.freetalk .filters .filter-label, .freetalk .filters .filter-controls {
-		display: inline;
-		padding: 0;
-	}
 }
 
 /* Not fetched messages page */ 

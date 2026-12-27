@@ -814,7 +814,8 @@ public final class WebInterface {
 		
 		mSessionManager = mFreetalk.getPluginRespirator().getSessionManager(Freetalk.WEB_OF_TRUST_NAME);
 		
-		mMenuUnreadMark = new MenuUnreadMark(mFreetalk.getMessageManager(), mFreetalk.getPluginRespirator().getNode().executor);
+		mMenuUnreadMark = new MenuUnreadMark(mFreetalk.getMessageManager(), mFreetalk.getConfig(),
+			mFreetalk.getPluginRespirator().getNode().executor);
 		mMenuUnreadMark.scheduleUpdate();
 		
 		mPageMaker.addNavigationCategory(Freetalk.PLUGIN_URI+"/", "WebInterface.DiscussionMenuName", "WebInterface.DiscussionMenuName.Tooltip", mFreetalk, 1);

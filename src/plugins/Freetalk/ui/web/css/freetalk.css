@@ -165,15 +165,27 @@
 	overflow-wrap: anywhere;
 }
 
-/* BoardsPage: the date of the latest message, below it its subject and its author */
-.freetalk .list-table .latest-cell {
-	min-width: 20em;
-	overflow-wrap: anywhere;
+/*
+ * BoardsPage: the date and the author of the latest message, below them its subject. Each is one line, which is cut if it is too long, so it
+ * does not make the row higher. "max-width: 0" makes the width of the column independent of the text.
+ */
+.freetalk .boards-table .main-cell {
+	width: auto;
 }
 
-/* The author: not cut after "by" */
-.freetalk .list-table .latest-cell .secondary {
-	display: inline-block;
+.freetalk .boards-table .number-cell {
+	width: 1%;
+}
+
+.freetalk .boards-table .latest-cell {
+	width: 45%;
+	max-width: 0;
+}
+
+.freetalk .boards-table .latest-cell, .freetalk .boards-table .latest-cell div {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .freetalk .list-table form, .freetalk .list-table form div {
@@ -976,9 +988,15 @@
 		min-width: 0;
 	}
 
-	.freetalk .list-table tbody .latest-cell {
+	.freetalk .boards-table tbody .number-cell {
+		width: auto;
+	}
+
+	.freetalk .boards-table tbody .latest-cell {
 		display: block;
-		min-width: 0;
+		width: auto;
+		max-width: none;
+		white-space: nowrap;
 	}
 
 	.freetalk .list-table [data-label]::before {

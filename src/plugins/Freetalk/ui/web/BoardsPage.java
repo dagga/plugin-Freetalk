@@ -27,9 +27,6 @@ import freenet.support.api.HTTPRequest;
  */
 public final class BoardsPage extends WebPageImpl {
 
-	/** Longer subjects of the latest messages are cut: The list shows many boards. */
-	private static final int MAX_SUBJECT_LENGTH = 70;
-
 	public BoardsPage(WebInterface myWebInterface, OwnIdentity viewer, HTTPRequest request, BaseL10n _baseL10n) {
 		super(myWebInterface, viewer, request, _baseL10n);
 	}
@@ -146,7 +143,7 @@ public final class BoardsPage extends WebPageImpl {
 	/** @return The body of the table. */
 	private static HTMLNode addTable(HTMLNode parent, BaseL10n l10n) {
 		final HTMLNode table = parent.addChild("table", new String[] { "class", "aria-label" },
-			new String[] { "list-table", l10n.getString("BoardsPage.BoardList.Header") });
+			new String[] { "list-table boards-table", l10n.getString("BoardsPage.BoardList.Header") });
 		final HTMLNode header = table.addChild("thead").addChild("tr");
 		header.addChild("th", "class", "main-cell", l10n.getString("BoardsPage.BoardTableHeader.Name"));
 		header.addChild("th", "class", "number-cell", l10n.getString("BoardsPage.BoardTableHeader.Messages"));
@@ -188,7 +185,7 @@ public final class BoardsPage extends WebPageImpl {
 			board, l10n);
 	}
 
-	/** Adds the date, and below it the subject and the author of the latest message. */
+	/** Adds the date and the author of the latest message, and below them its subject, which the stylesheet cuts if it is too long. */
 	private static void addLatestMessage(HTMLNode cell, SubscribedBoard board, BaseL10n l10n) {
 		try {
 			final BoardMessageLink link = board.getLatestMessage();
@@ -196,14 +193,13 @@ public final class BoardsPage extends WebPageImpl {
 			final String subject = message.getTitle();
 
 			addDate(cell, link.getMessageDate());
-			final HTMLNode div = cell.addChild("div");
-			div.addChild("a", new String[] { "class", "href", "title" }, new String[] { link.wasRead() ? "subject" : "subject unread",
-				ThreadPage.getURI(board.getName(), link.getThreadID(), link.getMessageID()).toString(), subject },
-				maxLength(subject, MAX_SUBJECT_LENGTH));
 			// This does not lock the identity manager, which must not be locked after the message manager.
-			div.addChild("#", " ");
-			div.addChild("span", "class", "secondary",
+			cell.addChild("#", " ");
+			cell.addChild("span", "class", "secondary",
 				l10n.getString("BoardsPage.BoardTable.Author", "author", message.getAuthor().getShortestUniqueName()));
+			cell.addChild("div").addChild("a", new String[] { "class", "href", "title" }, new String[] { link.wasRead() ? "subject" : "subject unread",
+				ThreadPage.getURI(board.getName(), link.getThreadID(), link.getMessageID()).toString(), subject },
+				subject);
 		} catch(NoSuchMessageException e) {
 			cell.addChild("#", "\u2013");
 		}

@@ -5,6 +5,19 @@ your node ("Load a plugin from Freenet") with its key. The changes are listed in
 archives are for reading and comparing. To build a release, use a git clone of its tag: the Gradle build
 needs git.
 
+## 0.5 (2026-12-28)
+
+Losing the database does no permanent damage anymore: Freetalk keeps verified copies of it, and repairs it at
+startup (#81). db4o is removed (#208): to update from 0.3 or older, start 0.4.1 once before. See CHANGELOG.md.
+
+| File | SHA-256 | Hyphanet |
+|---|---|---|
+| Freetalk-0.5.jar (plugin) | `2c9bc4b071822dca7f5461503e1f065fb7d3170a814fb14c8b9a38eb66fc272d` | `CHK@vpYnrrXGK7~jlCuUCV2HwAd885JzSeytYdDNlHzLdeM,d4W04JdpaC4zdEqzsnsuXSo8EvlsOm~n9G4CTE-b-RA,AAMC--8/Freetalk-0.5.jar` |
+| Freetalk-0.5-src.zip (sources) | `5f5c55fbcf153665d7c58bae00964074c2a9438f9365ea8d0b67335575dfd6db` | `CHK@IazESNaf6VX2X4YJ-TorWim~95ZC0POaeTUQlJzZGYQ,-gKmdaFKb4DxRC-KHHf-aoI37vJbZtgUtRpX3iWUahk,AAMC--8/Freetalk-0.5-src.zip` |
+| Freetalk-0.4.1-to-0.5.diff.zip (diff from 0.4.1) | `15fe649b5f661c7cf8f5b966ce247cdf37b62d3f4b9abe1ed89811537d7d8cfa` | `CHK@mOQJz5dGVCu3vjYDmE3R2HjLZQG83B6wzjZANJqGQAM,50BEkJWvgZQvc3LORQDm1ca1NeJDKARhA2D1j~dPAb0,AAMC--8/Freetalk-0.4.1-to-0.5.diff.zip` |
+
+Tag `v0.5` (`0bc21b35`). Diff from 0.4.1: 80 files changed, 4245 insertions(+), 1955 deletions(-).
+
 ## 0.4.1 (2026-12-27)
 
 For users who receive no messages, probably because their node is slow: Freetalk fetches the message lists of

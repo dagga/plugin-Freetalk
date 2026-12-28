@@ -11,6 +11,7 @@ import plugins.Freetalk.Board;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.Message;
 import plugins.Freetalk.MessageList;
+import plugins.Freetalk.MessageURI;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.OwnMessage;
 import plugins.Freetalk.exceptions.InvalidParameterException;
@@ -30,6 +31,19 @@ public final class WoTOwnMessage extends OwnMessage {
 		return new WoTOwnMessage(myFreetalk, myParentThreadURI, newParentMessage, newBoards, newReplyToBoard, newAuthor, newTitle, newDate, newText, newAttachments);
 	}
 
+	/**
+	 * Creates a message again which was not published yet when the database was lost, see {@link WoTUserData}. It keeps its ID: If it was sent
+	 * nevertheless, the readers do not get it twice.
+	 *
+	 * @param threadURI Null if the message is a thread.
+	 * @param parentURI Null if the message is a thread.
+	 */
+	static WoTOwnMessage restore(Freetalk freetalk, MessageID id, WoTMessageURI threadURI, WoTMessageURI parentURI, Set<Board> boards, Board replyToBoard,
+			OwnIdentity author, String title, Date date, String text, List<Attachment> attachments) throws InvalidParameterException {
+
+		return new WoTOwnMessage(freetalk, id, threadURI, parentURI, boards, replyToBoard, author, title, date, text, attachments);
+	}
+
 	/** Only for the database, which sets the fields. */
 	private WoTOwnMessage() { }
 
@@ -37,9 +51,15 @@ public final class WoTOwnMessage extends OwnMessage {
 			String newTitle, Date newDate, String newText, List<Attachment> newAttachments) throws InvalidParameterException {
 		
 		// TODO: Add some (configurable?) randomization to the date of the message to make correlation attacks more difficult.
-		super(myFreetalk, null, null, MessageID.constructRandomID(newAuthor), null, myParentThreadURI,
-			  (newParentMessage == null ? null : newParentMessage.getURI()),
+		this(myFreetalk, MessageID.constructRandomID(newAuthor), myParentThreadURI, (newParentMessage == null ? null : newParentMessage.getURI()),
 			  newBoards, newReplyToBoard, newAuthor, newTitle, newDate, newText, newAttachments);
+	}
+
+	private WoTOwnMessage(Freetalk myFreetalk, MessageID newID, MessageURI newThreadURI, MessageURI newParentURI, Set<Board> newBoards, Board newReplyToBoard,
+			OwnIdentity newAuthor, String newTitle, Date newDate, String newText, List<Attachment> newAttachments) throws InvalidParameterException {
+
+		super(myFreetalk, null, null, newID, null, newThreadURI, newParentURI, newBoards, newReplyToBoard, newAuthor, newTitle, newDate, newText,
+			newAttachments);
 	}
 	
 	@Override

@@ -631,6 +631,71 @@ public final class WoTMessageManager extends MessageManager {
 	}
 
 	/**
+	 * Stores a rating again which was lost with the database, see {@link WoTUserData}. Its trust change is only sent to WoT if that was still
+	 * pending: It is an absolute value, so it does not matter if WoT got it already. Does nothing if the message has a rating by the rater.
+	 *
+	 * @param trustToSet The value of the pending trust change. Null if none is pending.
+	 * @throws NoSuchMessageException If the message was not downloaded again yet.
+	 */
+	void restoreRating(final WoTOwnIdentity rater, final String messageID, final byte value, final Byte trustToSet, final boolean isDeleted)
+			throws NoSuchMessageException {
+
+		synchronized(mFreetalk.getIdentityManager()) {
+		synchronized(this) {
+			final Message message = get(messageID);
+			for(final MessageRating rating : getAllMessageRatings(message)) {
+				if(rating.getRater() == rater)
+					return;
+			}
+
+			// The user may have rated another message of the author since the database was lost: That trust change is the newer one.
+			final boolean isPending = trustToSet != null
+				&& getRatingWithPendingTrustChange(rater, (WoTIdentity)message.getAuthor()) == null;
+			if(isDeleted && !isPending)
+				return;
+
+			final WoTMessageRating rating = new WoTMessageRating(rater, (WoTMessage)message, value, isPending ? trustToSet : 0);
+			rating.initializeTransient(mFreetalk);
+			synchronized(Persistent.transactionLock(db)) {
+				try {
+					rating.storeWithoutCommit();
+					if(isDeleted)
+						rating.markAsDeletedWithoutCommit(trustToSet);
+					else if(!isPending)
+						rating.clearTrustChangeWithoutCommit();
+					Persistent.checkedCommit(db, this);
+				} catch(RuntimeException e) {
+					Persistent.checkedRollbackAndThrow(db, this, e);
+				}
+			}
+			if(isPending)
+				scheduleTrustChangeSending();
+		}
+		}
+	}
+
+	/** Stores a message which was created by {@link WoTOwnMessage#restore}, and which {@link WoTMessageInserter} then sends. */
+	synchronized void restoreMessage(final WoTOwnMessage message) {
+		message.initializeTransient(mFreetalk);
+		message.storeAndCommit();
+	}
+
+	/**
+	 * After the database was replaced by an older copy: Deletes the messages which were not sent when the copy was made, but which were sent
+	 * or deleted by the user since then. Must be called before the {@link WoTMessageInserter} is started.
+	 *
+	 * @param unsentMessageIDs The messages which must still be sent.
+	 */
+	synchronized void deleteUnsentMessagesExcept(final Set<String> unsentMessageIDs) {
+		for(final WoTOwnMessage message : getNotInsertedOwnMessages()) {
+			if(!unsentMessageIDs.contains(message.getID())) {
+				Logger.normal(this, "Not sending a message of the copy of the database again: " + message.getID());
+				deleteMessage(message);
+			}
+		}
+	}
+
+	/**
 	 * This function is not synchronized to allow calls to it when only having locked a {@link Board} and not the whole MessageManager.
 	 *
 	 * Does not return a rating which the user removed, even if it is still stored because its trust change was not sent to WoT yet,

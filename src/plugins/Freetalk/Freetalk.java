@@ -4,6 +4,8 @@
 package plugins.Freetalk;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.function.Consumer;
 
 import plugins.Freetalk.WoT.WoTIdentityManager;
@@ -15,6 +17,7 @@ import plugins.Freetalk.WoT.WoTMessageManager;
 import plugins.Freetalk.WoT.WoTMessageXML;
 import plugins.Freetalk.WoT.WoTNewMessageListFetcher;
 import plugins.Freetalk.WoT.WoTOldMessageListFetcher;
+import plugins.Freetalk.WoT.WoTUserData;
 import plugins.Freetalk.database.Database;
 import plugins.Freetalk.database.Query;
 import plugins.Freetalk.database.h2.H2Database;
@@ -23,6 +26,7 @@ import plugins.Freetalk.ui.FCP.FCPInterface;
 import plugins.Freetalk.ui.NNTP.FreetalkNNTPServer;
 import plugins.Freetalk.ui.web.OldDatabaseNotice;
 import plugins.Freetalk.ui.web.WebInterface;
+import plugins.Freetalk.util.CurrentTimeUTC;
 
 
 import freenet.clients.fcp.FCPPluginConnection;
@@ -118,6 +122,8 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	private PersistentTaskManager mTaskManager;
 	
 	private DatabaseCopies mDatabaseCopies;
+	
+	private WoTUserData mUserData;
 
 	/** Volatile: The threads of the node use it in {@link #getString(String)}, also while Freetalk starts. */
 	private volatile WebInterface mWebInterface;
@@ -254,6 +260,14 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		}
 
 		if(logDEBUG) Logger.debug(this, "Opening database...");
+		final UserDataFile userDataFile;
+		try {
+			userDataFile = new UserDataFile(directory);
+			if(!new File(directory, DATABASE_FILENAME).exists())
+				userDataFile.prepareRestore(CurrentTimeUTC.getInMillis()); // Before the new database exists, see there
+		} catch(IOException e) {
+			throw new UncheckedIOException(e);
+		}
 		final H2Database database = openDatabase(directory);
 		db = database;
 		if(logDEBUG) Logger.debug(this, "Database opened.");
@@ -306,6 +320,13 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 				this, mIdentityManager, mMessageManager, mMessageXML);
 		mMessageFetcher.start();
 		
+		mUserData = new WoTUserData(this, userDataFile, mPluginRespirator.getNode().executor);
+		try {
+			mUserData.restoreAtStartup(); // Before the message inserter starts, see there
+		} catch(IOException e) {
+			Logger.error(this, "Cannot write the user data file", e);
+		}
+		
 		if(logDEBUG) Logger.debug(this, "Creating message inserter...");
 		mMessageInserter = new WoTMessageInserter(mPluginRespirator.getNode(), mPluginRespirator.getHLSimpleClient(), "Freetalk WoTMessageInserter",
 				mIdentityManager, mMessageManager, mMessageXML);
@@ -328,6 +349,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		
 		mDatabaseCopies = new DatabaseCopies(directory, database, mPluginRespirator.getNode().executor);
 		mDatabaseCopies.start();
+		mUserData.start();
 		
 		// Create & start the UI
 		
@@ -536,6 +558,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		terminate(mWebInterface, WebInterface::terminate);
 		terminate(mNNTPServer, FreetalkNNTPServer::terminate);
 		terminate(mDatabaseCopies, DatabaseCopies::terminate);
+		terminate(mUserData, WoTUserData::terminate);
 		terminate(mTaskManager, PersistentTaskManager::terminate);
 		terminate(mMessageListInserter, WoTMessageListInserter::terminate);
 		terminate(mOldMessageListFetcher, WoTOldMessageListFetcher::terminate);
@@ -603,6 +626,11 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	
 	protected Database getDatabase() {
 		return db;
+	}
+
+	/** @return True after {@link #terminate()}. */
+	public boolean isDatabaseClosed() {
+		return db == null || db.isClosed();
 	}
 	
 	public WoTIdentityManager getIdentityManager() {

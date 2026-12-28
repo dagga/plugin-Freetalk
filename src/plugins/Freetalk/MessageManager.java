@@ -347,7 +347,7 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		}
 	}
 
-	private synchronized void deleteMessage(Message message) {
+	protected synchronized void deleteMessage(Message message) {
 		if(!(message instanceof OwnMessage)) { // OwnMessages cannot be rated / added to boards.
 		
 		for(MessageRating rating : getAllMessageRatings(message)) {

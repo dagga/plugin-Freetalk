@@ -116,6 +116,8 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	private WoTMessageListInserter mMessageListInserter;
 	
 	private PersistentTaskManager mTaskManager;
+	
+	private DatabaseCopies mDatabaseCopies;
 
 	/** Volatile: The threads of the node use it in {@link #getString(String)}, also while Freetalk starts. */
 	private volatile WebInterface mWebInterface;
@@ -252,7 +254,8 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		}
 
 		if(logDEBUG) Logger.debug(this, "Opening database...");
-		db = openDatabase(directory);
+		final H2Database database = openDatabase(directory);
+		db = database;
 		if(logDEBUG) Logger.debug(this, "Database opened.");
 		
 		mConfig = Configuration.loadOrCreate(this, db);
@@ -323,6 +326,9 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		// This must be started after the identity manager because it will need the identity manager to be connected to WoT.
 		mOldMessageListFetcher.start();
 		
+		mDatabaseCopies = new DatabaseCopies(directory, database, mPluginRespirator.getNode().executor);
+		mDatabaseCopies.start();
+		
 		// Create & start the UI
 		
 		if(mOldDatabaseNotice != null)
@@ -355,7 +361,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	}
 	
 	/** Opens the database in the given directory, and creates it if it does not exist. */
-	private static Database openDatabase(File directory) {
+	private static H2Database openDatabase(File directory) {
 		return H2Database.open(new File(directory, DATABASE_FILENAME), PersistentClasses.CLASSES);
 	}
 	
@@ -529,6 +535,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		
 		terminate(mWebInterface, WebInterface::terminate);
 		terminate(mNNTPServer, FreetalkNNTPServer::terminate);
+		terminate(mDatabaseCopies, DatabaseCopies::terminate);
 		terminate(mTaskManager, PersistentTaskManager::terminate);
 		terminate(mMessageListInserter, WoTMessageListInserter::terminate);
 		terminate(mOldMessageListFetcher, WoTOldMessageListFetcher::terminate);

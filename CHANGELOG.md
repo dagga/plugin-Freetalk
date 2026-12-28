@@ -11,6 +11,9 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
     contains the private keys of your identities.
 - Freetalk does not contain the old database engine db4o anymore: `Freetalk.jar` has 3.5 MB instead of 4.8 MB. The database of 0.4
   stays as it is (#208).
+- Freetalk keeps two copies of its database in the directory `Freetalk/copies` of the node, and makes a new one once per day. It opens
+  each new copy and reads all of it before it deletes the oldest one (#81). Like the database, the copies contain the private keys of
+  your identities. To remove all data of Freetalk, delete the whole directory `Freetalk`.
 - When the node starts, Freetalk does not wait for WebOfTrust anymore before it starts itself. Its pages are available earlier, and it
   connects to WebOfTrust as soon as that is ready.
 - On a slow node, the message lists of an author who neither posted in the last 30 days nor published the index in WoT arrived one

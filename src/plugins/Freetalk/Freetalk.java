@@ -34,6 +34,7 @@ import freenet.clients.fcp.FCPPluginMessage;
 import freenet.clients.http.PageMaker.THEME;
 import freenet.l10n.BaseL10n;
 import freenet.l10n.PluginL10n;
+import freenet.node.useralerts.UserAlert;
 import freenet.pluginmanager.FredPlugin;
 import freenet.pluginmanager.FredPluginBaseL10n;
 import freenet.pluginmanager.FredPluginFCP;
@@ -124,6 +125,9 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	private DatabaseCopies mDatabaseCopies;
 	
 	private WoTUserData mUserData;
+	
+	/** Null if the database did not have to be replaced. */
+	private UserAlert mDatabaseAlert;
 
 	/** Volatile: The threads of the node use it in {@link #getString(String)}, also while Freetalk starts. */
 	private volatile WebInterface mWebInterface;
@@ -205,10 +209,12 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 
 	/**
 	 * @return True if the data of the user is in the database of version 0.3 or older only. Also if version 0.4 could not copy it: It then
-	 *     continued to use the old one. Starting with an empty database would look as if everything was lost.
+	 *     continued to use the old one. Starting with an empty database would look as if everything was lost. False if the database of this
+	 *     version existed and is missing: {@link DatabaseOpener} replaces it.
 	 */
 	static boolean hasOnlyOldDatabase(File directory) {
-		return new File(directory, DB4O_DATABASE_FILENAME).exists() && !new File(directory, DATABASE_FILENAME).exists();
+		return new File(directory, DB4O_DATABASE_FILENAME).exists() && !new File(directory, DATABASE_FILENAME).exists()
+			&& !DatabaseOpener.canReplaceDatabase(directory);
 	}
 
 	/** Shows the page which tells how to keep the old data, instead of starting. See {@link OldDatabaseNotice}. */
@@ -260,16 +266,18 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		}
 
 		if(logDEBUG) Logger.debug(this, "Opening database...");
-		final UserDataFile userDataFile;
+		final DatabaseOpener opener;
 		try {
-			userDataFile = new UserDataFile(directory);
-			if(!new File(directory, DATABASE_FILENAME).exists())
-				userDataFile.prepareRestore(CurrentTimeUTC.getInMillis()); // Before the new database exists, see there
+			opener = new DatabaseOpener(directory, CurrentTimeUTC.get());
 		} catch(IOException e) {
 			throw new UncheckedIOException(e);
 		}
-		final H2Database database = openDatabase(directory);
+		final H2Database database = opener.getDatabase();
 		db = database;
+		if(opener.wasReplaced()) {
+			mDatabaseAlert = DatabaseReplacedAlert.create(getBaseL10n(), opener);
+			mPluginRespirator.getNode().clientCore.alerts.register(mDatabaseAlert);
+		}
 		if(logDEBUG) Logger.debug(this, "Database opened.");
 		
 		mConfig = Configuration.loadOrCreate(this, db);
@@ -320,7 +328,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 				this, mIdentityManager, mMessageManager, mMessageXML);
 		mMessageFetcher.start();
 		
-		mUserData = new WoTUserData(this, userDataFile, mPluginRespirator.getNode().executor);
+		mUserData = new WoTUserData(this, opener.getUserDataFile(), mPluginRespirator.getNode().executor);
 		try {
 			mUserData.restoreAtStartup(); // Before the message inserter starts, see there
 		} catch(IOException e) {
@@ -380,11 +388,6 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		}
 
 		Logger.normal(this, "Freetalk starting up completed.");
-	}
-	
-	/** Opens the database in the given directory, and creates it if it does not exist. */
-	private static H2Database openDatabase(File directory) {
-		return H2Database.open(new File(directory, DATABASE_FILENAME), PersistentClasses.CLASSES);
 	}
 	
 	private static boolean isWoTStarting(PluginManager pluginManager) {
@@ -555,6 +558,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 			return;
 		}
 		
+		terminate(mDatabaseAlert, alert -> mPluginRespirator.getNode().clientCore.alerts.unregister(alert));
 		terminate(mWebInterface, WebInterface::terminate);
 		terminate(mNNTPServer, FreetalkNNTPServer::terminate);
 		terminate(mDatabaseCopies, DatabaseCopies::terminate);

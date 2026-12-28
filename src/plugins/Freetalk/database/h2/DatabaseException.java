@@ -8,7 +8,7 @@ public final class DatabaseException extends RuntimeException {
 
 	private static final long serialVersionUID = 1L;
 
-	DatabaseException(Exception cause) {
+	DatabaseException(Throwable cause) {
 		super(cause);
 	}
 

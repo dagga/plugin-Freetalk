@@ -26,15 +26,16 @@ import freenet.support.api.HTTPRequest;
  */
 public final class WebInterfaceToadletPOSTTest {
 
-	private static final String FORM_PASSWORD = "formPasswordForTheTest";
+	static final String FORM_PASSWORD = "formPasswordForTheTest";
 
 	private static final URI LOG_IN = URI.create(Freetalk.PLUGIN_URI + "/LogIn");
 
 	/** The reply which the toadlet sent: code and Location header. */
-	private int mReplyCode = -1;
-	private String mReplyLocation = null;
+	int mReplyCode = -1;
+	String mReplyLocation = null;
 
-	private ToadletContext context() {
+	/** Receives one reply. Also used by OldDatabaseNoticeTest. */
+	ToadletContext context() {
 		return (ToadletContext)Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { ToadletContext.class },
 			(proxy, method, args) -> {
 				switch(method.getName()) {
@@ -56,7 +57,7 @@ public final class WebInterfaceToadletPOSTTest {
 	}
 
 	/** A POST of a form with the form password and the given parts. */
-	private static HTTPRequest post(final String... namesAndValues) {
+	static HTTPRequest post(final String... namesAndValues) {
 		return (HTTPRequest)Proxy.newProxyInstance(WebInterfaceToadletPOSTTest.class.getClassLoader(), new Class<?>[] { HTTPRequest.class },
 			(proxy, method, args) -> {
 				final String name = args != null && args.length > 0 && args[0] instanceof String ? (String)args[0] : null;

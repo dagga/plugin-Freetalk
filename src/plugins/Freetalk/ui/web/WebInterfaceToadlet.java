@@ -20,6 +20,7 @@ import freenet.support.api.HTTPRequest;
 public abstract class WebInterfaceToadlet extends Toadlet implements LinkEnabledCallback {
 	
 	final String pageTitle;
+	/** Null for the toadlets of {@link OldDatabaseNotice}. */
 	final WebInterface webInterface;
 	final NodeClientCore core;
 
@@ -55,7 +56,7 @@ public abstract class WebInterfaceToadlet extends Toadlet implements LinkEnabled
 		} finally {
 			WoTIdentityManager.useNormalTimeoutInThisThread();
 		}
-		webInterface.onPageShown();
+		onPageShown();
 		writeHTMLReply(ctx, 200, "OK", ret);
 	}
 	
@@ -100,8 +101,13 @@ public abstract class WebInterfaceToadlet extends Toadlet implements LinkEnabled
 		} finally {
 			WoTIdentityManager.useNormalTimeoutInThisThread();
 		}
-		webInterface.onPageShown();
+		onPageShown();
 		writeHTMLReply(ctx, 200, "OK", ret);
+	}
+	
+	/** Called after a page was shown, which may have marked messages as read. */
+	void onPageShown() {
+		webInterface.onPageShown();
 	}
 	
 	/** Replies to a POST with "303 See Other": the browser GETs the given URI and does not send the form again. */

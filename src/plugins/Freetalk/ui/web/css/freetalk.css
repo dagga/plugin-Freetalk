@@ -339,12 +339,12 @@
 	opacity: 0.8;
 }
 
-/* Welcome: the Freetalk address is one long word */
+/* Welcome: the Freetalk address is one long word. OldDatabasePage: the Freenet key and the path of the file, too */
 .freetalk .newsreader-link {
 	margin: 0.5em 0.6em;
 }
 
-.freetalk .newsreader-help {
+.freetalk .newsreader-help, .freetalk .old-database {
 	overflow-wrap: anywhere;
 }
 

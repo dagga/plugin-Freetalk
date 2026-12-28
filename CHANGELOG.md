@@ -4,6 +4,11 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 
 ## Unreleased
 
+- **To update from 0.3 or older, start 0.4.1 once before.** Freetalk does not copy the old database `Freetalk.db4o` anymore. If it finds
+  only this file, it does not start with an empty database, but shows a page which tells how to keep your data. There you can also choose
+  to start without the old data (#208).
+  - Freetalk never changes or deletes `Freetalk.db4o`. Once you use 0.4 or later it is not needed anymore: You can delete it. It
+    contains the private keys of your identities.
 - On a slow node, the message lists of an author who neither posted in the last 30 days nor published the index in WoT arrived one
   per 12 hours. Now the following lists are fetched as soon as one was found, up to 32 at a time.
 - A dot to the right of "Forums" in the menu of the node shows that there are unread messages in your boards.

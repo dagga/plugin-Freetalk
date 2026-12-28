@@ -21,6 +21,7 @@ import plugins.Freetalk.database.h2.H2Database;
 import plugins.Freetalk.tasks.PersistentTaskManager;
 import plugins.Freetalk.ui.FCP.FCPInterface;
 import plugins.Freetalk.ui.NNTP.FreetalkNNTPServer;
+import plugins.Freetalk.ui.web.OldDatabaseNotice;
 import plugins.Freetalk.ui.web.WebInterface;
 
 
@@ -81,7 +82,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	public static final String WOT_PLUGIN_URI = "/WebOfTrust";
 	public static final String WOT_CONTEXT = PLUGIN_TITLE;
 	public static final String DATABASE_FILENAME = PLUGIN_TITLE + H2Database.FILE_EXTENSION;
-	/** The database of older versions, see {@link DatabaseMigration}. */
+	/** The database of version 0.3 and older. This version cannot read it, see {@link #hasOnlyOldDatabase(File)}, and never changes it. */
 	public static final String DB4O_DATABASE_FILENAME = PLUGIN_TITLE + ".db4o";
 	/**
 	 * Version 4: The field mDescription of {@link SubscribedBoard} was renamed, see
@@ -127,9 +128,22 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	/** Volatile: The threads of the node use it in {@link #getString(String)}, also while Freetalk starts. */
 	private volatile WebInterface mWebInterface;
 	
-	private FCPInterface mFCPInterface;
+	/** Volatile: The threads of the node use it, also while Freetalk starts after {@link #showOldDatabaseNotice(File)}. */
+	private volatile FCPInterface mFCPInterface;
 	
 	private FreetalkNNTPServer mNNTPServer;
+	
+	/** Null if Freetalk started normally, see {@link #showOldDatabaseNotice(File)}. */
+	private OldDatabaseNotice mOldDatabaseNotice;
+	
+	/**
+	 * Held while Freetalk starts and while it terminates: The start which the user chose in the {@link OldDatabaseNotice} is in a thread
+	 * of its own, so the user can unload Freetalk meanwhile. The parts must then be complete before they are terminated.
+	 */
+	private final Object mStartupLock = new Object();
+	
+	/** True once {@link #terminate()} was called: A start which is waiting then must not begin. Set without the lock, so it is noticed. */
+	private volatile boolean mIsTerminated = false;
 	
 	/* These booleans are used for preventing the construction of log-strings if logging is disabled (for saving some cpu cycles) */
 	
@@ -173,17 +187,91 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		upgradeDatabase();
 	}
 
+	/**
+	 * Starts Freetalk, unless there is only a database which this version cannot read: Then it only shows a page which tells that, and the
+	 * user decides. Does not wait for the user: The node considers Freetalk as loaded once this returns.
+	 */
 	@Override public void runPlugin(PluginRespirator myPR) {
-		try {
-		Logger.normal(this, "Plugin starting up...");
+		synchronized(mStartupLock) {
+			try {
+				Logger.normal(this, "Plugin starting up...");
+				mPluginRespirator = myPR;
 
-		mPluginRespirator = myPR;
+				final File directory = getUserDataDirectory();
+				if(hasOnlyOldDatabase(directory))
+					showOldDatabaseNotice(directory);
+				else
+					start(directory);
+			} catch(RuntimeException e) {
+				Logger.error(this, "Startup failed!", e);
+				terminate();
+				throw e;
+			}
+		}
+	}
 
+	/**
+	 * @return True if the data of the user is in the database of version 0.3 or older only. Also if version 0.4 could not copy it: It then
+	 *     continued to use the old one. Starting with an empty database would look as if everything was lost.
+	 */
+	static boolean hasOnlyOldDatabase(File directory) {
+		return new File(directory, DB4O_DATABASE_FILENAME).exists() && !new File(directory, DATABASE_FILENAME).exists();
+	}
+
+	/** Shows the page which tells how to keep the old data, instead of starting. See {@link OldDatabaseNotice}. */
+	private void showOldDatabaseNotice(File directory) {
+		// The user directory of the node may be relative, for example "."
+		final File oldDatabase = new File(directory, DB4O_DATABASE_FILENAME).toPath().toAbsolutePath().normalize().toFile();
+		Logger.error(this, "Not starting: Found only " + oldDatabase + ", the database of version 0.3 and older, which this version cannot"
+			+ " read. The file was not changed. To keep your data, load version " + OldDatabaseNotice.CONVERTER_VERSION + " once, which copies"
+			+ " it, then load this version again. Version " + OldDatabaseNotice.CONVERTER_VERSION + " is available at "
+			+ OldDatabaseNotice.CONVERTER_RELEASE_URI + " and " + OldDatabaseNotice.CONVERTER_FREENET_KEY + " - To start without the old data,"
+			+ " use the page " + PLUGIN_URI + "/ of your node.");
+
+		mFCPInterface = FCPInterface.refusing("Freetalk did not start: It cannot read the database of an old version, see its web interface");
+		mOldDatabaseNotice = new OldDatabaseNotice(this, oldDatabase, () ->
+			mPluginRespirator.getNode().executor.execute(() -> startWithoutOldData(directory), "Freetalk startup"));
+		mOldDatabaseNotice.register();
+	}
+
+	/** Starts Freetalk with an empty database, because the user chose it in the {@link OldDatabaseNotice}. */
+	void startWithoutOldData(File directory) {
+		synchronized(mStartupLock) {
+			if(mIsTerminated)
+				return;
+
+			// As the node does for runPlugin(): The threads which are started inherit it
+			final Thread thread = Thread.currentThread();
+			final ClassLoader oldClassLoader = thread.getContextClassLoader();
+			thread.setContextClassLoader(getPluginClassLoader());
+			try {
+				Logger.normal(this, "Starting without the old data, as the user chose...");
+				mFCPInterface = FCPInterface.refusing("Freetalk is starting");
+				start(directory);
+			} catch(RuntimeException | Error e) {
+				Logger.error(this, "Startup failed!", e);
+				terminateParts();
+				// Unlike runPlugin() this cannot tell the node that loading Freetalk failed
+				mOldDatabaseNotice.showFailure();
+			} finally {
+				thread.setContextClassLoader(oldClassLoader);
+			}
+		}
+	}
+
+	/** @param directory The directory of the database. It is created if it does not exist. */
+	private void start(File directory) {
 		waitForWoTStartup();
+		if(mIsTerminated)
+			return;
+
+		if(new File(directory, DB4O_DATABASE_FILENAME).exists() && new File(directory, DATABASE_FILENAME).exists()) {
+			Logger.warning(this, new File(directory, DB4O_DATABASE_FILENAME) + " is not needed anymore, " + DATABASE_FILENAME
+				+ " replaced it. You can delete it. It contains the private keys of your identities.");
+		}
 
 		if(logDEBUG) Logger.debug(this, "Opening database...");
-		final File directory = getUserDataDirectory();
-		db = DatabaseMigration.openDatabase(this, new File(directory, DATABASE_FILENAME), new File(directory, DB4O_DATABASE_FILENAME));
+		db = openDatabase(directory);
 		if(logDEBUG) Logger.debug(this, "Database opened.");
 		
 		mConfig = Configuration.loadOrCreate(this, db);
@@ -256,6 +344,9 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		
 		// Create & start the UI
 		
+		if(mOldDatabaseNotice != null)
+			mOldDatabaseNotice.unregister(); // Not before: It shows meanwhile that Freetalk is starting. Both use the same menu.
+		
 		if(logDEBUG) Logger.debug(this, "Creating Web interface...");
 		mWebInterface = new WebInterface(this);
 
@@ -280,12 +371,11 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		}
 
 		Logger.normal(this, "Freetalk starting up completed.");
-		}
-		catch(RuntimeException e) {
-			Logger.error(this, "Startup failed!", e);
-			terminate();
-			throw e;
-		}
+	}
+	
+	/** Opens the database in the given directory, and creates it if it does not exist. */
+	private static Database openDatabase(File directory) {
+		return H2Database.open(new File(directory, DATABASE_FILENAME), PersistentClasses.CLASSES);
 	}
 	
 	/**
@@ -312,7 +402,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		boolean waited = false;
 		
 		while(!pluginManager.isPluginLoaded(WOT_PLUGIN_NAME) && isWoTStarting(pluginManager)) {
-			if(mPluginRespirator.getNode().isStopping())
+			if(mIsTerminated || mPluginRespirator.getNode().isStopping())
 				return;
 			
 			if(System.currentTimeMillis() - start >= WOT_STARTUP_MAX_WAIT) {
@@ -539,14 +629,27 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	/**
 	 * Terminates the parts of Freetalk and closes the database. Also called by {@link #runPlugin(PluginRespirator)} if the startup
 	 * failed, for example because the database format is newer than this Freetalk: Then the parts which were not created yet are null,
-	 * and are skipped.
+	 * and are skipped. If the user chose to start without the old data and it is still starting, this waits until it is complete.
 	 */
 	@Override public void terminate() {
+		mIsTerminated = true;
+		synchronized(mStartupLock) {
+			terminate(mOldDatabaseNotice, OldDatabaseNotice::unregister);
+			terminateParts();
+		}
+	}
+
+	private void terminateParts() {
 		if(logDEBUG) Logger.debug(this, "Terminating Freetalk ...");
+		
+		terminate(mFCPInterface, FCPInterface::terminate);
+		if(db == null) {
+			if(logDEBUG) Logger.debug(this, "The database is not open: Nothing else was started, or it was terminated already.");
+			return;
+		}
 		
 		terminate(mWebInterface, WebInterface::terminate);
 		terminate(mNNTPServer, FreetalkNNTPServer::terminate);
-		terminate(mFCPInterface, FCPInterface::terminate);
 		terminate(mTaskManager, PersistentTaskManager::terminate);
 		terminate(mMessageListInserter, WoTMessageListInserter::terminate);
 		terminate(mOldMessageListFetcher, WoTOldMessageListFetcher::terminate);

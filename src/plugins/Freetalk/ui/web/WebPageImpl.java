@@ -39,6 +39,7 @@ import freenet.support.api.HTTPRequest;
  */
 public abstract class WebPageImpl implements WebPage {
 
+	/** Null for a page of {@link #WebPageImpl(Freetalk, HTTPRequest)}. */
 	protected final WebInterface mWebInterface;
 	
 	/** A reference to Freetalk */
@@ -118,6 +119,17 @@ public abstract class WebPageImpl implements WebPage {
 		mRequest = request;
 
 		baseL10n = myWebInterface.l10n();
+	}
+
+	/** For a page which is shown while there is no {@link WebInterface}, because Freetalk did not start, see {@link OldDatabaseNotice}. */
+	WebPageImpl(Freetalk freetalk, HTTPRequest request) {
+		logIn = URI.create(Freetalk.PLUGIN_URI + "/LogIn");
+		mWebInterface = null;
+		mFreetalk = freetalk;
+		mPM = freetalk.getPluginRespirator().getPageMaker();
+		mOwnIdentity = null;
+		mRequest = request;
+		baseL10n = freetalk.getBaseL10n();
 	}
 
 	/**

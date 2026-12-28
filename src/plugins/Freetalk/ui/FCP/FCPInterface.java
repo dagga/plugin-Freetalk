@@ -75,15 +75,28 @@ import freenet.support.io.ArrayBucket;
 public final class FCPInterface implements ServerSideFCPMessageHandler, FredPluginFCP {
 
     private final Freetalk mFreetalk;
-    private volatile boolean isTerminated;
+    /** Null if requests are handled. Else each request is answered with an Error message with this description. */
+    private volatile String mRefusal;
 
     public FCPInterface(final Freetalk myFreetalk) {
+        this(myFreetalk, null);
+    }
+
+    private FCPInterface(final Freetalk myFreetalk, final String refusal) {
         mFreetalk = myFreetalk;
-        isTerminated = false;
+        mRefusal = refusal;
+    }
+
+    /**
+     * @param reason Tells the client why its requests are not handled.
+     * @return An interface which answers each request with an Error message, for a Freetalk which has not started.
+     */
+    public static FCPInterface refusing(final String reason) {
+        return new FCPInterface(null, reason);
     }
 
     public void terminate() {
-        isTerminated = true;
+        mRefusal = "Plugin is terminated";
     }
 
     /**
@@ -234,9 +247,10 @@ public final class FCPInterface implements ServerSideFCPMessageHandler, FredPlug
             final Bucket data) {
 
         try {
-            if (isTerminated) {
+            final String refusal = mRefusal;
+            if (refusal != null) {
                 replysender.sendError(errorMessageFCP(params != null ? params.get("Message") : null,
-                    new Exception("Plugin is terminated")));
+                    new Exception(refusal)));
                 return;
             }
 

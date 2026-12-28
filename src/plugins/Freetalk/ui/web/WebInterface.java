@@ -676,7 +676,7 @@ public final class WebInterface {
 	 *
 	 * @author <a href="mailto:bombe@pterodactylus.net">David ‘Bombe’ Roden</a>
 	 */
-	public class CSSWebInterfaceToadlet extends WebInterfaceToadlet {
+	public static class CSSWebInterfaceToadlet extends WebInterfaceToadlet {
 
 		/**
 		 * Creates a new CSS web interface toadlet.
@@ -684,7 +684,7 @@ public final class WebInterface {
 		 * @param highLevelSimpleClient
 		 *            The high-level simple client
 		 * @param webInterface
-		 *            The web interface
+		 *            The web interface, null for {@link OldDatabaseNotice}
 		 * @param nodeClientCore
 		 *            The node client core
 		 * @param pageTitle

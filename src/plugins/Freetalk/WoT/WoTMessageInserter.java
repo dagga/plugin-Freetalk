@@ -160,10 +160,6 @@ public final class WoTMessageInserter extends MessageInserter {
 		synchronized(mMessageManager) {
 			for(WoTOwnMessage message : mMessageManager.getNotInsertedOwnMessages()) {
 				try {
-					// TODO: Remove this workaround for the db4o bug as soon as we are sure that it does not happen anymore.
-					if(!message.testFreenetURIisNull()) // Logs an error for us
-						continue;
-					
 					if(!mMessageIDs.contains(message.getID()))
 						insertMessage(message);
 				}

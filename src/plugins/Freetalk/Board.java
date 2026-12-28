@@ -9,7 +9,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-import plugins.Freetalk.Persistent.IndexedClass;
 import plugins.Freetalk.exceptions.DuplicateMessageException;
 import plugins.Freetalk.exceptions.InvalidParameterException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
@@ -29,7 +28,6 @@ import freenet.support.codeshortification.IfNull;
  *
  * @author xor (xor@freenetproject.org)
  */
-@IndexedClass // TODO: Check whether we need the index
 public class Board extends Persistent implements Comparable<Board> {
 
     /* Constants */
@@ -118,7 +116,7 @@ public class Board extends Persistent implements Comparable<Board> {
 
 	@Override
 	public void databaseIntegrityTest() throws Exception {
-		checkedActivate(1); // String, int, boolean are db4o primitive types, depth 1 is enough
+		checkedActivate(1); // String, int, boolean are stored in the row of the object, so 1 is enough
 		
 	    if(mID == null)
 	    	throw new NullPointerException("mID==null");
@@ -151,7 +149,7 @@ public class Board extends Persistent implements Comparable<Board> {
      * Does not provide synchronization, you have to lock the MessageManager, this Board and then the database before calling this function.
      */
     @Override protected void storeWithoutCommit() {
-    	super.storeWithoutCommit(1); // String, int, boolean are db4o primitive types, depth 1 is enough
+    	super.storeWithoutCommit(1); // String, int, boolean are stored in the row of the object, so 1 is enough
     }
 
 
@@ -218,7 +216,7 @@ public class Board extends Persistent implements Comparable<Board> {
      * 0, 1, 2 and so on. 
      */
     public final String getID() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
     	return mID;
     }
     
@@ -226,7 +224,7 @@ public class Board extends Persistent implements Comparable<Board> {
      * @return Returns the language code of the board. It is the token before the first '.' in the name of the board.
      */
     public final ISO639_3.LanguageCode getLanguage() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
     	return ALLOWED_LANGUAGES.get(mName.substring(0, mName.indexOf('.')));
     }
 
@@ -234,7 +232,7 @@ public class Board extends Persistent implements Comparable<Board> {
      * @return The name of this board. Only one board with a given name can exist at once. The name is case-insensitive.
      */
     public final String getName() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
         return mName;
     }
     
@@ -242,7 +240,7 @@ public class Board extends Persistent implements Comparable<Board> {
      * @see getName()
      */
     public final String getNameWithoutLanguagePrefix() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
         return mName.substring(mName.indexOf('.')+1);
     }
     
@@ -256,12 +254,12 @@ public class Board extends Persistent implements Comparable<Board> {
      * "From the view of the given OwnIdentity" means that votes are only counted when the own identity trusts the voter.
      */
     public String getDescription(OwnIdentity viewer) {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		return mDescription;
     }
     
     protected boolean setDescription(String newDescription) {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
     	
 		boolean result = false;
 		if(mDescription == null || !mDescription.equals(newDescription))
@@ -273,7 +271,7 @@ public class Board extends Persistent implements Comparable<Board> {
     }
 
     public final Date getFirstSeenDate() {
-		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+		checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
         return mCreationDate;
     }
     
@@ -281,7 +279,7 @@ public class Board extends Persistent implements Comparable<Board> {
      * @return Returns true if at least one {@link SubscribedBoard} for this board exists, i.e. if we should download messages for this board.
      */
     public final boolean hasSubscriptions() {
-		checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+		checkedActivate(1); // boolean is stored in the row of the object, so 1 is enough
     	return mHasSubscriptions;
     }
     
@@ -293,7 +291,7 @@ public class Board extends Persistent implements Comparable<Board> {
      * {@link SubscribedBoard} object or create the first one. 
      */
 	protected final void setHasSubscriptions(boolean hasSubscriptions) {
-		checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+		checkedActivate(1); // boolean is stored in the row of the object, so 1 is enough
 		mHasSubscriptions = hasSubscriptions;
 	}
 
@@ -309,7 +307,7 @@ public class Board extends Persistent implements Comparable<Board> {
      * Does not check whether the {@link Board} object referenced by the message is equal to this {@link Board} object!
      */
     public final boolean contains(Message message) {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
     	
     	for(Board board : message.getBoards()) {
     		if(mName.equals(board.getName()))
@@ -324,7 +322,6 @@ public class Board extends Persistent implements Comparable<Board> {
      * These DownloadedMessageLink objects are used for querying the database for messages which belong to a certain board.
      * - Since a message can be posted to multiple boards, we need these helper objects for being able to do fast queries on the message lists of boards.
      */
-    // @IndexedClass // I can't think of any query which would need to get all DownloadedMessageLink objects.
     public static final class DownloadedMessageLink extends Persistent {
     	
     	@IndexedField
@@ -410,7 +407,7 @@ public class Board extends Persistent implements Comparable<Board> {
     	}
     	
     	public int getMessageIndex() {
-    		checkedActivate(1); // int is a db4o primitive type so 1 is enough
+    		checkedActivate(1); // int is stored in the row of the object, so 1 is enough
     		return mIndex;
     	}
     	
@@ -464,7 +461,7 @@ public class Board extends Persistent implements Comparable<Board> {
      * 	you do not store any message with it. This ensures that deleting the head message cannot cause it's index to be associated with a new, different message.
      */
 	protected final synchronized int takeFreeMessageIndexWithoutCommit() {
-		checkedActivate(1); // int is a db4o primitive type so 1 is enough
+		checkedActivate(1); // int is stored in the row of the object, so 1 is enough
 		int result = mNextFreeMessageIndex++;
 		storeWithoutCommit();
 		return result;
@@ -546,7 +543,7 @@ public class Board extends Persistent implements Comparable<Board> {
 
     @Override
     public String toString() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
     	return super.toString() + " with mName: " + mName;
     }
 }

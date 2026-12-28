@@ -26,7 +26,6 @@ import freenet.support.codeshortification.IfNull;
  * @author xor (xor@freenetproject.org)
  * 
  */
-// @IndexedClass // I can't think of any query which would need to get all PersistentTask objects.
 public abstract class PersistentTask extends Persistent {
 	
 	@IndexedField
@@ -57,7 +56,7 @@ public abstract class PersistentTask extends Persistent {
 	}
 
 	@Override public void databaseIntegrityTest() throws Exception {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		
 		IfNull.thenThrow(mID, "mID");
 		

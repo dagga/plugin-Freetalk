@@ -16,7 +16,6 @@ import plugins.Freetalk.util.CurrentTimeUTC;
  * fetch the message (list) again in the future. For example when the user installs a new version of the plugin we can fetch all messages(list)
  * again with failed XML parsing if the new version has fixed a bug in the XML parser.
  */
-// @IndexedClass // I can't think of any query which would need to get all FetchFailedMarker objects.
 public class FetchFailedMarker extends Persistent {
 	
 	public static enum Reason {
@@ -103,7 +102,7 @@ public class FetchFailedMarker extends Persistent {
 	 * NOT synchronized! Lock the MessageManager when working on FetchFailedMarker objects.
 	 */
 	public Date getDate() {
-		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+		checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
 		return mDate;
 	}
 
@@ -111,7 +110,7 @@ public class FetchFailedMarker extends Persistent {
 	 * NOT synchronized! Lock the MessageManager when working on FetchFailedMarker objects.
 	 */
 	public void setDate(Date newDate) {
-		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+		checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
 		mDate = newDate;
 	}
 	
@@ -119,7 +118,7 @@ public class FetchFailedMarker extends Persistent {
 	 * NOT synchronized! Lock the MessageManager when working on FetchFailedMarker objects.
 	 */
 	public int getNumberOfRetries() {
-		checkedActivate(1); // int is a db4o primitive type so 1 is enough
+		checkedActivate(1); // int is stored in the row of the object, so 1 is enough
 		return mNumberOfRetries;
 	}
 	
@@ -127,7 +126,7 @@ public class FetchFailedMarker extends Persistent {
 	 * NOT synchronized! Lock the MessageManager when working on FetchFailedMarker objects.
 	 */
 	public void incrementNumberOfRetries() {
-		checkedActivate(1); // int is a db4o primitive type so 1 is enough
+		checkedActivate(1); // int is stored in the row of the object, so 1 is enough
 		++mNumberOfRetries;
 	}
 	
@@ -135,7 +134,7 @@ public class FetchFailedMarker extends Persistent {
 	 * NOT synchronized! Lock the MessageManager when working on FetchFailedMarker objects.
 	 */
 	public Date getDateOfNextRetry() {
-		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+		checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
 		return mDateOfNextRetry;
 	}
 	
@@ -143,7 +142,7 @@ public class FetchFailedMarker extends Persistent {
 	 * NOT synchronized! Lock the MessageManager when working on FetchFailedMarker objects.
 	 */
 	public void setDateOfNextRetry(Date newDate) {
-		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+		checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
 		mDateOfNextRetry = newDate;
 		setAllowRetryNow(!mDateOfNextRetry.after(mDate));
 	}
@@ -159,12 +158,12 @@ public class FetchFailedMarker extends Persistent {
 	}
 
 	public boolean isRetryAllowedNow() {
-		checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+		checkedActivate(1); // boolean is stored in the row of the object, so 1 is enough
 		return mRetryAllowedNow;
 	}
 	
 	public void setAllowRetryNow(boolean allowRetryNow) {
-		checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+		checkedActivate(1); // boolean is stored in the row of the object, so 1 is enough
 		mRetryAllowedNow = allowRetryNow;
 	}
 
@@ -174,8 +173,7 @@ public class FetchFailedMarker extends Persistent {
 
 	@Override public void deleteWithoutCommit() {
 		super.deleteWithoutCommit(1);
-		// All members are db4o native types which we don't have to delete - 
-		// even mReason: Toad said that we do not have to delete enums on our own, db4o does the job.
+		// All members are stored in the row of this object, so they don't have to be deleted. Also mReason: An enum is stored as its name.
 	}
 
 	public Reason getReason() {

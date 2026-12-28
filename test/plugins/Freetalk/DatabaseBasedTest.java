@@ -36,8 +36,6 @@ import freenet.crypt.DummyRandomSource;
 @Ignore("Is abstract.")
 public abstract class DatabaseBasedTest extends TestCase {
 
-	private static final boolean USE_H2 = !"db4o".equals(System.getProperty("FT_test_database"));
-
 	protected Freetalk mFreetalk;
 
 	private String mDatabaseFilename;
@@ -51,7 +49,7 @@ public abstract class DatabaseBasedTest extends TestCase {
 	protected DummyRandomSource mRandom;
 
 	/**
-	 * @return Returns the filename of the database. This is the name of the current test function plus ".db4o".
+	 * @return Returns the filename of the database. It begins with the name of the current test function.
 	 */
 	public String getDatabaseFilename() {
 		return mDatabaseFilename;
@@ -59,20 +57,10 @@ public abstract class DatabaseBasedTest extends TestCase {
 
 	/**
 	 * Creates the Freetalk of the test, which opens the database, and creates the database if it does not exist. All instances which use
-	 * the database of the test are created here: Override this, and {@link #getDatabaseFiles()}, to run a test with a different
-	 * implementation of {@link Database}. The default one is {@link H2Database}, or db4o if the system property "FT_test_database" is "db4o".
+	 * the database of the test are created here: Override this to run a test with a different implementation of {@link Database}.
 	 */
 	protected Freetalk openFreetalk(String databaseFilename) {
-		return USE_H2 ? openFreetalkWithH2(databaseFilename) : new Freetalk(databaseFilename);
-	}
-
-	protected static final Freetalk openFreetalkWithH2(String databaseFilename) {
-		return new Freetalk(H2Database.open(new File(databaseFilename + H2Database.FILE_EXTENSION), PersistentClasses.CLASSES));
-	}
-
-	/** @return The files in which the database is stored: They must not exist before the test, and are deleted after it. */
-	protected File[] getDatabaseFiles() {
-		return new File[] { new File(getDatabaseFilename()), new File(getDatabaseFilename() + H2Database.FILE_EXTENSION) };
+		return new Freetalk(H2Database.open(new File(databaseFilename), PersistentClasses.CLASSES));
 	}
 
 	/**
@@ -87,13 +75,12 @@ public abstract class DatabaseBasedTest extends TestCase {
 		
 		// Use a fresh Random to not obey the seed when generating the filename to ensure re-running
 		// with the same seed will not cause collision with the file of the last run.
-		mDatabaseFilename = getName() + abs(new Random().nextLong()) + ".db4o";
+		mDatabaseFilename = getName() + abs(new Random().nextLong()) + H2Database.FILE_EXTENSION;
 		
-		for(File databaseFile : getDatabaseFiles()) {
-			if(databaseFile.exists())
-				throw new RuntimeException("Database file exists already: " + databaseFile);
-			databaseFile.deleteOnExit(); // Safeguard against tearDown() not being called.
-		}
+		final File databaseFile = new File(getDatabaseFilename());
+		if(databaseFile.exists())
+			throw new RuntimeException("Database file exists already: " + databaseFile);
+		databaseFile.deleteOnExit(); // Safeguard against tearDown() not being called.
 
 		mFreetalk = openFreetalk(getDatabaseFilename());
 		db = mFreetalk.getDatabase();
@@ -118,8 +105,7 @@ public abstract class DatabaseBasedTest extends TestCase {
 		
 		db.close();
 		db = null;
-		for(File databaseFile : getDatabaseFiles())
-			databaseFile.delete(); // Also done by Java's deleteOnExit() via setUp()
+		new File(getDatabaseFilename()).delete(); // Also done by Java's deleteOnExit() via setUp()
 	}
 
 	/**

@@ -9,6 +9,10 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   to start without the old data (#208).
   - Freetalk never changes or deletes `Freetalk.db4o`. Once you use 0.4 or later it is not needed anymore: You can delete it. It
     contains the private keys of your identities.
+- Freetalk does not contain the old database engine db4o anymore: `Freetalk.jar` has 3.5 MB instead of 4.8 MB. The database of 0.4
+  stays as it is (#208).
+- When the node starts, Freetalk does not wait for WebOfTrust anymore before it starts itself. Its pages are available earlier, and it
+  connects to WebOfTrust as soon as that is ready.
 - On a slow node, the message lists of an author who neither posted in the last 30 days nor published the index in WoT arrived one
   per 12 hours. Now the following lists are fetched as soon as one was found, up to 32 at a time.
 - A dot to the right of "Forums" in the menu of the node shows that there are unread messages in your boards.

@@ -8,7 +8,6 @@ import java.net.MalformedURLException;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.Identity;
 import plugins.Freetalk.Persistent;
-import plugins.Freetalk.Persistent.IndexedClass;
 import plugins.Freetalk.exceptions.InvalidParameterException;
 import freenet.keys.FreenetURI;
 import freenet.support.Base64;
@@ -28,7 +27,6 @@ import freenet.support.codeshortification.IfNull;
  * 
  * @author xor (xor@freenetproject.org)
  */
-@IndexedClass // TODO: Check whether we really need this index.
 public class WoTIdentity extends Persistent implements Identity {
 	
 	/* Attributes, stored in the database. */
@@ -85,7 +83,7 @@ public class WoTIdentity extends Persistent implements Identity {
 	
 	@Override
 	public void databaseIntegrityTest() throws Exception {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		
 		IfNull.thenThrow(mID, "mID");
 		IfNull.thenThrow(mRequestURI, "mRequestURI");
@@ -111,7 +109,7 @@ public class WoTIdentity extends Persistent implements Identity {
 	
 
 	@Override public String getID() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		return mID;
 	}
 	
@@ -131,7 +129,7 @@ public class WoTIdentity extends Persistent implements Identity {
 	}
 
 	@Override public FreenetURI getRequestURI() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		try {
 			return new FreenetURI(mRequestURI);
 		} catch (MalformedURLException e) {
@@ -140,12 +138,12 @@ public class WoTIdentity extends Persistent implements Identity {
 	}
 
 	@Override public String getNickname() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		return mNickname;
 	}
 
 	protected String getNickname(int maxLength) {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		if(mNickname.length() > maxLength) {
 			return mNickname.substring(0, maxLength) + "...";
 		}
@@ -157,7 +155,7 @@ public class WoTIdentity extends Persistent implements Identity {
 	}
 
 	@Override public String getFreetalkAddress() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		return mNickname + "@" + mID + "." + Freetalk.WOT_CONTEXT.toLowerCase();	
 	}
 	
@@ -183,7 +181,7 @@ public class WoTIdentity extends Persistent implements Identity {
 	}
 
 	public synchronized long getLastReceivedFromWoT() {
-		checkedActivate(1); // long is a db4o primitive type so 1 is enough
+		checkedActivate(1); // long is stored in the row of the object, so 1 is enough
 		return mLastReceivedFromWoT;
 	}
 	
@@ -198,7 +196,7 @@ public class WoTIdentity extends Persistent implements Identity {
 
 	/** @see #mMissingFromWoTSince */
 	public long getMissingFromWoTSince() {
-		checkedActivate(1); // long is a db4o primitive type so 1 is enough
+		checkedActivate(1); // long is stored in the row of the object, so 1 is enough
 		return mMissingFromWoTSince;
 	}
 	
@@ -261,8 +259,7 @@ public class WoTIdentity extends Persistent implements Identity {
 
 			// You have to take care to keep the list of stored objects synchronized with those being deleted in deleteWithoutCommit() !
 			
-			// No need to manually store the String members: It is a db4o primitive type and as such
-			// will be stored along with this object.
+			// No need to manually store the String members: They are stored in the row of this object.
 			
 			checkedStore();
 		}
@@ -276,8 +273,8 @@ public class WoTIdentity extends Persistent implements Identity {
 			// 1 is the maximal depth of all getter functions. You have to adjust this when introducing new member variables.
 			checkedActivate(this, 1);
 			
-			// No need to manually delete the String members: It is a db4o primitive type and as
-			// such will be deleted along with this object.
+			// No need to manually delete the String members: They are stored in the row of this object,
+			// and as such will be deleted along with it.
 			
 			checkedDelete();
 		}

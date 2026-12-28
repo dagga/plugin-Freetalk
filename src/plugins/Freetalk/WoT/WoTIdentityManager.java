@@ -849,7 +849,7 @@ public final class WoTIdentityManager extends IdentityManager
 	/**
 	 * Like {@link #getOwnIdentity(String)}, but without taking the lock of this identity manager: For the web interface, which needs
 	 * the own identity of the session on every page, also while a background task holds that lock for long, for example the
-	 * garbage collection of the identities. Still waits for the lock of db4o, which a commit holds for the time of one sync to disk.
+	 * garbage collection of the identities. Still waits for the lock of the database, which a commit holds for the time of one sync to disk.
 	 * 
 	 * As with {@link #getOwnIdentity(String)} once its lock is released, the identity may be deleted meanwhile: Callers which modify
 	 * it or store objects which reference it must get it again while holding the lock.
@@ -1608,7 +1608,7 @@ public final class WoTIdentityManager extends IdentityManager
 	 * 
 	 * Imports in batches, see {@link #importBatch(WoTScoreSnapshot, ArrayList, int, long, HashSet, int[])}: one transaction per batch instead
 	 * of one per identity. Each commit syncs the database file to the disk, which takes from 10 ms to more than 0.5 s, and holds the lock
-	 * of db4o meanwhile, which every page of the web interface needs many times. So importing 4,000 identities one by one took 6.5
+	 * of the database meanwhile, which every page of the web interface needs many times. So importing 4,000 identities one by one took 6.5
 	 * minutes on a test node, and its pages took 4 to 12 s meanwhile. Takes and frees the locks of this identity manager, of the task manager and of
 	 * the database for each batch, so other threads get them between the batches.
 	 * Package-private for the unit tests.

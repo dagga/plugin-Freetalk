@@ -69,7 +69,7 @@ public abstract class OwnMessage extends Message {
 	 * @return The CHK URI of the message.
 	 */
 	@Override public synchronized FreenetURI getFreenetURI() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		
 		if(mFreenetURI == null)
 			throw new RuntimeException("getFreenetURI() called on the not inserted message " + this);
@@ -81,20 +81,6 @@ public abstract class OwnMessage extends Message {
 		}
 	}
 	
-	// TODO: Remove the debug code if we are sure that db4o works
-	// FIXME: Given that mFreenetURI was changed to being a db4o primitive type from previously
-	// being of an arbitrary class unknown to db4o this test might not be reasonable anymore.
-	public synchronized boolean testFreenetURIisNull() {
-		checkedActivate(1);
-		
-		if(mFreenetURI != null) {
-			Logger.error(this, "Db4o bug: constrain(null).identity() did not work for " + this);
-			return false;
-		}
-		
-		return true;
-	}
-
 	/**
 	 * Set the message list at which this message is listed to the given one.
 	 * Stores this OwnMessage in the database without committing the transaction.
@@ -173,7 +159,7 @@ public abstract class OwnMessage extends Message {
     			return uri.toString();
     		
     		// We cannot use the getter for mFreenetURI here because it throws if the URI is null.
-    		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+    		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
     		if(mFreenetURI != null)
     			return mFreenetURI;
     		

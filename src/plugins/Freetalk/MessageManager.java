@@ -291,15 +291,7 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		Query q = db.query();
 		q.constrain(OwnMessage.class);
 		q.descend("mFreenetURI").constrain(null).identity();
-		int unsentCount = 0;
-		
-		for(OwnMessage m : new Persistent.InitializingObjectSet<OwnMessage>(mFreetalk, q)) {
-			// TODO: Remove this workaround for the db4o bug as soon as we are sure that it does not happen anymore.
-			if(!m.testFreenetURIisNull()) // Logs an error for us
-				continue;
-		
-			++unsentCount;
-		}
+		int unsentCount = q.execute().size();
 		
 		q = db.query();
 		q.constrain(OwnMessageList.class);
@@ -1900,7 +1892,7 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		final Query query = db.query();
 		query.constrain(OwnMessage.class);
 		query.descend("mFreenetURI").constrain(null).identity();
-		// TODO: Sort ascending by date if db4o is intelligent enough to evaluate the mFreenetURI constrain before sorting...
+		// TODO: Sort ascending by date.
 		return new Persistent.InitializingObjectSet<OwnMessage>(mFreetalk, query);
 
 	}

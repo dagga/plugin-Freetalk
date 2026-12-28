@@ -42,7 +42,7 @@ public final class WoTMessageRating extends MessageRating {
 
 	/**
 	 * True if {@link #mTrustToSet} must still be sent to WoT.
-	 * Ratings stored by Freetalk 0.1-RC5 and older do not have this field, db4o reads it as false: They changed the trust in WoT before
+	 * Ratings stored by Freetalk 0.1-RC5 and older did not have this field, so it is false: They changed the trust in WoT before
 	 * they were stored.
 	 */
 	private boolean mTrustChangePending;

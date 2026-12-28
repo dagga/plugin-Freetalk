@@ -33,7 +33,7 @@ import freenet.support.codeshortification.IfNull;
 // @IndexedField // I can't think of any query which would need to get all WoTMessageURI objects.
 public final class WoTMessageURI extends MessageURI implements Cloneable {
 
-	/** Actually is a {@link FreenetURI} - stored as String to ease storage inside db4o. */
+	/** Actually is a {@link FreenetURI} - stored as String, a type which the database supports. */
 	private String mFreenetURI;
 	private String mMessageID;
 
@@ -98,7 +98,7 @@ public final class WoTMessageURI extends MessageURI implements Cloneable {
 	
 	@Override
 	public void databaseIntegrityTest() throws Exception {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		
 		IfNull.thenThrow(mFreenetURI, "mFreenetURI");
 		IfNull.thenThrow(mMessageID, "mMessageID");
@@ -114,7 +114,7 @@ public final class WoTMessageURI extends MessageURI implements Cloneable {
 
 	@Override
 	public FreenetURI getFreenetURI() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		try {
 			return new FreenetURI(mFreenetURI);
 		} catch (MalformedURLException e) {
@@ -124,13 +124,13 @@ public final class WoTMessageURI extends MessageURI implements Cloneable {
 	
 	@Override
 	public String getMessageID() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		return mMessageID;
 	}
 	
 	@Override
 	public void throwIfAuthorDoesNotMatch(Identity newAuthor) {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		MessageID.construct(mMessageID).throwIfAuthorDoesNotMatch(newAuthor);
 	}
 	
@@ -150,7 +150,7 @@ public final class WoTMessageURI extends MessageURI implements Cloneable {
 	 */
 	@Override
 	public String toString() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		return mFreenetURI + "#" + MessageID.construct(mMessageID).getUUID();
 	}
 
@@ -159,8 +159,8 @@ public final class WoTMessageURI extends MessageURI implements Cloneable {
 		try {
 			checkedActivate(1);
 			
-			// No need to manually delete the String members: It is a db4o primitive type and as
-			// such will be deleted along with this object.
+			// No need to manually delete the String members: They are stored in the row of this object,
+			// and as such will be deleted along with it.
 			
 			checkedDelete();
 		}
@@ -176,8 +176,7 @@ public final class WoTMessageURI extends MessageURI implements Cloneable {
 			
 			// You have to take care to keep the list of stored objects synchronized with those being deleted in removeFrom() !
 			
-			// No need to manually store the String members: It is a db4o primitive type and as such
-			// will be stored along with this object.
+			// No need to manually store the String members: They are stored in the row of this object.
 			
 			checkedStore();
 		}

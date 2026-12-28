@@ -41,135 +41,12 @@ configurations {
 	testImplementation.extendsFrom junit
 }
 
-task updateDb4oGit(type: Exec) {
-	commandLine 'git', 'submodule', 'update', '--init'
-}
-
-// db4o is compiled from the git submodule with its package renamed from com.db4o to
-// plugins.Freetalk.db4o, and bundled in Freetalk.jar.
-// Why: The class loader of plugins asks the node first, and the freenet-ext.jar of the node
-// contains db4o as com.db4o. So with the original package Freetalk would not use the db4o of its
-// own JAR but share the one of the node with all other plugins which use db4o, e.g. Web of Trust.
-// db4o modifies static state without locking, e.g. in Db4o.newConfiguration(), and the node starts
-// plugins in parallel, so Freetalk or another plugin could fail to load. Under its own package
-// name the db4o of Freetalk.jar is only visible to Freetalk.
-// The package is renamed in the source code, which includes string literals such as the names of
-// classes which db4o loads by reflection.
-// The database file must keep the original names. It contains:
-// - Objects of some classes of db4o, e.g. com.db4o.ext.Db4oDatabase. Their names are mapped by an
-//   alias, see Freetalk.getNewDatabaseConfiguration().
-// - Fields named after the class of a translator or type handler, e.g. com.db4o.config.TCollection
-//   which stores the content of ArrayLists. The alias does not apply to field names, so db4o is
-//   changed below to name them as before. Otherwise the ArrayLists of existing databases would be
-//   read as empty.
-def db4oPackage = 'plugins.Freetalk.db4o'
-def relocatedDb4oSources = layout.buildDirectory.dir('db4o/src')
-tasks.register('relocateDb4oSources', Copy) {
-	dependsOn updateDb4oGit
-	from 'db4o-7.4/src'
-	include '*/**/*.java'
-	exclude '*/test/**'
-	into relocatedDb4oSources
-	includeEmptyDirs = false
-	eachFile { it.path = it.path.replace('/com/db4o/', "/${db4oPackage.replace('.', '/')}/") }
-	
-	// The names of fields, see above. In FieldMetadata and TypeHandlerAspect.
-	def fieldNames = [ 'translator.getClass().getName()', '_typeHandler.getClass().getName()' ]
-	def fieldNamesFound = [:]
-
-	// db4o stores an enum constant as an object with the fields of java.lang.Enum. When it opens
-	// the database it binds the stored objects to the constants of the enum, and reads the stored
-	// fields into the constants. The fields name and ordinal are final: Java 26 warns about changing
-	// them by reflection, a later Java will deny it, see JEP 500. And Enum.hash of Java >= 21 would
-	// get the value of a previous run. So db4o doesn't set the fields of java.lang.Enum anymore,
-	// the JVM has set them. The database format is unchanged.
-	// Java >= 16 also denies reading the private fields, unless it is started with "--add-opens".
-	// The wrapper.conf of nodes which were installed before 2022 doesn't contain that, and plugins
-	// cannot change it. So db4o gets the values from the public functions of the enum.
-	// All of this is in JdkField.
-	def isEnumField = 'field.getDeclaringClass() == Enum.class'
-	def enumChanges = [
-		'        Platform4.setAccessible(field);': // Reflection4 also contains it, but with tabs
-			"if(!($isEnumField)) Platform4.setAccessible(field);",
-		'return field.get(onObject);':
-			"if($isEnumField) return field.getName().equals(\"name\") ? ((Enum)onObject).name() : " +
-			"(Object)Integer.valueOf(field.getName().equals(\"ordinal\") ? ((Enum)onObject).ordinal() : 0); " +
-			"return field.get(onObject);",
-		'field.set(onObject, attribute);':
-			"if(!($isEnumField)) field.set(onObject, attribute);"
-	]
-	def enumChangesFound = [:]
-
-	doFirst {
-		fieldNames.each { fieldNamesFound[it] = 0 }
-		enumChanges.keySet().each { enumChangesFound[it] = 0 }
-	}
-	filter { line ->
-		line = line.replace('com.db4o', db4oPackage)
-		fieldNames.each { name ->
-			if(line.contains(name)) {
-				fieldNamesFound[name]++
-				line = line.replace(name, name + ".replace(\"${db4oPackage}.\", \"com.db4o.\")")
-			}
-		}
-		enumChanges.each { from, to ->
-			if(line.contains(from)) {
-				enumChangesFound[from]++
-				line = line.replace(from, to)
-			}
-		}
-		return line
-	}
-	doLast {
-		if(fieldNamesFound.values().any { it != 1 })
-			throw new GradleException("db4o changed, check renaming of fields: $fieldNamesFound")
-		if(enumChangesFound.values().any { it != 1 })
-			throw new GradleException("db4o changed, check JdkField: $enumChangesFound")
-	}
-}
-
-// db4o's own build script needs Ant, so we do what it does here on our own. See db4o-7.4/build.xml:
-// The source code consists of 3 parts. Each needs to be compiled separately because the later ones
-// replace some classes of the previous ones.
-def db4oParts = ['db4oj', 'db4ojdk1.2', 'db4ojdk5']
-// Don't use all outputs of the tasks, they also contain a cache file of Gradle's compiler.
-def db4oClasses = { part ->
-	tasks.named("compileDb4o_$part", JavaCompile).flatMap { it.destinationDirectory } }
-db4oParts.eachWithIndex { part, index ->
-	tasks.register("compileDb4o_$part", JavaCompile) {
-		dependsOn 'relocateDb4oSources'
-		source = fileTree(relocatedDb4oSources) { include "$part/**/*.java" }
-		classpath = files(db4oParts.take(index).collect(db4oClasses))
-		destinationDirectory = layout.buildDirectory.dir("db4o/classes/$part")
-		sourceCompatibility = targetCompatibility = 8 // It uses sun.nio.ch, which the compiler hides for Java >= 9.
-		options.compilerArgs += '-nowarn' // It's third-party code which we only rename.
-	}
-}
-
-task compileDb4o(type: Jar) {
-	archiveFileName = 'db4o.jar'
-	destinationDirectory = layout.buildDirectory.dir('db4o')
-	preserveFileTimestamps = false
-	reproducibleFileOrder = true
-	// If a class is part of multiple db4oParts the last one must win. The duplicatesStrategy makes
-	// the first one win, so pass them in reverse order.
-	from db4oParts.reverse().collect(db4oClasses)
-	duplicatesStrategy = "exclude"
-}
-
-dependencies {
-	compileOnly files(compileDb4o)
-	// At runtime the tests get db4o from the testJar, which contains the jar.
-	testCompileOnly files(compileDb4o)
-}
-
-// The H2 database engine, which will replace db4o, see
-// https://github.com/dagga/plugin-Freetalk/issues/81
+// The H2 database engine, see https://github.com/dagga/plugin-Freetalk/issues/81
 // Do not use an older version: They lost or mixed up rows if the node was killed while it wrote.
 // Tests of that have to be repeated before the version is changed, see the issue.
 //
-// Unlike db4o its package is not renamed: The class loader of plugins asks the node first, but fred
-// does not contain H2, so Freetalk gets the H2 of its own JAR, which other plugins don't see.
+// Its package is not renamed: The class loader of plugins asks the node first, but fred does not
+// contain H2, so Freetalk gets the H2 of its own JAR, which other plugins don't see.
 // If fred ever bundles H2 the package has to be renamed as well.
 configurations { h2 }
 dependencies {
@@ -261,21 +138,19 @@ tasks.create("testJar", Jar) // TODO: Performance: Use register() once my Gradle
 		// https://stackoverflow.com/questions/24724383/add-resources-config-files-to-your-jar-using-gradle
 		from(sourceSets.main.java.srcDirs) { include 'plugins/Freetalk/l10n/*.l10n' }
 		from(sourceSets.main.java.srcDirs) { include 'plugins/Freetalk/ui/web/css/*.css' }
-		from zipTree(compileDb4o.archiveFile)
 		from zipTree(bundleH2.archiveFile)
 		from('licenses') { into 'licenses' }
 		
-		// Code which uses com.db4o by mistake would compile against the freenet-ext.jar of fred and
-		// share its db4o with other plugins, see compileDb4o, so fail the build if a class uses it.
+		// Freetalk does not use db4o anymore, but code which uses it by mistake would compile: The
+		// freenet-ext.jar of fred contains it. So fail the build if a class uses it.
 		doLast {
 			def zip = new java.util.zip.ZipFile(archiveFile.get().asFile)
 			try {
-				def classesUsingCom = Collections.list(zip.entries()).findAll { entry ->
+				def classesUsingDb4o = Collections.list(zip.entries()).findAll { entry ->
 					entry.name.endsWith('.class') && new String(
 						zip.getInputStream(entry).bytes, 'ISO-8859-1').contains('com/db4o/') }
-				if(classesUsingCom)
-					throw new GradleException("Classes use com.db4o instead of $db4oPackage: " +
-						classesUsingCom*.name)
+				if(classesUsingDb4o)
+					throw new GradleException("Classes use the db4o of fred: " + classesUsingDb4o*.name)
 			} finally {
 				zip.close()
 			}
@@ -304,7 +179,6 @@ test {
 	
 	scanForTestClasses = false
 	include '**/*Test.class'
-	exclude 'plugins/Freetalk/db4o/**'
 	
 	// TODO: Enable once my distribution ships a more recent Gradle which supports this.
 	// failFast = true
@@ -314,9 +188,9 @@ test {
 	if(JavaVersion.current().getMajorVersion().toInteger() < 17)
 		jvmArgs '--illegal-access=deny'
 	
-	// db4o sets the stored fields by reflection. Java 26 warns if that changes a final field, a
-	// later Java will deny it, see JEP 500. Deny it in the tests already, so PersistentFieldsTest
-	// notices if a stored field is final: db4o ignores the exception, so the field stays empty.
+	// The database sets the stored fields by reflection. Java 26 warns if that changes a final field,
+	// a later Java will deny it, see JEP 500. Deny it in the tests already, so PersistentFieldsTest
+	// notices if a stored field is final.
 	if(JavaVersion.current().getMajorVersion().toInteger() >= 26)
 		jvmArgs '--illegal-final-field-mutation=deny'
 	
@@ -325,9 +199,7 @@ test {
 	forkEvery = 1 // One VM per test, for safety and probably needed for maxParallelForks to work
 	systemProperties += [
 		"is_FT_unit_test": "true",
-		"FT_test_jar": testJar.archivePath,
-		// Use "-PtestDatabase=db4o" to run the tests with Db4oDatabase, see class DatabaseBasedTest.
-		"FT_test_database": findProperty('testDatabase') ?: 'h2'
+		"FT_test_jar": testJar.archivePath
 	]
 	workingDir = "${buildDir}/tmp/testsWorkingDir"
 	doFirst { delete workingDir ; mkdir workingDir }
@@ -356,8 +228,4 @@ test {
 clean {
 	[ 'build-test', 'test-coverage', 'dist' ].each { // Beyond defaults also delete Ant's output
 		delete "${projectDir}/" + it }
-	
-	// Output of the Ant script of db4o, which build.xml uses.
-	[ 'db4o.jar', 'build', 'build-db4oj', 'build-db4ojdk1.2', 'build-db4ojdk5' ].each {
-		delete "${projectDir}/db4o-7.4/" + it }
 }

@@ -39,7 +39,6 @@ import freenet.support.Logger;
  * This means that objects of class MessageList can be activated to a depth of only 1 when querying them from the database.
  * All methods automatically activate the object to any needed higher depth.
  */
-// @IndexedClass // I can't think of any query which would need to get all MessageList objects.
 public abstract class MessageList extends Persistent implements Iterable<MessageList.MessageReference> {
 	
 	public static transient final int MAX_MESSAGES_PER_MESSAGELIST = 256;
@@ -167,7 +166,6 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 	 * objects which belong to a certain board - which is necessary because we only want to download messages from boards to which the
 	 * user is actually subscribed.
 	 */
-	// @IndexedClass // I can't think of any query which would need to get all MessageReference objects.
 	@IndexedField(names = {"mCreationDate"})
 	public static class MessageReference extends Persistent {
 		
@@ -176,7 +174,7 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 		@IndexedField
 		private String mMessageID;
 		
-		/** Actually is a {@link FreenetURI} - stored as String to ease storage inside db4o. */
+		/** Actually is a {@link FreenetURI} - stored as String, a type which the database supports. */
 		@IndexedField
 		private String mFreenetURI;
 		
@@ -266,8 +264,8 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 				// We cannot throwIfNotStored because MessageReference objects are usually created within the same transaction of creating the MessageList
 				//DBUtil.throwIfNotStored(db, mMessageList);
 				
-				// No need to manually store the String and Date fields: They are db4o primitive
-				// types and as such will be stored along with this object.
+				// No need to manually store the String and Date fields: They are stored in the row
+				// of this object.
 				
 				checkedStore();
 			}
@@ -280,8 +278,8 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 			try {
 				checkedActivate(1);
 				
-				// No need to manually delete the String and Date fields: They are db4o primitive
-				// types and as such will be deleted along with this object.
+				// No need to manually delete the String and Date fields: They are stored in the row
+				// of this object, and as such will be deleted along with it.
 				
 				checkedDelete();
 			}
@@ -291,12 +289,12 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 		}
 		
 		public String getMessageID() {
-			checkedActivate(1); // String is a db4o primitive type so 1 is enough
+			checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 			return mMessageID;
 		}
 		
 		public FreenetURI getURI() {
-			checkedActivate(1); // String is a db4o primitive type so 1 is enough
+			checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 			try {
 				return new FreenetURI(mFreenetURI);
 			} catch (MalformedURLException e) {
@@ -311,12 +309,12 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 		}
 		
 		public Date getDate() {
-			checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+			checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
 			return mDate;
 		}
 		
 		public synchronized boolean wasMessageDownloaded() {
-			checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+			checkedActivate(1); // boolean is stored in the row of the object, so 1 is enough
 			return mWasDownloaded;
 		}
 		
@@ -324,7 +322,7 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 		 * Marks the MessageReference as downloaded and stores the change in the database, without committing the transaction.
 		 */
 		public synchronized void setMessageWasDownloadedFlag() {
-			checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+			checkedActivate(1); // boolean is stored in the row of the object, so 1 is enough
 			
 			// TODO: Figure out why this happens sometimes.
 			// assert(mWasDownloaded == false);
@@ -335,7 +333,7 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 		 * Marks the MessageReference as not downloaded and stores the change in the database, without committing the transaction.
 		 */
 		public synchronized void clearMessageWasDownloadedFlag() {
-			checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+			checkedActivate(1); // boolean is stored in the row of the object, so 1 is enough
 			
 			// TODO: Figure out why this happens sometimes.
 			// assert(mWasDownloaded == true);
@@ -395,7 +393,7 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 		}
 
 		public String getMessageListID() {
-			checkedActivate(1); // String is a db4o primitive type so 1 is enough
+			checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 			return mMessageListID;
 		}
 		
@@ -620,7 +618,6 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 			
 			
 			// Then we delete our list of MessageReferences before we delete each of it's MessageReferences 
-			// - less work of db4o, it does not have to null all the pointers to them.
 			checkedActivate(mMessages, 2);
 			MessageReference[] messages = mMessages.toArray(new MessageReference[mMessages.size()]);
 			mMessages.clear(); // I don't know why I'm doing this but it seems better to me - it makes clear that we delete the MessageReference objects on our own.
@@ -650,7 +647,7 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 				ref.deleteWithoutCommit();
 			}
 			
-			// We delete this at last because each MessageReference object had a pointer to it - less work for db4o, it doesn't have to null them all
+			// We delete this at last because each MessageReference object had a pointer to it
 			checkedDelete();
 		}
 		catch(RuntimeException e) {
@@ -659,7 +656,7 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 	}
 	
 	public String getID() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		return mID;
 	}
 	
@@ -688,7 +685,7 @@ public abstract class MessageList extends Persistent implements Iterable<Message
 	}
 	
 	public long getIndex() {
-		checkedActivate(1); // long is a db4o primitive type so 1 is enough
+		checkedActivate(1); // long is stored in the row of the object, so 1 is enough
 		return mIndex;
 	}
 	

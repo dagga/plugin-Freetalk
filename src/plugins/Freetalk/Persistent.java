@@ -24,13 +24,12 @@ import freenet.support.Logger;
  * It provides common functions which are needed for storing, updating, retrieving and deleting objects.<br /><br />
  *
  * The fields which are stored in the database, i.e. which are neither static nor transient, must
- * not be final, also in the subclasses and in the classes of the objects which they store: db4o
- * sets them by reflection when it reads an object from the database, and when it deactivates one.
- * Java 26 warns about reflection which changes a final field, and a later Java version will deny
- * it, see JEP 500 "Prepare to Make Final Mean Final". db4o ignores the exception which Java then
- * throws, so the fields would silently stay null or 0. Fields which the code never changes after
- * construction are thus final in the code only by convention. The database format does not depend
- * on the modifiers of a field. See PersistentFieldsTest.
+ * not be final, also in the subclasses: The database sets them by reflection when it reads an
+ * object. Java 26 warns about reflection which changes a final field, and a later Java version will
+ * deny it, see JEP 500 "Prepare to Make Final Mean Final". Objects with such a field could not be
+ * read then. Fields which the code never changes after construction are thus final in the code only
+ * by convention. The database format does not depend on the modifiers of a field. See
+ * PersistentFieldsTest.
  *
  * @author xor (xor@freenetproject.org)
  */
@@ -81,7 +80,7 @@ public abstract class Persistent {
 	 * If you want to make a field of a parent class indexed only via adding this annotation in the child class, add this annotation to the child class
 	 * as a class-annotation and set the "name" parameter of the annotation to the name of the field.
 	 * 
-	 * If a class has indexed fields you MUST add it to the list of persistent classes in {@link Freetalk.openDatabase} 
+	 * All persistent classes must be in the list of {@link PersistentClasses}.
 	 */
 	@Target( {ElementType.FIELD, ElementType.TYPE} )
 	@Retention( RetentionPolicy.RUNTIME )
@@ -89,12 +88,6 @@ public abstract class Persistent {
 		String[] names() default {""};
 	}
 
-	/**
-	 * This annotation should be added to all Persistent classes which the database should be configured to generate an index on.
-	 * If a class is indexed you MUST add it to the list of persistent classes in {@link Freetalk.openDatabase} 
-	 */
-	public @interface IndexedClass { }
-	
 	public void databaseModificationHook() {
 		databaseModificationHook(mFreetalk, mDB);
 	}
@@ -119,16 +112,6 @@ public abstract class Persistent {
 	public final void initializeTransient(final Freetalk myFreetalk) {
 		mFreetalk = myFreetalk;
 		mDB = mFreetalk.getDatabase();
-	}
-	
-	/**
-	 * @deprecated Only for being used when dealing with objects which are from a different object container than the database which
-	 * 				{@link Freetalk.getDatabase()} would return.
-	 */
-	@Deprecated
-	public final void initializeTransient(final Freetalk myFreetalk, final Database myDatabase) {
-		mFreetalk = myFreetalk;
-		mDB = myDatabase;
 	}
 	
 	/** @return What the database has to know about this object, for example its ID. Only to be used by the implementation of {@link Database}. */
@@ -402,13 +385,12 @@ public abstract class Persistent {
 	 * This date is stored in the database so it is constant for a given persistent object.
 	 */
 	public final Date getCreationDate() {
-		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+		checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
 		return mCreationDate;
 	}
 	
 	/**
 	 * Returns the java object ID and the database object ID of this Persistent object.
-	 * Notice: The database object ID can change between restarts if we defragment the database.
 	 */
 	@Override
 	public String toString() {

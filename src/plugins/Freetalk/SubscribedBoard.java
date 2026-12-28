@@ -8,7 +8,6 @@ import java.util.Random;
 import java.util.Set;
 
 import plugins.Freetalk.Message.MessageID;
-import plugins.Freetalk.Persistent.IndexedClass;
 import plugins.Freetalk.exceptions.DuplicateMessageException;
 import plugins.Freetalk.exceptions.InvalidParameterException;
 import plugins.Freetalk.exceptions.MessageNotFetchedException;
@@ -18,8 +17,6 @@ import plugins.Freetalk.exceptions.NotFetchedFromWoTYetException;
 import plugins.Freetalk.database.Database;
 import plugins.Freetalk.database.ObjectSet;
 import plugins.Freetalk.database.Query;
-import plugins.Freetalk.db4o.ext.StoredClass;
-import plugins.Freetalk.db4o.ext.StoredField;
 
 import plugins.Freetalk.util.CurrentTimeUTC;
 import freenet.support.Logger;
@@ -30,7 +27,6 @@ import freenet.support.codeshortification.IfNull;
  * A SubscribedBoard is a {@link Board} which only stores messages which the subscriber (a {@link OwnIdentity}) wants to read,
  * according to the implementation of {@link OwnIdentity.wantsMessagesFrom}.
  */
-@IndexedClass
 public final class SubscribedBoard extends Board {
 
 	private OwnIdentity mSubscriber;
@@ -40,17 +36,10 @@ public final class SubscribedBoard extends Board {
 	/**
 	 * The description which the subscriber has specified for this Board. Null if he has not specified any.
 	 * 
-	 * Up to database format version 3 this field was named {@link #LEGACY_DESCRIPTION_FIELD} and
-	 * shadowed the field of the same name of {@link Board}: A db4o query which descends into it was
-	 * ambiguous. See {@link #configureDatabase(plugins.Freetalk.db4o.config.Configuration)}.
+	 * Not named mDescription: {@link Board} has a field of that name. A query for it would be ambiguous, so the database refuses classes
+	 * which have two fields of the same name.
 	 */
 	private String mSubscriberDescription = null;
-	
-	/** Name of {@link #mSubscriberDescription} up to database format version 3. */
-	static final String LEGACY_DESCRIPTION_FIELD = "mDescription";
-	
-	/** Current name of {@link #mSubscriberDescription}. */
-	static final String DESCRIPTION_FIELD = "mSubscriberDescription";
 	
 	/**
 	 * Index of the latest message which this board has pulled from it's parent board. 
@@ -169,69 +158,8 @@ public final class SubscribedBoard extends Board {
 	}
 
     public synchronized String getDescription() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
         return mSubscriberDescription != null ? mSubscriberDescription : super.getDescription(getSubscriber());
-    }
-    
-    /**
-     * Makes db4o rename the field {@link #LEGACY_DESCRIPTION_FIELD} of the stored class to
-     * {@link #DESCRIPTION_FIELD} when opening a database of format version 3 or older. db4o
-     * renames it in the class metadata of the database, so the values are kept, and stores the
-     * rename in the database to do it only once. It does nothing if the database has no
-     * SubscribedBoard yet, or if the stored class has a field {@link #DESCRIPTION_FIELD} already:
-     * The database must be opened without detectSchemaChanges for the rename to happen, see
-     * Freetalk.renameDatabaseFields().
-     * 
-     * The rename cannot be undone by an older Freetalk, which would see the descriptions as null:
-     * {@link Freetalk#DATABASE_FORMAT_VERSION} was increased to 4 so it refuses the database.
-     */
-    static void configureDatabase(final plugins.Freetalk.db4o.config.Configuration cfg) {
-        cfg.objectClass(SubscribedBoard.class).objectField(LEGACY_DESCRIPTION_FIELD)
-            .rename(DESCRIPTION_FIELD);
-    }
-    
-    /**
-     * Upgrade of the database from format version 3 to 4, to be called after the database was
-     * opened with {@link #configureDatabase(plugins.Freetalk.db4o.config.Configuration)}.
-     * 
-     * Normally db4o has renamed the field already and there is nothing to do. If the stored class
-     * still has a field {@link #LEGACY_DESCRIPTION_FIELD}, because db4o could not rename it, its
-     * values are copied to {@link #mSubscriberDescription} where that is null.
-     * 
-     * Does not commit.
-     * 
-     * @return The number of copied descriptions.
-     */
-    static int upgradeDatabaseFormat3WithoutCommit(final Freetalk freetalk,
-            final Db4oDatabase db) {
-        final StoredClass storedClass = db.getContainer().storedClass(SubscribedBoard.class);
-        if(storedClass == null)
-            return 0; // No SubscribedBoard was ever stored.
-        
-        StoredField legacyField = null;
-        for(StoredField field : storedClass.getStoredFields()) { // Only the fields of this class
-            if(field.getName().equals(LEGACY_DESCRIPTION_FIELD))
-                legacyField = field;
-        }
-        if(legacyField == null)
-            return 0;
-        
-        Logger.warning(SubscribedBoard.class, "The field " + LEGACY_DESCRIPTION_FIELD
-            + " of SubscribedBoard was not renamed, copying its values.");
-        
-        int copied = 0;
-        final Query q = db.query();
-        q.constrain(SubscribedBoard.class);
-        for(SubscribedBoard board : new Persistent.InitializingObjectSet<SubscribedBoard>(freetalk, q)) {
-            board.checkedActivate(1);
-            final Object legacyDescription = legacyField.get(board);
-            if(legacyDescription instanceof String && board.mSubscriberDescription == null) {
-                board.mSubscriberDescription = (String)legacyDescription;
-                board.storeWithoutCommit();
-                ++copied;
-            }
-        }
-        return copied;
     }
     
     /**
@@ -1087,11 +1015,6 @@ public final class SubscribedBoard extends Board {
     	int count = 0;
     	
     	for(final BoardMessageLink ref : getAllExpiredWantedMessages(now)) {
-    		if(ref.getNextWantedCheckDate() == null) {
-    			Logger.warning(this, "Db4o bug: constrain(null).identity().not() did not work.");
-    			continue;
-    		}
-    		
     		Message message;
     		
     		try {
@@ -1276,7 +1199,6 @@ public final class SubscribedBoard extends Board {
 		return new Persistent.InitializingObjectSet<BoardReplyLink>(mFreetalk, q);
     }
 
-    // @IndexedClass // I can't think of any query which would need to get all UnwantedMessageLink objects.
     public static final class UnwantedMessageLink extends Persistent {
     	
     	// TODO: Instead of periodic retrying, implement event subscription in the WoT plugin... 
@@ -1325,7 +1247,7 @@ public final class SubscribedBoard extends Board {
     	
     	@Override
     	public void databaseIntegrityTest() throws Exception {
-    		checkedActivate(1); // Date/String are db4o primitive types so 1 is enough
+    		checkedActivate(1); // Date/String are stored in the row of the object, so 1 is enough
     		
     		IfNull.thenThrow(mBoard, "mBoard");
     		IfNull.thenThrow(mMessage, "mMessage");
@@ -1404,7 +1326,7 @@ public final class SubscribedBoard extends Board {
 		}
 
 		private Date computeNextCheckDate() {
-			checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+			checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
 			if(mNumberOfRetries >=  MAXIMAL_RETRY_DELAY_AT_RETRY_COUNT)
 				return new Date(mLastRetryDate.getTime() + MAXIMAL_RETRY_DELAY);
 			
@@ -1421,13 +1343,12 @@ public final class SubscribedBoard extends Board {
     	}
 
 		@Override public String toString() {
-			checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+			checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
     		return super.toString() + " with mBoard: (" + getBoard() + "); mMessage: (" + getMessage() + "); mAuthor: (" + getAuthor() +  "); mNumberOfRetries: " + mNumberOfRetries + 
     			"; mLastRetry: " + mLastRetryDate + "; mNextRetry: " + mNextRetryDate;
     	}
     }
 
-    // @IndexedClass // I can't think of any query which would need to get all BoardMessageLink objects.
     public static abstract class BoardMessageLink extends Persistent {
     	
     	@IndexedField
@@ -1527,7 +1448,7 @@ public final class SubscribedBoard extends Board {
 		}
 		
 		private void countWantedCheck(Date now) {
-			checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+			checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
 			++mNumberOfWantedChecks;
 			mLastWantedCheckDate = now;
 			
@@ -1562,7 +1483,7 @@ public final class SubscribedBoard extends Board {
     	}
 
 		@Override public void databaseIntegrityTest() throws Exception {
-			checkedActivate(1); // Date/String are db4o primitive types so 1 is enough
+			checkedActivate(1); // Date/String are stored in the row of the object, so 1 is enough
 			
 			IfNull.thenThrow(mBoard, "mBoard");
 			IfNull.thenThrow(mAuthorID, "mAuthorID");
@@ -1644,17 +1565,17 @@ public final class SubscribedBoard extends Board {
 		}
 		
         public final String getAuthorID() {
-			checkedActivate(1); // String is a db4o primitive type so 1 is enough
+			checkedActivate(1); // String is stored in the row of the object, so 1 is enough
         	return mAuthorID;
         }
 		
         public final String getThreadID() {
-			checkedActivate(1); // String is a db4o primitive type so 1 is enough
+			checkedActivate(1); // String is stored in the row of the object, so 1 is enough
         	return mThreadID;
         }
         
         public final String getMessageID() {
-			checkedActivate(1); // String is a db4o primitive type so 1 is enough
+			checkedActivate(1); // String is stored in the row of the object, so 1 is enough
         	return mMessageID;
         }
     	
@@ -1675,7 +1596,7 @@ public final class SubscribedBoard extends Board {
 			if(myMessage == null)
 				throw new NullPointerException();
 			
-			checkedActivate(1); // Date/String are db4o primitive types so 1 is enough
+			checkedActivate(1); // Date/String are stored in the row of the object, so 1 is enough
 			
 			if(!mMessageID.equals(myMessage.getID()))
 				throw new IllegalArgumentException("mMessageID==" + mMessageID + " but new message ID == " + myMessage.getID());
@@ -1713,7 +1634,7 @@ public final class SubscribedBoard extends Board {
 		}
 		
 		public final String getMessageTitle() {
-			checkedActivate(1); // String is a db4o primitive type so 1 is enough
+			checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 			return mTitle;
 		}
 		
@@ -1726,12 +1647,12 @@ public final class SubscribedBoard extends Board {
 		}
         
         public final Date getMessageDate() {
-			checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+			checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
         	return mDate;
         }
         
     	protected void setMessageDate(Date date) {
-			checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+			checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
 			
     		if(date.after(mDate))
     			throw new RuntimeException("Increasing the date guess does not make sense");
@@ -1743,12 +1664,12 @@ public final class SubscribedBoard extends Board {
          * This index number is needed for NNTP and for synchronization with client-applications: They can check whether they have all messages by querying
          * for the highest available index number. */
         public final int getIndex() {
-			checkedActivate(1); // int is a db4o primitive type so 1 is enough
+			checkedActivate(1); // int is stored in the row of the object, so 1 is enough
         	return mIndex;
         }
         
 		public final boolean wasRead() {
-			checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+			checkedActivate(1); // boolean is stored in the row of the object, so 1 is enough
 			return mWasRead;
 		}
 		
@@ -1847,7 +1768,7 @@ public final class SubscribedBoard extends Board {
     	public void databaseIntegrityTest() throws Exception {
     		super.databaseIntegrityTest();
     		
-			checkedActivate(1); // String is a db4o primitive type so 1 is enough
+			checkedActivate(1); // String is stored in the row of the object, so 1 is enough
     		
     		try {
 	    		if(getMessage().isThread())
@@ -1967,7 +1888,7 @@ public final class SubscribedBoard extends Board {
     		
     		final Date newDate = newMessage.getDate();
     		
-			checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+			checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
 			
     		if(mMessage == null) {
     			// The thread has not been downloaded, we adjust its date to be the date of the first reply
@@ -1987,7 +1908,7 @@ public final class SubscribedBoard extends Board {
 
     		// TODO: Put this in a function "computeLastReplyDate"....
     		
-			checkedActivate(1); // String/Date are db4o primitive types so 1 is enough
+			checkedActivate(1); // String/Date are stored in the row of the object, so 1 is enough
 
     		final ObjectSet<BoardReplyLink> replies = getBoard().getAllThreadReplies(mThreadID, true);
 
@@ -2036,7 +1957,7 @@ public final class SubscribedBoard extends Board {
 		}
 		
 		public Date getLastReplyDate() {
-			checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+			checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
 			return mLastReplyDate;
 		}
 
@@ -2069,7 +1990,7 @@ public final class SubscribedBoard extends Board {
 		
 		/**
 		 * Stores only the links whose state changes, and commits only if one changed: The thread page calls it at each view, and a commit
-		 * with changes syncs the database to the disk while holding the lock of db4o, which every page needs.
+		 * with changes syncs the database to the disk while holding the lock of the database, which every page needs.
 		 */
 		private void changeThreadAndRepliesReadStateAndCommit(boolean newReadState) {
 			checkedActivate(1);

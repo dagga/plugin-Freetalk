@@ -43,7 +43,7 @@ import freenet.keys.InsertableClientSSK;
  * Tests what the rest of Freetalk relies on when it uses a {@link Database}. There is a subclass for each implementation, which chooses it
  * with {@link #openFreetalk(String)}.
  *
- * Only contains behaviour which each implementation must have: What db4o does beyond that, for example how it sorts null, is not tested.
+ * Only contains behaviour which each implementation must have: What one does beyond that, for example how it sorts null, is not tested.
  *
  * The objects are of the classes which Freetalk stores, since an implementation may only support these.
  */
@@ -599,7 +599,7 @@ public abstract class DatabaseContractTest extends DatabaseBasedTest {
 		assertResult(query(BoardMessageLink.class, "mBoard", board), link);
 	}
 
-	/** An exception is allowed too: db4o throws. But it must not be the same as null. */
+	/** An exception is allowed too. But it must not be the same as null. */
 	public void testReferenceConstraintOfNotStoredObjectMatchesNothing() {
 		final WoTIdentity deleted = newIdentity("deleted");
 		storeAll(deleted, newStatistics(deleted), newStatistics(null));
@@ -669,7 +669,7 @@ public abstract class DatabaseContractTest extends DatabaseBasedTest {
 
 	/**
 	 * The order of {@link String#compareTo(String)}, without a language: Characters such as "-" are not ignored, upper case is before lower
-	 * case. Only tested for ASCII, db4o uses a strange order for the other characters.
+	 * case. Only tested for ASCII.
 	 */
 	public void testSortByString() throws Exception {
 		final String[] names = { "", "eng", "eng.10", "eng.9", "eng.B", "eng.a", "eng.a b", "eng.a-c", "eng.a.b", "eng.a_a", "eng.ab", "eng.b" };
@@ -834,7 +834,7 @@ public abstract class DatabaseContractTest extends DatabaseBasedTest {
 			result.next();
 			fail();
 		} catch(RuntimeException e) {
-			// Expected. db4o does not throw NoSuchElementException.
+			// Expected
 		}
 
 		final Iterator<Board> iterator = result.iterator();
@@ -984,7 +984,7 @@ public abstract class DatabaseContractTest extends DatabaseBasedTest {
 		assertEquals(id, db.getID(board));
 
 		db.delete(board);
-		commit(); // db4o keeps the ID until then
+		commit(); // An implementation may keep the ID until then
 		assertEquals(0, db.getID(board));
 	}
 
@@ -1224,7 +1224,7 @@ public abstract class DatabaseContractTest extends DatabaseBasedTest {
 	/**
 	 * The database keeps the time, not the object: Changing the date afterwards has no effect on what is stored.
 	 *
-	 * Not tested with a query of an {@link Persistent.IndexedField}: db4o does not find the object anymore then. No code changes a date.
+	 * Not tested with a query of an {@link Persistent.IndexedField}, the interface does not promise it. No code changes a date.
 	 */
 	public void testDateIsCopied() throws Exception {
 		final Date date = new Date(5000);
@@ -1416,8 +1416,8 @@ public abstract class DatabaseContractTest extends DatabaseBasedTest {
 	/**
 	 * Usually Freetalk sets the references to null before.
 	 *
-	 * Before the commit it is undefined whether queries still find the reference: With db4o this depends on whether the deleted object had
-	 * been committed.
+	 * Before the commit it is undefined whether queries still find the reference: This may depend on whether the deleted
+	 * object had been committed.
 	 */
 	public void testReferenceToDeletedObjectIsNull() throws Exception {
 		final WoTIdentity a = newIdentity("a");

@@ -42,15 +42,14 @@ import plugins.Freetalk.util.MimeType;
 import freenet.keys.FreenetURI;
 
 /**
- * Tests that the fields which db4o stores are not final, and that their values are read back from
- * the database: db4o sets the fields by reflection when it reads an object. Java 26 warns when
- * reflection changes a final field, and a later Java will deny it, see JEP 500 "Prepare to Make
- * Final Mean Final" and {@link Persistent}. db4o ignores the exception which Java throws then, so
- * the fields would stay null.
+ * Tests that the fields which the database stores are not final, and that their values are read back
+ * from it: It sets the fields by reflection when it reads an object. Java 26 warns when reflection
+ * changes a final field, and a later Java will deny it, see JEP 500 "Prepare to Make Final Mean
+ * Final" and {@link Persistent}.
  *
  * The values of all fields of all stored objects are compared before and after reopening the
  * database. On Java >= 26 the build runs the tests with --illegal-final-field-mutation=deny, so
- * there this also fails if db4o would change a final field.
+ * there this also fails if the database would change a final field.
  */
 public final class PersistentFieldsTest extends DatabaseBasedTest {
 
@@ -150,7 +149,7 @@ public final class PersistentFieldsTest extends DatabaseBasedTest {
 		return (WoTMessage)mMessageManager.get(message.getID());
 	}
 
-	/** Stores at least one object of each class which had final fields which db4o stores. */
+	/** Stores at least one object of each class which had final fields which are stored. */
 	private void storeObjects() throws Exception {
 		final List<Message.Attachment> attachments = new ArrayList<Message.Attachment>(1);
 		attachments.add(new Message.Attachment(new FreenetURI(
@@ -239,7 +238,7 @@ public final class PersistentFieldsTest extends DatabaseBasedTest {
 	}
 
 	/** @return The value as a String which is equal after reopening the database. Objects which
-	 *     db4o stores with an ID, except collections, are represented by their ID. */
+	 *     the database stores with an ID are represented by their ID. */
 	private String value(Object value) {
 		if(value == null)
 			return "null";
@@ -269,7 +268,7 @@ public final class PersistentFieldsTest extends DatabaseBasedTest {
 		return value.getClass().getSimpleName() + " " + value;
 	}
 
-	/** @return The fields of the class which db4o stores: Those which are neither static nor
+	/** @return The fields of the class which are stored: Those which are neither static nor
 	 *     transient. */
 	private static List<Field> storedFields(Class<?> c) {
 		final List<Field> result = new ArrayList<Field>();
@@ -291,8 +290,7 @@ public final class PersistentFieldsTest extends DatabaseBasedTest {
 		try {
 			for(ZipEntry entry : Collections.list(jar.entries())) {
 				final String name = entry.getName();
-				if(!name.startsWith("plugins/Freetalk/") || name.startsWith("plugins/Freetalk/db4o/")
-						|| !name.endsWith(".class"))
+				if(!name.startsWith("plugins/Freetalk/") || !name.endsWith(".class"))
 					continue;
 				final Class<?> c = Class.forName(
 					name.substring(0, name.length() - ".class".length()).replace('/', '.'),

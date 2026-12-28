@@ -8,10 +8,6 @@ import plugins.Freetalk.database.h2.H2Database;
 /** Runs the tests of the interface {@link plugins.Freetalk.database.Database} with {@link H2Database}. */
 public final class H2DatabaseContractTest extends DatabaseContractTest {
 
-	@Override protected Freetalk openFreetalk(String databaseFilename) {
-		return openFreetalkWithH2(databaseFilename);
-	}
-
 	public void testDatabaseIsH2() {
 		assertTrue(db instanceof H2Database);
 	}

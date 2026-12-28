@@ -21,7 +21,6 @@ import plugins.Freetalk.MessageList.MessageReference;
 import plugins.Freetalk.MessageListFetcher;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.Persistent;
-import plugins.Freetalk.Persistent.IndexedClass;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 
 import plugins.Freetalk.database.Database;
@@ -218,12 +217,12 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		
 		@Override
 		public void databaseIntegrityTest() throws Exception {
-			checkedActivate(1); // String is a db4o primitive type so 1 is enough
+			checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 			IfNull.thenThrow(mIdentityID, "mIdentityID");
 		}
 		
 		protected String getIdentityID() {
-			checkedActivate(1); // String is a db4o primitive type so 1 is enough
+			checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 			return mIdentityID;
 		}
 
@@ -237,7 +236,6 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 
 	}
 	
-	@IndexedClass
 	public static final class StartFetchCommand extends FetcherCommand {
 
 		/** Only for the database, which sets the fields. */
@@ -253,7 +251,6 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		
 	}
 	
-	@IndexedClass
 	public static final class AbortFetchCommand extends FetcherCommand {
 
 		/** Only for the database, which sets the fields. */
@@ -265,7 +262,6 @@ public final class WoTNewMessageListFetcher implements MessageListFetcher, USKRe
 		
 	}
 	
-	@IndexedClass
 	public static final class UpdateEditionHintCommand extends FetcherCommand {
 
 		/** Only for the database, which sets the fields. */

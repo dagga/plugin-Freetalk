@@ -152,7 +152,7 @@ public abstract class OwnMessageList extends MessageList {
 	 * Stores this OwnMessageList in the database without committing the transaction.
 	 */
 	public synchronized void beginOfInsert() {
-		checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+		checkedActivate(1); // boolean is stored in the row of the object, so 1 is enough
 		mIsBeingInserted = true;
 		storeWithoutCommit();
 	}
@@ -161,7 +161,7 @@ public abstract class OwnMessageList extends MessageList {
 	 * Stores this OwnMessageList in the database without committing the transaction.
 	 */
 	public synchronized void cancelInsert() {
-		checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+		checkedActivate(1); // boolean is stored in the row of the object, so 1 is enough
 		if(mWasInserted)
 			throw new RuntimeException("The OwnMessageList was already inserted.");
 		
@@ -170,7 +170,7 @@ public abstract class OwnMessageList extends MessageList {
 	}
 	
 	public synchronized boolean wasInserted() {
-		checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+		checkedActivate(1); // boolean is stored in the row of the object, so 1 is enough
 		return mWasInserted;
 	}
 
@@ -178,7 +178,7 @@ public abstract class OwnMessageList extends MessageList {
 	 * Stores this OwnMessageList in the database without committing the transaction.
 	 */
 	public synchronized void markAsInserted() {
-		checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+		checkedActivate(1); // boolean is stored in the row of the object, so 1 is enough
 		
 		if(mIsBeingInserted == false)
 			throw new RuntimeException("Trying to mark a MessageList as 'inserted' which was not marked as 'being inserted': This MUST NOT happen:" +

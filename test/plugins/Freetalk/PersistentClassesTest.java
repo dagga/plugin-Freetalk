@@ -23,7 +23,7 @@ public final class PersistentClassesTest extends TestCase {
 		try {
 			for(ZipEntry entry : Collections.list(jar.entries())) {
 				final String name = entry.getName();
-				if(!name.startsWith("plugins/Freetalk/") || name.startsWith("plugins/Freetalk/db4o/") || !name.endsWith(".class"))
+				if(!name.startsWith("plugins/Freetalk/") || !name.endsWith(".class"))
 					continue;
 				final Class<?> c = Class.forName(name.substring(0, name.length() - ".class".length()).replace('/', '.'), false,
 					getClass().getClassLoader());

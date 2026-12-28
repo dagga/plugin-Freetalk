@@ -21,7 +21,6 @@ import freenet.support.Logger;
  * 
  * @author xor (xor@freenetproject.org)
  */
-//@IndexedClass // I can't think of any query which would need to get all MessageRating objects.
 public abstract class MessageRating extends Persistent {
 	
 	/**

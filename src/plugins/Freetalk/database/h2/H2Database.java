@@ -31,7 +31,6 @@ import org.h2.engine.Constants;
 import plugins.Freetalk.Persistent;
 import plugins.Freetalk.database.Database;
 import plugins.Freetalk.database.DatabaseListener;
-import plugins.Freetalk.database.ObjectSet;
 import plugins.Freetalk.database.Query;
 import freenet.support.Logger;
 
@@ -107,9 +106,6 @@ public final class H2Database implements Database {
 
 	/** The first ID which must not be used before getting the next value of {@link #ID_SEQUENCE}. */
 	private long mEndOfIDs = 0;
-
-	/** Null, except while {@link #copyFrom(Database)} is running. */
-	private Database mCopySource = null;
 
 	private boolean mClosed = false;
 
@@ -502,84 +498,6 @@ public final class H2Database implements Database {
 		return mClosed;
 	}
 
-	/**
-	 * Copies all objects of another database into this one, which must be empty. The objects keep their IDs. Then opens the file again and
-	 * compares its content with the other database.
-	 *
-	 * @return The number of objects.
-	 * @throws RuntimeException If the content of the databases is different, or if the copy failed for another reason. This database must not
-	 * be used then.
-	 */
-	public synchronized int copyFrom(Database source) {
-		final Query query = source.query();
-		query.constrain(Persistent.class);
-		final ObjectSet<Persistent> objects = query.execute();
-
-		mCopySource = source;
-		try {
-			long lastID = 0;
-			for(Persistent object : objects) {
-				final ClassMapping mapping = getMapping(object.getClass());
-				executeUpdate(mapping.mInsertSQL, getRowForCopy(source, mapping, object));
-				lastID = Math.max(lastID, source.getID(object));
-			}
-
-			// This also commits.
-			final Statement statement = mConnection.createStatement();
-			try {
-				statement.execute("ALTER SEQUENCE \"" + ID_SEQUENCE + "\" RESTART WITH " + (lastID + 1));
-			} finally {
-				statement.close();
-			}
-			mConnection.commit();
-			forceToDisk();
-
-			mConnection.close();
-			connect();
-			long copiedObjects = 0;
-			for(Table table : mTables)
-				copiedObjects += getSize(table);
-			if(copiedObjects != objects.size())
-				throw new DatabaseException("The copy has " + copiedObjects + " objects instead of " + objects.size());
-			for(Persistent object : objects) {
-				final ClassMapping mapping = getMapping(object.getClass());
-				final Object[] expected = getRowForCopy(source, mapping, object);
-				final Object[] actual = readRow(mapping, source.getID(object));
-				for(int i = 0; i < actual.length; ++i) {
-					if(!Column.isSameSQL(expected[i], actual[i]))
-						throw new DatabaseException("The copy is different: " + mapping.mName + " " + source.getID(object) + " " + mapping.mColumns.get(i).mFieldName);
-				}
-			}
-		} catch(SQLException e) {
-			throw new DatabaseException(e);
-		} finally {
-			mCopySource = null;
-		}
-		return objects.size();
-	}
-
-	/** @return The number of objects in the table. */
-	private long getSize(Table table) throws SQLException {
-		final ResultSet row = executeQuery("SELECT COUNT(*) FROM \"" + table.mName + '"');
-		try {
-			row.next();
-			return row.getLong(1);
-		} finally {
-			row.close();
-		}
-	}
-
-	private Object[] getRowForCopy(Database source, ClassMapping mapping, Persistent object) {
-		source.activate(object, 1);
-		for(Column column : mapping.mColumns) {
-			// Collections are separate objects in db4o. 3 is needed for the content of a HashMap.
-			final Object value = column.get(object);
-			if(value instanceof Collection || value instanceof Map)
-				source.activate(value, 3);
-		}
-		return getRow(mapping, object, source.getID(object));
-	}
-
 	@Override public void addListener(DatabaseListener listener) {
 		mListeners.add(listener);
 	}
@@ -643,9 +561,6 @@ public final class H2Database implements Database {
 
 	/** @return The value for the column of a field which refers to the given object. Stores the object if it is not stored yet. */
 	synchronized long getIDForReference(Object object) {
-		if(mCopySource != null)
-			return mCopySource.getID(object);
-
 		final Persistent persistent = (Persistent)object;
 		if(getState(persistent) == null)
 			storePersistent(persistent);

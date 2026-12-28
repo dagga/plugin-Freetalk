@@ -5,8 +5,6 @@ package plugins.Freetalk;
 
 import java.util.HashMap;
 
-import plugins.Freetalk.Persistent.IndexedClass;
-
 import plugins.Freetalk.database.Database;
 import plugins.Freetalk.database.ObjectSet;
 import plugins.Freetalk.database.Query;
@@ -24,7 +22,6 @@ import freenet.support.codeshortification.IfNull;
  * @author xor (xor@freenetproject.org)
  * @author Julien Cornuwel (batosai@freenetproject.org)
  */
-@IndexedClass
 public final class Configuration extends Persistent {
 
 	/**
@@ -62,7 +59,6 @@ public final class Configuration extends Persistent {
 
 	/**
 	 * The database format version of this Freetalk-database.
-	 * Stored in a primitive integer field to ensure that db4o does not lose it - I've observed the HashMaps to be null suddenly sometimes :(
 	 */
 	private int mDatabaseFormatVersion;
 	
@@ -182,32 +178,6 @@ public final class Configuration extends Persistent {
 		mDatabaseFormatVersion = newVersion;
 	}
 	
-	/**
-	 * Warning: This function is not synchronized, use it only in single threaded mode.
-	 * 
-	 * For being used to obtain the database version of a database which is a different one than the database which {@link Freetalk.getDatabase()} would return.
-	 * 
-	 * @return The Freetalk database format version of the given database. -1 if there is no Configuration stored in it or multiple configurations exist.
-	 */
-	@SuppressWarnings("deprecation")
-	protected static int peekDatabaseFormatVersion(Freetalk myFreetalk, Database myDatabase) {
-		final Query query = myDatabase.query();
-		query.constrain(Configuration.class);
-		final ObjectSet<Configuration> result = query.execute();
-		
-		switch(result.size()) {
-			case 1: {
-				final Configuration config = (Configuration)result.next();
-				config.initializeTransient(myFreetalk, myDatabase);
-				// For the HashMaps to stay alive we need to activate to full depth.
-				config.checkedActivate(4);
-				return config.getDatabaseFormatVersion();
-			}
-			default:
-				return -1;
-		}
-	}
-
 	/**
 	 * Sets a String configuration parameter. You have to call storeAndCommit to write it to disk.
 	 * 

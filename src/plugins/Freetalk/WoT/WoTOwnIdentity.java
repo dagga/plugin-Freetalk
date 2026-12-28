@@ -8,7 +8,6 @@ import java.util.Arrays;
 
 import plugins.Freetalk.Identity;
 import plugins.Freetalk.OwnIdentity;
-import plugins.Freetalk.Persistent.IndexedClass;
 import plugins.Freetalk.exceptions.NotInTrustTreeException;
 import plugins.Freetalk.exceptions.NotTrustedException;
 import freenet.keys.FreenetURI;
@@ -25,7 +24,6 @@ import freenet.support.codeshortification.IfNull;
  * 
  * @author xor (xor@freenetproject.org)
  */
-@IndexedClass
 public final class WoTOwnIdentity extends WoTIdentity implements OwnIdentity {
 	
 	/* Attributes, stored in the database. */
@@ -77,7 +75,7 @@ public final class WoTOwnIdentity extends WoTIdentity implements OwnIdentity {
 
 
 	@Override public FreenetURI getInsertURI() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		try {
 			return new FreenetURI(mInsertURI);
 		} catch (MalformedURLException e) {
@@ -169,8 +167,7 @@ public final class WoTOwnIdentity extends WoTIdentity implements OwnIdentity {
 			
 			// You have to take care to keep the list of stored objects synchronized with those being deleted in deleteWithoutCommit() !
 			
-			// No need to manually store the String members: It is a db4o primitive type and as such
-			// will be stored along with this object.
+			// No need to manually store the String members: They are stored in the row of this object.
 			
 			checkedStore();
 		}
@@ -181,8 +178,8 @@ public final class WoTOwnIdentity extends WoTIdentity implements OwnIdentity {
 
 	@Override protected void deleteWithoutCommit() {	
 		try {
-			// No need to manually delete the String members: It is a db4o primitive type and as
-			// such will be deleted along with this object.
+			// No need to manually delete the String members: They are stored in the row of this object,
+			// and as such will be deleted along with it.
 			
 			// super.deleteWithoutCommit() does the following already so there is no need to do it here:
 			// // 1 is the maximal depth of all getter functions. You have to adjust this when introducing new member variables.

@@ -10,7 +10,6 @@ import java.lang.reflect.Type;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -78,15 +77,6 @@ abstract class Column {
 	/** @return True if {@link #activateValue(H2Database, Object, int)} does something. */
 	boolean hasReferences() {
 		return false;
-	}
-
-	/** @return True if a value which {@link #read(ResultSet, int)} returned is the same as the one which {@link #toSQL(H2Database, Object)} returned. */
-	static boolean isSameSQL(Object expected, Object actual) {
-		if(expected instanceof Object[] && actual instanceof Object[])
-			return Arrays.equals((Object[])expected, (Object[])actual);
-		if(expected instanceof Number && actual instanceof Number) // JDBC returns an Integer for a Byte
-			return ((Number)expected).longValue() == ((Number)actual).longValue();
-		return expected == null ? actual == null : expected.equals(actual);
 	}
 
 	final Object get(Persistent object) {

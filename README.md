@@ -141,7 +141,7 @@ FT JAR as output, e.g. for the following [debugging](#debugging) section.
 Running the unit tests is also done by that, or by Eclipse's own UI for running tests, especially to
 debug failing tests with its debugger.
 
-**Notice**: Should Eclipse show errors about missing JARs such as `db4o.jar` and say they prevent it
+**Notice**: Should Eclipse show errors about missing JARs such as `freenet.jar` and say they prevent it
 from building: Notice that the JARs likely have in fact been created by the fred/FT Gradle
 builders on the filesystem already, so you can fix Eclipse to notice them by:
 1. `Right click the project / Gradle / Refresh Gradle Project`.

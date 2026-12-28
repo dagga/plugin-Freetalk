@@ -40,7 +40,6 @@ import freenet.support.codeshortification.IfNotEquals;
  * @author xor (xor@freenetproject.org)
  * @author saces
  */
-// @IndexedClass // I can't think of any query which would need to get all Message objects.
 @IndexedField(names = {"mCreationDate"})
 public abstract class Message extends Persistent {
 
@@ -67,7 +66,7 @@ public abstract class Message extends Persistent {
 
 	/**
 	 * The physical URI of the message. Null until the message was inserted and the URI is known.
-	 * Actually is a {@link FreenetURI} - stored as String to ease storage inside db4o.
+	 * Actually is a {@link FreenetURI} - stored as String, a type which the database supports.
 	 * Not final because for OwnMessages it is set after the Message was inserted. */
 	protected String mFreenetURI;
 
@@ -129,7 +128,7 @@ public abstract class Message extends Persistent {
 	public static class Attachment extends Persistent {
 		private Message mMessage;
 		
-		/** Actually is a {@link FreenetURI} - stored as String to ease storage inside db4o. */
+		/** Actually is a {@link FreenetURI} - stored as String, a type which the database supports. */
 		private String mFreenetURI;
 		
 		/**
@@ -219,7 +218,7 @@ public abstract class Message extends Persistent {
 		
 		
 		public FreenetURI getURI() {
-			checkedActivate(1); // String is a db4o primitive type so 1 is enough
+			checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 			try {
 				return new FreenetURI(mFreenetURI);
 			} catch (MalformedURLException e) {
@@ -228,12 +227,12 @@ public abstract class Message extends Persistent {
 		}
 
 		public String getFilename() {
-			checkedActivate(1); // String is a db4o primitive type so 1 is enough
+			checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 			return mFilename;
 		}
 		
 		public MimeType getMIMEType() {
-			checkedActivate(1); // String is a db4o primitive type so 1 is enough
+			checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 			try {
 				return new MimeType(mMIMEType);
 			} catch(MimeTypeParseException e) {
@@ -242,14 +241,14 @@ public abstract class Message extends Persistent {
 		}
 		
 		public long getSize() {
-			checkedActivate(1); // long is a db4o primitive type so 1 is enough
+			checkedActivate(1); // long is stored in the row of the object, so 1 is enough
 			return mSize;
 		}
 		
 		@Override
 		protected void storeWithoutCommit() {
-			// This class only stores members of its own which are db4o primitive types so we don't
-			// need to manually deal with storing/deleting them and can use the super implementation.
+			// The members which only belong to this class are stored in its row, so we don't need to
+			// manually deal with storing/deleting them and can use the super implementation.
 			// (mMessage is not subject to that as an Attachment can only exist while its message
 			// exists, i.e. storage of the Message is handled by outside code.)
 			super.storeWithoutCommit();
@@ -669,7 +668,7 @@ public abstract class Message extends Persistent {
 	 * Gets the FreenetURI where this message is actually stored, i.e. the CHK URI of the message.
 	 */
 	protected FreenetURI getFreenetURI() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		assert(mFreenetURI != null);
 		
 		try {
@@ -680,7 +679,7 @@ public abstract class Message extends Persistent {
 	}
 
 	public final String getID() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		return mID; // Is final.
 	}
 
@@ -726,7 +725,7 @@ public abstract class Message extends Persistent {
 	 * @throws NoSuchMessageException If the message is a thread itself.
 	 */
 	public final synchronized String getThreadID() throws NoSuchMessageException {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 
 		if(mThreadID == null)
 			throw new NoSuchMessageException();
@@ -764,7 +763,7 @@ public abstract class Message extends Persistent {
 	}
 
 	public final String getParentID() throws NoSuchMessageException {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 
 		if(mParentID == null)
 			throw new NoSuchMessageException();
@@ -839,7 +838,7 @@ public abstract class Message extends Persistent {
 	 * Get the title of the message.
 	 */
 	public final String getTitle() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		assert(mTitle != null);
 
 		return mTitle;
@@ -849,7 +848,7 @@ public abstract class Message extends Persistent {
 	 * Get the date when the message was written in <strong>UTC time</strong>.
 	 */
 	public final Date getDate() {
-		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+		checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
 		assert(mDate != null);
 
 		return mDate;
@@ -859,7 +858,7 @@ public abstract class Message extends Persistent {
 	 * Get the date when the message was fetched by Freetalk.
 	 */
 	public final Date getFetchDate() {
-		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+		checkedActivate(1); // Date is stored in the row of the object, so 1 is enough
 		assert(mCreationDate != null);
 
 		return mCreationDate;
@@ -869,7 +868,7 @@ public abstract class Message extends Persistent {
 	 * Get the text of the message.
 	 */
 	public final String getText() {
-		checkedActivate(1); // String is a db4o primitive type so 1 is enough
+		checkedActivate(1); // String is stored in the row of the object, so 1 is enough
 		assert(mText != null);
 
 		return mText;
@@ -974,7 +973,7 @@ public abstract class Message extends Persistent {
 	 *
 	 */
 	protected final synchronized boolean wasLinkedIn() {
-		checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+		checkedActivate(1); // boolean is stored in the row of the object, so 1 is enough
 		return mWasLinkedIn;
 	}
 
@@ -983,7 +982,7 @@ public abstract class Message extends Persistent {
 	 * For an explanation of this flag please read the documentation of {@link wasLinkedIn}.
 	 */
 	protected final synchronized void setLinkedIn(boolean wasLinkedIn) {
-		checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+		checkedActivate(1); // boolean is stored in the row of the object, so 1 is enough
 		mWasLinkedIn = wasLinkedIn;
 	}
 
@@ -1189,8 +1188,8 @@ public abstract class Message extends Persistent {
 				mURI.storeWithoutCommit();
 			}
 			
-			// No need to manually store mFreenetURI: It is a db4o primitive type and as such will
-			// be stored along with this object.
+			// No need to manually store mFreenetURI: It is a String, which is stored in the row of
+			// this object.
 			
 			if(mThreadURI != null) {
 				mThreadURI.initializeTransient(mFreetalk);
@@ -1200,8 +1199,8 @@ public abstract class Message extends Persistent {
 				mParentURI.initializeTransient(mFreetalk);
 				mParentURI.storeWithoutCommit();
 			}
-			// db.store(mBoards); /* Not stored because it is a primitive for db4o */
-			// db.store(mDate); /* Not stored because it is a primitive for db4o */
+			// No need to manually store mDate, and the references to the boards in mBoards: They are
+			// stored in the row of this object, too.
 			
 			if(mParent != null)
 				throwIfNotStored(mParent);
@@ -1216,7 +1215,8 @@ public abstract class Message extends Persistent {
 				}
 			}
 			
-			// db.store(mAttachments); /* Not stored because it is a primitive for db4o */
+			// No need to manually store mAttachments itself: The references are stored in the row of
+			// this object.
 			
 			checkedStore();
 		}
@@ -1240,8 +1240,8 @@ public abstract class Message extends Persistent {
 				mThreadURI.deleteWithoutCommit();
 			}
 			
-			// No need to delete mFreenetURI: Strings are a db4o primitive type and as such will be
-			// deleted along with this object.
+			// No need to delete mFreenetURI: Strings are stored in the row of this object, and as
+			// such will be deleted along with it.
 				
 			if(mURI != null) {
 				mURI.initializeTransient(mFreetalk);

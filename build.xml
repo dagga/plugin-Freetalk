@@ -25,7 +25,7 @@
 	<!-- Optional, only needed if using "ant -Dtest.coverage=true"                              -->
 	<property name="cobertura.location" value="/usr/share/java/cobertura.jar"/>
 	<!-- Minimum Java version of Freetalk. It is higher than the one of fred, because current versions
-	     of H2, which will replace db4o, need it. -->
+	     of the database engine H2 need it. -->
 	<property name="source-version" value="11"/>
 	<property name="target-version" value="11"/>
 	<!-- To allow you to restart your debug node after recompiling without manually reloading
@@ -37,10 +37,6 @@
 	<!-- Configuration which you should probably leave as is!                                    -->
 	<!-- ======================================================================================= -->
 	
-	<!-- Git submodule directory of the db4o source code. Will be compiled automatically! -->
-	<property name="db4o-submodule.location" location="db4o-7.4"/>
-	<!-- JAR which the Ant builder of db4o produces. -->
-	<property name="db4o.location" location="${db4o-submodule.location}/db4o.jar"/>
 	<!-- The H2 database engine. Use the same version and SHA-256 as build.gradle, see there.
 	     Is downloaded if the file does not exist. -->
 	<property name="h2.version" value="2.6.260"/>
@@ -60,11 +56,7 @@
 	<available file="${cobertura.location}" property="cobertura.present"/>
 	<property name="test.coverage" unless:set="${test.coverage}" if:true="${cobertura.present}" value="true"/>
 	
-	<!-- Libraries whose classes are to be bundled in our own JAR. -->
-	<path id="submodules.path">
-		<pathelement location="${db4o.location}"/>
-	</path>
-	<!-- Not in submodules.path because we do not bundle all files of it. -->
+	<!-- Library whose classes are to be bundled in our own JAR. -->
 	<path id="h2.path">
 		<pathelement location="${h2.location}"/>
 	</path>
@@ -135,48 +127,6 @@
 		</and>
 	</condition>
 
-	<target name="get-submodules" description="Downloads the git submodules required by Freetalk">
-		<echo>Downloading db4o git submodule if it doesn't exist already...</echo>
-		<exec executable="git">
-			<arg line="submodule update --init"/>
-		</exec>
-	</target>
-
-	<target name="db4o" depends="get-submodules" description="Compiles the database submodule">
-		<echo>Compiling db4o submodule...</echo>
-		<!-- db4o is compiled with its package renamed from com.db4o to plugins.Freetalk.db4o, see
-		     build.gradle for why and for the renaming of field names. -->
-		<property name="db4o-relocated-src.location" location="${db4o-submodule.location}/build/src"/>
-		<copy todir="${db4o-relocated-src.location}">
-			<fileset dir="${db4o-submodule.location}/src" includes="*/**/*.java" excludes="*/test/**"/>
-			<regexpmapper from="^(.*)/com/db4o/(.*)$$" to="\1/plugins/Freetalk/db4o/\2"
-				handledirsep="true"/>
-			<filterchain>
-				<replacestring from="com.db4o" to="plugins.Freetalk.db4o"/>
-				<replacestring from="translator.getClass().getName()"
-					to='translator.getClass().getName().replace("plugins.Freetalk.db4o.", "com.db4o.")'/>
-				<replacestring from="_typeHandler.getClass().getName()"
-					to='_typeHandler.getClass().getName().replace("plugins.Freetalk.db4o.", "com.db4o.")'/>
-				<!-- Do not access the private fields of java.lang.Enum, see build.gradle. -->
-				<replacestring from="        Platform4.setAccessible(field);"
-					to="if(field.getDeclaringClass() != Enum.class) Platform4.setAccessible(field);"/>
-				<replacestring from="return field.get(onObject);"
-					to='if(field.getDeclaringClass() == Enum.class) return field.getName().equals("name") ? ((Enum)onObject).name() : (Object)Integer.valueOf(field.getName().equals("ordinal") ? ((Enum)onObject).ordinal() : 0); return field.get(onObject);'/>
-				<replacestring from="field.set(onObject, attribute);"
-					to="if(field.getDeclaringClass() != Enum.class) field.set(onObject, attribute);"/>
-			</filterchain>
-		</copy>
-		<ant dir="${db4o-submodule.location}" inheritAll="false" useNativeBasedir="true">
-			<property name="src" location="${db4o-relocated-src.location}"/>
-			<!-- db4o's default is the parent directory of the relocated source code, and it makes a
-			     JAR of all of it. -->
-			<property name="build" location="${db4o-submodule.location}/build/classes"/>
-			<!-- Not ours: db4o uses sun.nio.ch, which the compiler hides for Java >= 9. -->
-			<property name="javac.source.version" value="8"/>
-			<property name="javac.target.version" value="8"/>
-		</ant>
-	</target>
-
 	<target name="get-h2" description="Downloads the H2 database engine and checks its SHA-256">
 		<dirname property="h2.directory" file="${h2.location}"/>
 		<mkdir dir="${h2.directory}"/>
@@ -187,12 +137,6 @@
 		<fail message="Wrong SHA-256 of ${h2.location}">
 			<condition><not><equals arg1="${h2.isGenuine}" arg2="true"/></not></condition>
 		</fail>
-	</target>
-
-	<target name="clean-db4o" depends="get-submodules" description="Cleans the database submodule">
-		<echo>Cleaning db4o submodule...</echo>
-		<ant dir="${db4o-submodule.location}" target="clean" inheritAll="false"
-			useNativeBasedir="true"/>
 	</target>
 
 	<target name="print-libs">
@@ -219,7 +163,7 @@
 	</target>
 
 	<!-- ================================================== -->
-	<target name="compile" depends="print-libs, db4o, get-h2, mkdir">
+	<target name="compile" depends="print-libs, get-h2, mkdir">
 		<!-- Create the time stamp -->
 		<tstamp/>
 
@@ -234,7 +178,6 @@
 		<!-- Force compile of Version.java in case compile of ${src} didn't trigger it -->
 		<javac srcdir="${build}" destdir="${build}" debug="on" optimize="on" source="${source-version}" target="${target-version}">
 			<classpath>
-				<path refid="submodules.path"/>
 				<path refid="h2.path"/>
 				<path refid="libraries.classpath"/>
 			</classpath>
@@ -243,7 +186,6 @@
 		
 		<javac srcdir="src/" destdir="${build}" debug="on" optimize="on" source="${source-version}" target="${target-version}">
 			<classpath>
-				<path refid="submodules.path"/>
 				<path refid="h2.path"/>
 				<path refid="libraries.classpath"/>
 			</classpath>
@@ -265,7 +207,6 @@
 				source="${source-version}" target="${target-version}">
 			
 			<classpath>
-				<path refid="submodules.path"/>
 				<path refid="h2.path"/>
 				<path refid="libraries.classpath"/>
 				<pathelement path="${build}"/>
@@ -291,7 +232,6 @@
 		
 		<cobertura-instrument datafile="${build-test-coverage}/cobertura.ser">
 			<auxClasspath>
-				<path refid="submodules.path"/>
 				<path refid="h2.path"/>
 				<path refid="libraries.classpath"/>
 			</auxClasspath>
@@ -313,9 +253,6 @@
 				<include name="*.txt"/> <!-- Include the GPL -->
 			</fileset>
 			<fileset dir="${build-test}/classes/"/> <!-- Separate directory to exclude the JAR -->
-			<zipfileset>
-				<path refid="submodules.path"/>
-			</zipfileset>
 			<zipfileset src="${h2.location}" excludes="META-INF/**"/> <!-- See build.gradle -->
 			<fileset dir="." includes="licenses/**"/>
 		</jar>
@@ -349,7 +286,6 @@
 			<batchtest unless="test.class" skipNonTests="yes">
 				<zipfileset src="${build-test-jar}">
 					<include name="**/*Test.class"/>
-					<exclude name="plugins/Freetalk/db4o/**"/>
 				</zipfileset>
 			</batchtest>
 			
@@ -381,16 +317,13 @@
 				<include name="*.txt"/> <!-- Include the GPL -->
 			</fileset>
 			<fileset dir="${build}/"/>
-			<zipfileset>
-				<path refid="submodules.path"/>
-			</zipfileset>
 			<zipfileset src="${h2.location}" excludes="META-INF/**"/> <!-- See build.gradle -->
 			<fileset dir="." includes="licenses/**"/>
 		</jar>
 	</target>
 
 	<!-- ================================================== -->
-	<target name="clean" depends="clean-db4o" description="Delete class files and docs dir and the plugin file in plugins/ of your debug node..">
+	<target name="clean" description="Delete class files and docs dir and the plugin file in plugins/ of your debug node..">
 		<delete dir="${build}"/>
 		<delete dir="${build-test}"/>
 		<delete dir="${build-test-coverage}"/>

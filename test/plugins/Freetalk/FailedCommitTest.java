@@ -13,10 +13,6 @@ import freenet.keys.FreenetURI;
 /** After a commit failed, for example because the disk was full, Freetalk must continue to work with what was committed before. */
 public final class FailedCommitTest extends DatabaseBasedTest {
 
-	@Override protected Freetalk openFreetalk(String databaseFilename) {
-		return openFreetalkWithH2(databaseFilename);
-	}
-
 	/** Closes the database like H2 does it if it cannot write. Everything fails until the next rollback. */
 	private void breakDatabase() throws Exception {
 		final Field connection = H2Database.class.getDeclaredField("mConnection");

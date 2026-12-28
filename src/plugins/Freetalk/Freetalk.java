@@ -70,24 +70,16 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	
 	/**
 	 * Part of the name by which the node loads WoT: The name of the official plugin, or the file
-	 * name of WoT's JAR, or its URL. Used by {@link #waitForWoTStartup()}. */
+	 * name of WoT's JAR, or its URL. Used by {@link #isWoTLoadedOrStarting()}. */
 	private static final String WOT_PLUGIN_FILENAME = "WebOfTrust";
-	
-	/**
-	 * Maximal time for which {@link #waitForWoTStartup()} waits. Opening the database of WoT can
-	 * include its defragmentation, which may take a while on large databases. */
-	private static final long WOT_STARTUP_MAX_WAIT = 10 * 60 * 1000;
-	
-	private static final long WOT_STARTUP_POLL_DELAY = 500;
 	public static final String WOT_PLUGIN_URI = "/WebOfTrust";
 	public static final String WOT_CONTEXT = PLUGIN_TITLE;
 	public static final String DATABASE_FILENAME = PLUGIN_TITLE + H2Database.FILE_EXTENSION;
 	/** The database of version 0.3 and older. This version cannot read it, see {@link #hasOnlyOldDatabase(File)}, and never changes it. */
 	public static final String DB4O_DATABASE_FILENAME = PLUGIN_TITLE + ".db4o";
 	/**
-	 * Version 4: The field mDescription of {@link SubscribedBoard} was renamed, see
-	 * {@link SubscribedBoard#configureDatabase(plugins.Freetalk.db4o.config.Configuration)}.
-	 * Freetalk versions which use version 3 refuse to start with a database of version 4. */
+	 * Version 4 is the first one of {@link #DATABASE_FILENAME}, lower ones only existed in {@link #DB4O_DATABASE_FILENAME}.
+	 * Increase it if older versions of Freetalk must not open the database anymore, and add the upgrade to {@link #upgradeDatabase()}. */
 	public static final int DATABASE_FORMAT_VERSION = 4;
 
 	/* References from the node */
@@ -161,13 +153,6 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	 */
 	public Freetalk() {
 		if(logDEBUG) Logger.debug(this, "Freetalk plugin constructed.");
-	}
-
-	/**
-	 * Constructor for unit tests.
-	 */
-	public Freetalk(String databaseFilename) {
-		this(Db4oDatabase.open(null, new File(databaseFilename), false));
 	}
 
 	/**
@@ -261,10 +246,6 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 
 	/** @param directory The directory of the database. It is created if it does not exist. */
 	private void start(File directory) {
-		waitForWoTStartup();
-		if(mIsTerminated)
-			return;
-
 		if(new File(directory, DB4O_DATABASE_FILENAME).exists() && new File(directory, DATABASE_FILENAME).exists()) {
 			Logger.warning(this, new File(directory, DB4O_DATABASE_FILENAME) + " is not needed anymore, " + DATABASE_FILENAME
 				+ " replaced it. You can delete it. It contains the private keys of your identities.");
@@ -378,58 +359,6 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		return H2Database.open(new File(directory, DATABASE_FILENAME), PersistentClasses.CLASSES);
 	}
 	
-	/**
-	 * Waits until the WoT plugin has finished starting up, so that Freetalk does not open its
-	 * database while WoT opens its own.
-	 * 
-	 * Why: The class loader of plugins asks its parent first, so Freetalk and WoT do not use the
-	 * db4o which they bundle in their JAR but share the one of freenet-ext.jar.
-	 * Db4o.newConfiguration() modifies static state of db4o without locking, and the node
-	 * starts the plugins in parallel. If Freetalk and WoT call it at the same time one of them can
-	 * fail to load with a NullPointerException in Hashtable4.replace(). A lock in Freetalk alone
-	 * cannot prevent this since WoT would not take it.
-	 * 
-	 * WoT is a {@link FredPluginThreadless}, and it opens its database in its runPlugin(). The node
-	 * only considers a threadless plugin as loaded after its runPlugin() has returned. So once WoT is
-	 * loaded it does not call Db4o.newConfiguration() anymore, unless it is reloaded.
-	 * 
-	 * Only waits while the node is starting a plugin whose name contains "WebOfTrust": If WoT is
-	 * not installed or failed to load, Freetalk starts as before without waiting.
-	 * Waits for at most {@link #WOT_STARTUP_MAX_WAIT}. */
-	private void waitForWoTStartup() {
-		final PluginManager pluginManager = mPluginRespirator.getNode().getPluginManager();
-		final long start = System.currentTimeMillis();
-		boolean waited = false;
-		
-		while(!pluginManager.isPluginLoaded(WOT_PLUGIN_NAME) && isWoTStarting(pluginManager)) {
-			if(mIsTerminated || mPluginRespirator.getNode().isStopping())
-				return;
-			
-			if(System.currentTimeMillis() - start >= WOT_STARTUP_MAX_WAIT) {
-				Logger.warning(this, "WoT is still starting after "
-					+ (WOT_STARTUP_MAX_WAIT / 1000) + "s, not waiting for it anymore.");
-				return;
-			}
-			
-			if(!waited) {
-				Logger.normal(this, "Waiting for WoT to finish starting before opening the database...");
-				waited = true;
-			}
-			
-			try {
-				Thread.sleep(WOT_STARTUP_POLL_DELAY);
-			} catch(InterruptedException e) {
-				Thread.currentThread().interrupt();
-				return;
-			}
-		}
-		
-		if(waited) {
-			Logger.normal(this, "Waited " + (System.currentTimeMillis() - start)
-				+ "ms for WoT to finish starting.");
-		}
-	}
-	
 	private static boolean isWoTStarting(PluginManager pluginManager) {
 		for(PluginProgress plugin : pluginManager.getStartingPlugins()) {
 			if(plugin.getName().contains(WOT_PLUGIN_FILENAME))
@@ -479,63 +408,13 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		}
 		*/
 		
-		if(oldVersion == 3) {
-			Logger.normal(this, "Upgrading database version " + oldVersion);
-			
-			synchronized(mMessageManager) {
-				synchronized(Persistent.transactionLock(db)) {
-					try {
-						final int copied = SubscribedBoard.upgradeDatabaseFormat3WithoutCommit(this, (Db4oDatabase)db);
-						Logger.normal(this, "Copied " + copied + " descriptions of subscribed boards.");
-						Persistent.checkedCommit(db, this);
-					} catch(RuntimeException e) {
-						Persistent.checkedRollbackAndThrow(db, this, e);
-					}
-				}
-			}
-			
-			mConfig.setDatabaseFormatVersion(++oldVersion);
-			mConfig.storeAndCommit();
-			Logger.normal(this, "Upgraded database to version " + oldVersion);
-		}
-		
 		if(oldVersion == Freetalk.DATABASE_FORMAT_VERSION)
 			return;
 		
 		// No upgrade code available for the given database version. Prevent startup by throwing.
 		
-		if(oldVersion < 3) {
-			// As part of adapting to fred's purge-db4o API changes with Freetalk branch
-			// issue-0006912-compilefix-for-purge-db4o Freetalk shouldn't store FreenetURI objects
-			// in its db4o database anymore because the db4o code was removed from FreenetURI by
-			// fred. The backwards-compatible approach of upgrading old databases would have been
-			// to keep the member variables of type FreenetURI in Freetalk's classes and move their
-			// content to String variables in this upgrade function.
-			// However given that Freetalk build0013 broke Freetalk completely in 2012 there likely
-			// weren't any Freetalk users for the past 6 years and thus the effort to salvage those
-			// databases isn't worth it.
-			// Thus the type of the member variables was just changed to String without providing
-			// code to preserve the old FreenetURI values.
-			// If you want to write update code for rescuing an old database please see the commits
-			// following the commit which added this comment for which FreenetURI fields were
-			// affected. Revert them and do the same thing as WoT did with the FreenetURI problem.
-			// However I would be thankful if you refrained from doing so, I'd like to use the
-			// opportunity of Freetalk being out of use for 6 years to rewrite lots of it without
-			// being restrained by legacy cruft :) In fact I can't promise that I will not refuse
-			// to merge such changes, instead of filing a PR you should merely use them for
-			// converting your database into something which can be consumed by this branch here.
-			//
-			// FIXME: Actually implement the above type change of the fields as part of fixing the
-			// remaining compiler errors on this branch due to the FreenetURI change.
-			
-			throw new RuntimeException("Databases of the legacy Freetalk versions up to build0013"
-				+ " aren't supported anymore, sorry. Staying compatible with that would impair"
-				+ " development too much considering Freetalk wasn't working since 2012 anyway."
-				+ " If you really need the data use Freetalk build0012 with fred build01467.");
-		}
-		
-		throw new RuntimeException("Your database is too outdated to be upgraded automatically, please create a new one by deleting " 
-				+ DB4O_DATABASE_FILENAME + ". Contact the developers if you really need your old data.");
+		throw new RuntimeException("The database " + DATABASE_FILENAME + " has the unknown format version " + oldVersion
+			+ ", this version of Freetalk needs version " + Freetalk.DATABASE_FORMAT_VERSION + " and cannot upgrade it.");
 	}
 	
 	/**

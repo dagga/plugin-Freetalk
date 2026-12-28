@@ -48,7 +48,7 @@ public final class Version {
 	 *  MUST be incremented on **every** release.
 	 *  
 	 *  @see #getRealVersion() */
-	private static final long version = 28;
+	private static final long version = 29;
 
 	/** The version which we tell the user for advertising purposes, e.g. by incrementing the major
 	 *  version on important new features.  
@@ -56,7 +56,7 @@ public final class Version {
 	 *  
 	 *  @see FredPluginVersioned
 	 *  @see #getMarketingVersion() */
-	private static final String marketingVersion = "0.4.1";
+	private static final String marketingVersion = "0.5";
 
 
 	/** Returns the most raw way of describing the Freetalk version: The output of

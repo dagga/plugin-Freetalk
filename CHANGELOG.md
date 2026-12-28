@@ -2,33 +2,70 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
-## Unreleased
+## 0.5 (version 29)
 
-- **To update from 0.3 or older, start 0.4.1 once before.** Freetalk does not copy the old database `Freetalk.db4o` anymore. If it finds
-  only this file, it does not start with an empty database, but shows a page which tells how to keep your data. There you can also choose
-  to start without the old data (#208).
-  - Freetalk never changes or deletes `Freetalk.db4o`. Once you use 0.4 or later it is not needed anymore: You can delete it. It
-    contains the private keys of your identities.
-- Freetalk does not contain the old database engine db4o anymore: `Freetalk.jar` has 3.5 MB instead of 4.8 MB. The database of 0.4
-  stays as it is (#208).
-- Freetalk keeps two copies of its database in the directory `Freetalk/copies` of the node, and makes a new one once per day. It opens
-  each new copy and reads all of it before it deletes the oldest one (#81). Like the database, the copies contain the private keys of
-  your identities. To remove all data of Freetalk, delete the whole directory `Freetalk`.
-- Freetalk writes what it cannot download again to the small file `Freetalk/Freetalk-user-data.txt`: your subscriptions, settings, ratings
-  and the messages which were not sent yet (#81). The file contains no private keys, but it tells which identities are yours.
-- If the database is damaged or missing when Freetalk starts, Freetalk replaces it by its newest good copy, or by an empty one if there is
-  none, and restores the rest from the user data file (#81). The page of the alerts of the node tells about it. The damaged file is renamed,
-  never deleted.
-- When the node starts, Freetalk does not wait for WebOfTrust anymore before it starts itself. Its pages are available earlier, and it
-  connects to WebOfTrust as soon as that is ready.
+Losing the database does no permanent damage anymore: Freetalk keeps verified copies of it, and repairs it at startup (#81). The old
+database engine db4o is gone (#208).
+
+**To update from 0.3 or older, start 0.4.1 once before.** To update from 0.4 or 0.4.1 there is nothing to do.
+
+### Database
+
+- **Freetalk keeps two copies of its database** in the directory `Freetalk/copies` of the node, and makes a new one once per day. It opens
+  each new copy and reads all of it before it deletes the oldest one (#81).
+- **Freetalk writes what it cannot download again to the small file `Freetalk/Freetalk-user-data.txt`**: your subscriptions, settings,
+  ratings and the messages which were not sent yet (#81). It contains no private keys, but it tells which identities are yours.
+- **If the database is damaged or missing when Freetalk starts, Freetalk replaces it** by its newest good copy, or by an empty one if there
+  is none. It restores the rest from the user data file, and downloads the messages again (#81). The page of the alerts of the node tells
+  about it. The damaged file is renamed, never deleted.
+- Freetalk does not copy the old database `Freetalk.db4o` of 0.3 anymore. If it finds only this file, it does not start with an empty
+  database, but shows a page which tells how to keep your data. There you can also choose to start without the old data (#208).
+- Freetalk never changes or deletes `Freetalk.db4o`. Once you use 0.4 or later it is not needed anymore: You can delete it.
+- `Freetalk.jar` has 3.5 MB instead of 4.8 MB, because it does not contain db4o anymore (#208).
+
+`Freetalk.db4o`, `Freetalk.mv.db`, its copies and a damaged database contain the private keys of your identities. To remove all data of
+Freetalk, delete the whole directory `Freetalk`.
+
+### Network
+
 - On a slow node, the message lists of an author who neither posted in the last 30 days nor published the index in WoT arrived one
-  per 12 hours. Now the following lists are fetched as soon as one was found, up to 32 at a time.
+  per 12 hours. Now the following lists are fetched as soon as one was found, up to 32 at a time (#219).
+
+### Web interface
+
 - A dot to the right of "Forums" in the menu of the node shows that there are unread messages in your boards.
 - The search and the filters of the boards and of the identities are in one line if the page is wide enough.
 - The statistics page has its numbers as Markdown, to copy them into a message.
 - A long subject does not make the rows of the board list higher anymore: Its column is wider, and it is cut if it is still too long.
-- Freetalk writes what cannot be downloaded again to the file `Freetalk/Freetalk-user-data.txt` every 5 minutes, if it changed: the settings, the
-  subscriptions, the messages which were not published yet, and the ratings. It contains no private keys.
+- When the node starts, Freetalk does not wait for WebOfTrust anymore before it starts itself. Its pages are available earlier, and it
+  connects to WebOfTrust as soon as that is ready.
+
+### Compatibility
+
+- The database of 0.4 is used as it is. 0.4.1 can still open it after that.
+- Java 11 or later, as with 0.4.
+- The messages and message lists on the network, FCP and NNTP do not change.
+
+### Tested
+
+- Unit tests: 604 (CI on Linux and Windows, Java 11 to 25). There are fewer than with 0.4.1 because those which ran everything a second
+  time with db4o are gone.
+- 12,000 files with random damage: Freetalk could always start, and never had less than its copy. 168 times it was killed while it wrote:
+  the database was never called damaged after that.
+- On demo nodes with fred 1507: a damaged database with a copy, a lost one without a copy, and the page which is shown if there is only
+  a (dummy) database of 0.3.
+- On a demo node, an update from 0.4.1: all messages, boards and lists are kept. 0.4.1 also opened the database after 0.5 had used it.
+- With a database of a node in real use, 13 MB: The check at startup takes 0.1 s, 0.5 s the first time, and a copy 0.4 s.
+
+### Known limitations
+
+- The first copy is made 10 minutes after the first start.
+- Damage inside of a text which can still be read is not noticed.
+- After a repair, messages which were read since the last copy can be shown as unread, and boards which every new identity gets at first are
+  subscribed again.
+- To go back to an older backup by hand, replace the whole directory `Freetalk`, not only `Freetalk.mv.db`: Otherwise Freetalk notices that
+  the content is old, and uses its newer copy.
+- The known limitations of 0.4 remain.
 
 ## 0.4.1 (version 28)
 

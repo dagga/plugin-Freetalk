@@ -14,6 +14,9 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 - Freetalk keeps two copies of its database in the directory `Freetalk/copies` of the node, and makes a new one once per day. It opens
   each new copy and reads all of it before it deletes the oldest one (#81). Like the database, the copies contain the private keys of
   your identities. To remove all data of Freetalk, delete the whole directory `Freetalk`.
+- Freetalk writes what it cannot download again to the small file `Freetalk/Freetalk-user-data.txt`: your subscriptions, settings, ratings
+  and the messages which were not sent yet. If there is no `Freetalk.mv.db` when it starts, it restores them from this file (#81). The file
+  contains no private keys, but it tells which identities are yours.
 - When the node starts, Freetalk does not wait for WebOfTrust anymore before it starts itself. Its pages are available earlier, and it
   connects to WebOfTrust as soon as that is ready.
 - On a slow node, the message lists of an author who neither posted in the last 30 days nor published the index in WoT arrived one
@@ -22,6 +25,8 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
 - The search and the filters of the boards and of the identities are in one line if the page is wide enough.
 - The statistics page has its numbers as Markdown, to copy them into a message.
 - A long subject does not make the rows of the board list higher anymore: Its column is wider, and it is cut if it is still too long.
+- Freetalk writes what cannot be downloaded again to the file `Freetalk/Freetalk-user-data.txt` every 5 minutes, if it changed: the settings, the
+  subscriptions, the messages which were not published yet, and the ratings. It contains no private keys.
 
 ## 0.4.1 (version 28)
 

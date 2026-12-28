@@ -579,7 +579,7 @@ public final class H2Database implements Database {
 	}
 
 	/** Creates an empty file which other users of the computer cannot read, if the file system supports that. */
-	private static void createPrivateFile(File file) throws IOException {
+	public static void createPrivateFile(File file) throws IOException {
 		try {
 			Files.createFile(file.toPath(), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
 		} catch(UnsupportedOperationException e) { // Windows

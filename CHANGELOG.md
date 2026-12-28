@@ -15,8 +15,10 @@ Versions of this fork (dagga/plugin-Freetalk). The previous version is the offic
   each new copy and reads all of it before it deletes the oldest one (#81). Like the database, the copies contain the private keys of
   your identities. To remove all data of Freetalk, delete the whole directory `Freetalk`.
 - Freetalk writes what it cannot download again to the small file `Freetalk/Freetalk-user-data.txt`: your subscriptions, settings, ratings
-  and the messages which were not sent yet. If there is no `Freetalk.mv.db` when it starts, it restores them from this file (#81). The file
-  contains no private keys, but it tells which identities are yours.
+  and the messages which were not sent yet (#81). The file contains no private keys, but it tells which identities are yours.
+- If the database is damaged or missing when Freetalk starts, Freetalk replaces it by its newest good copy, or by an empty one if there is
+  none, and restores the rest from the user data file (#81). The page of the alerts of the node tells about it. The damaged file is renamed,
+  never deleted.
 - When the node starts, Freetalk does not wait for WebOfTrust anymore before it starts itself. Its pages are available earlier, and it
   connects to WebOfTrust as soon as that is ready.
 - On a slow node, the message lists of an author who neither posted in the last 30 days nor published the index in WoT arrived one

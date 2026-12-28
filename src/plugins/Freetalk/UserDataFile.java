@@ -43,7 +43,13 @@ public final class UserDataFile {
 	 */
 	public static final String CHECK_UNSENT_MESSAGES = "CheckUnsentMessages";
 
+	/** See {@link H2Database#getCommitCount()}. */
+	private static final String DATABASE_COMMITS = "DatabaseCommits";
+
 	private final File mFile;
+
+	/** Null until {@link #setDatabase(H2Database)}. */
+	private H2Database mDatabase;
 
 	private SimpleFieldSet mContent;
 
@@ -74,10 +80,21 @@ public final class UserDataFile {
 		}
 	}
 
+	/** From now on {@link #write(SimpleFieldSet, List)} also writes how new the database is. */
+	synchronized void setDatabase(H2Database database) {
+		mDatabase = database;
+	}
+
+	/** @return {@link H2Database#getCommitCount()} when the file was written. 0 if it is not known. */
+	synchronized long getDatabaseCommitCount() {
+		return mContent.getLong(DATABASE_COMMITS, 0);
+	}
+
 	/** Must be called before a lost database is replaced by an older copy or by a new one. Can be repeated if the node was killed meanwhile. */
 	public synchronized void prepareRestore(long now) throws IOException {
 		final List<SimpleFieldSet> parts = getPartsToRestore();
 		mContent.removeSubset(RESTORE);
+		mContent.removeValue(DATABASE_COMMITS);
 		if(!mContent.isEmpty()) {
 			mContent.put(RESTORE_SINCE, now);
 			mContent.put(CHECK_UNSENT_MESSAGES, true);
@@ -113,6 +130,8 @@ public final class UserDataFile {
 	public synchronized void write(SimpleFieldSet content, List<SimpleFieldSet> partsToRestore) throws IOException {
 		final SimpleFieldSet newContent = new SimpleFieldSet(false);
 		newContent.putAllOverwrite(content);
+		if(mDatabase != null)
+			newContent.put(DATABASE_COMMITS, mDatabase.getCommitCount());
 		int i = 0;
 		for(SimpleFieldSet part : partsToRestore) {
 			if(!part.isEmpty())

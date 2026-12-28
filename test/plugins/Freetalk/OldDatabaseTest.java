@@ -69,6 +69,14 @@ public final class OldDatabaseTest {
 		assertFalse(Freetalk.hasOnlyOldDatabase(mDirectory));
 	}
 
+	/** The new database was lost: It is replaced by the copy, which is newer than the old database. */
+	@Test public void testOldDatabaseAndCopy() throws IOException {
+		write(mOldFile);
+		final File copies = mFolder.newFolder("copies");
+		write(new File(copies, "Freetalk-20261228-100000.mv.db"));
+		assertFalse(Freetalk.hasOnlyOldDatabase(mDirectory));
+	}
+
 	/** The user unloads Freetalk before the thread runs which starts it without the old data. */
 	@Test public void testNoStartAfterTerminate() throws IOException {
 		write(mOldFile);

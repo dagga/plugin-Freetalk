@@ -4,6 +4,7 @@
 package plugins.Freetalk.database.h2;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,6 +17,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
@@ -25,6 +27,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
@@ -33,6 +36,14 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 import org.h2.Driver;
+import org.h2.api.ErrorCode;
+import org.h2.engine.SessionLocal;
+import org.h2.index.Cursor;
+import org.h2.index.Index;
+import org.h2.jdbc.JdbcConnection;
+import org.h2.result.Row;
+import org.h2.result.SearchRow;
+import org.h2.table.TableType;
 import org.h2.engine.Constants;
 
 import plugins.Freetalk.Persistent;
@@ -111,8 +122,25 @@ public final class H2Database implements Database {
 
 	private long mNextID = 0;
 
+	/**
+	 * Contains the number of rows of each table. If a small part of the file is damaged, H2 may open it without an error, but with an empty table.
+	 * This is how {@link #check()} notices it.
+	 */
+	private static final String ROW_COUNTS = "ROW_COUNTS";
+
+	private static final String UPDATE_ROW_COUNT = "UPDATE \"" + ROW_COUNTS + "\" SET \"ROW_COUNT\" = \"ROW_COUNT\" + ? WHERE \"TABLE_NAME\" = ?";
+
+	/** The row of {@link #ROW_COUNTS} which contains {@link #getCommitCount()} instead of the number of rows of a table. */
+	private static final String COMMITS = "COMMITS";
+
+	/** By how much {@link #ROW_COUNTS} must be changed at the next commit. Key = name of the table. */
+	private final Map<String, Long> mRowCountChanges = new TreeMap<String, Long>();
+
 	/** The first ID which must not be used before getting the next value of {@link #ID_SEQUENCE}. */
 	private long mEndOfIDs = 0;
+
+	/** More than {@link #check(File)} needs: the cache of H2, and {@link #ROWS_PER_READ} rows. */
+	private static final long MEMORY_FOR_CHECK = 64 * 1024 * 1024;
 
 	/** How many rows {@link #readAll(Connection)} has in memory at once. */
 	private static final int ROWS_PER_READ = 1000;
@@ -218,12 +246,15 @@ public final class H2Database implements Database {
 				final ResultSet sessions = statement.executeQuery("SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS");
 				sessions.next();
 				if(sessions.getInt(1) != 1)
-					throw new DatabaseException("The database is open already: " + mFile);
+					throw new SQLException("The database is open already: " + mFile, null, ErrorCode.DATABASE_ALREADY_OPEN_1); // As if another process used it
 
 				// NO CACHE: H2 would skip IDs if it was not closed.
 				statement.execute("CREATE SEQUENCE IF NOT EXISTS \"" + ID_SEQUENCE + "\" START WITH 1 INCREMENT BY " + IDS_PER_SEQUENCE_VALUE + " NO CACHE");
+				final boolean hasRowCounts = addRowCountsOfNewTables();
 				for(Table table : mTables)
 					createTable(statement, table);
+				if(!hasRowCounts)
+					createRowCounts(statement);
 			} finally {
 				statement.close();
 			}
@@ -238,6 +269,50 @@ public final class H2Database implements Database {
 			}
 			throw e;
 		}
+	}
+
+	/**
+	 * Must be called before the tables are created: If the node is killed in between, a table without a number would look damaged.
+	 *
+	 * @return False if {@link #ROW_COUNTS} does not exist, because the database is new or was created by Freetalk 0.4.
+	 */
+	private boolean addRowCountsOfNewTables() throws SQLException {
+		final List<String> existingTables = getTableNames(mConnection);
+		if(!existingTables.contains(ROW_COUNTS))
+			return false;
+		final Map<String, Long> counts = getRowCounts(mConnection);
+		for(Table table : mTables) {
+			if(!existingTables.contains(table.mName) && !counts.containsKey(table.mName))
+				executeUpdate("INSERT INTO \"" + ROW_COUNTS + "\" VALUES(?, 0)", table.mName);
+		}
+		if(!counts.containsKey(COMMITS))
+			executeUpdate("INSERT INTO \"" + ROW_COUNTS + "\" VALUES(?, 0)", COMMITS);
+		return true;
+	}
+
+	/** Uses a temporary name until it is complete, because the node may be killed meanwhile. */
+	private void createRowCounts(Statement statement) throws SQLException {
+		final String temporaryName = ROW_COUNTS + "_NEW";
+		statement.execute("DROP TABLE IF EXISTS \"" + temporaryName + '"');
+		statement.execute("CREATE TABLE \"" + temporaryName + "\"(\"TABLE_NAME\" VARCHAR PRIMARY KEY, \"ROW_COUNT\" BIGINT NOT NULL)");
+		for(Table table : mTables)
+			statement.execute("INSERT INTO \"" + temporaryName + "\" SELECT '" + table.mName + "', COUNT(*) FROM \"" + table.mName + '"');
+		statement.execute("INSERT INTO \"" + temporaryName + "\" VALUES('" + COMMITS + "', 0)");
+		statement.execute("ALTER TABLE \"" + temporaryName + "\" RENAME TO \"" + ROW_COUNTS + '"');
+	}
+
+	/** @return The content of {@link #ROW_COUNTS}, which must exist. */
+	private static Map<String, Long> getRowCounts(Connection connection) throws SQLException {
+		final Map<String, Long> result = new TreeMap<String, Long>();
+		final Statement statement = connection.createStatement();
+		try {
+			final ResultSet row = statement.executeQuery("SELECT \"TABLE_NAME\", \"ROW_COUNT\" FROM \"" + ROW_COUNTS + '"');
+			while(row.next())
+				result.put(row.getString(1), row.getLong(2));
+		} finally {
+			statement.close();
+		}
+		return result;
 	}
 
 	/** Also adds the columns and indices which are missing because the table was created by an older version of Freetalk. */
@@ -342,6 +417,8 @@ public final class H2Database implements Database {
 		mStoredBeforeTransaction.putIfAbsent(state.mID, !isNew);
 
 		executeUpdate(isNew ? mapping.mInsertSQL : mapping.mUpdateSQL, getRow(mapping, object, state.mID));
+		if(isNew)
+			mRowCountChanges.merge(mapping.mTable.mName, 1L, Long::sum);
 	}
 
 	/** @return The parameters for {@link ClassMapping#mInsertSQL} and {@link ClassMapping#mUpdateSQL}. */
@@ -366,7 +443,9 @@ public final class H2Database implements Database {
 			return;
 
 		mStoredBeforeTransaction.putIfAbsent(state.mID, true);
-		executeUpdate(getMapping(object.getClass()).mDeleteSQL, state.mID);
+		final ClassMapping mapping = getMapping(object.getClass());
+		executeUpdate(mapping.mDeleteSQL, state.mID);
+		mRowCountChanges.merge(mapping.mTable.mName, -1L, Long::sum);
 		state.mStored = false;
 		mDeletedObjects.put(state.mID, (Persistent)object);
 	}
@@ -446,6 +525,12 @@ public final class H2Database implements Database {
 	}
 
 	@Override public synchronized void commit() {
+		for(Map.Entry<String, Long> change : mRowCountChanges.entrySet()) {
+			if(change.getValue() != 0)
+				executeUpdate(UPDATE_ROW_COUNT, change.getValue(), change.getKey());
+		}
+		if(!mStoredBeforeTransaction.isEmpty())
+			executeUpdate(UPDATE_ROW_COUNT, 1L, COMMITS);
 		try {
 			mConnection.commit();
 			if(!mStoredBeforeTransaction.isEmpty())
@@ -454,6 +539,7 @@ public final class H2Database implements Database {
 			throw new DatabaseException(e);
 		}
 		mStoredBeforeTransaction.clear();
+		mRowCountChanges.clear();
 		mDeletedObjects.clear();
 
 		for(DatabaseListener listener : mListeners)
@@ -507,6 +593,7 @@ public final class H2Database implements Database {
 				removeFromMemory(state);
 		}
 		mStoredBeforeTransaction.clear();
+		mRowCountChanges.clear();
 		mDeletedObjects.clear();
 	}
 
@@ -598,6 +685,8 @@ public final class H2Database implements Database {
 		final Statement statement = mConnection.createStatement();
 		try {
 			for(String table : getTableNames(mConnection)) {
+				if(table.equals(ROW_COUNTS))
+					continue;
 				final ResultSet row = statement.executeQuery("SELECT COUNT(*) FROM \"" + table + '"');
 				row.next();
 				result.put(table, row.getLong(1));
@@ -653,9 +742,148 @@ public final class H2Database implements Database {
 		}
 	}
 
+	/** Like {@link #check(File)}, for a database which is open. Must not be called in a transaction. */
+	public synchronized void check() {
+		try {
+			final Map<String, Long> rows = readAll(mConnection);
+			// Freetalk 0.4 may have used the database meanwhile
+			for(Map.Entry<String, Long> count : getRowCounts(mConnection).entrySet()) {
+				final Long rowsOfTable = rows.get(count.getKey());
+				if(rowsOfTable != null && !rowsOfTable.equals(count.getValue())) {
+					Logger.warning(this, "Correcting the number of rows of " + count.getKey() + ": " + count.getValue() + " to " + rowsOfTable);
+					executeUpdate(UPDATE_ROW_COUNT, rowsOfTable - count.getValue(), count.getKey());
+				}
+			}
+			mConnection.commit();
+
+			for(Table table : mTables) {
+				final ResultSet classes = executeQuery("SELECT DISTINCT \"" + Table.CLASS_COLUMN + "\" FROM \"" + table.mName + '"');
+				try {
+					while(classes.next())
+						table.getClassMapping(classes.getString(1)); // Throws if it is unknown
+				} finally {
+					classes.close();
+				}
+			}
+		} catch(SQLException e) {
+			throw new DatabaseException(e);
+		}
+	}
+
+	/**
+	 * @param e Was thrown by {@link #open(File, Collection)}, {@link #check()} or {@link #check(File)}. The file must not be open.
+	 * @return True if the content of the file is damaged. False if there is another reason, which may be temporary: for example the file is
+	 *     locked by another process, there is not enough memory, the disk cannot be read, or a newer version of H2 wrote the file. Then the file
+	 *     must not be replaced.
+	 */
+	public static boolean isDamaged(RuntimeException e, File file) {
+		if(!isCausedByContent(e, file))
+			return false;
+		if(getErrorCode(e) == ErrorCode.FILE_CORRUPTED_1)
+			return true;
+		// H2 throws many different exceptions if the content is damaged, depending on what it expected there. A bug of Freetalk can cause the
+		// same ones. So this decides whether H2 alone can read everything.
+		try {
+			check(file);
+			return false;
+		} catch(RuntimeException e2) {
+			return !isOtherReason(e2, file);
+		}
+	}
+
+	/**
+	 * @param e See {@link #isDamaged(RuntimeException, File)}.
+	 * @return True if the content of the file is the reason, or a bug of Freetalk. False if it is something which may be temporary.
+	 */
+	public static boolean isCausedByContent(RuntimeException e, File file) {
+		return isReadable(file) && !isOtherReason(e, file);
+	}
+
+	private static boolean isOtherReason(RuntimeException e, File file) {
+		final int code = getErrorCode(e);
+		if(code == ErrorCode.OUT_OF_MEMORY)
+			return !hasEnoughMemory(file);
+		return code == ErrorCode.DATABASE_ALREADY_OPEN_1 || code == ErrorCode.FILE_VERSION_ERROR_1;
+	}
+
+	/**
+	 * If a length in the file is damaged H2 may try to allocate up to 2 GB for it. So if there is not enough memory although there is much more
+	 * than reading a good file needs, then the file is the reason. Memory which is not in use anymore counts as used: The answer may be false
+	 * by mistake, but not true.
+	 */
+	private static boolean hasEnoughMemory(File file) {
+		final Runtime runtime = Runtime.getRuntime();
+		final long available = runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory());
+		return available > MEMORY_FOR_CHECK + 2 * file.length();
+	}
+
+	/** @return The {@link ErrorCode} of H2, or 0 if there is none. */
+	private static int getErrorCode(RuntimeException e) {
+		for(Throwable cause = e; cause != null; cause = cause.getCause()) {
+			if(cause instanceof SQLException)
+				return ((SQLException)cause).getErrorCode();
+			if(cause instanceof OutOfMemoryError)
+				return ErrorCode.OUT_OF_MEMORY;
+		}
+		return 0;
+	}
+
+	/**
+	 * This number grows with each commit which changes something. If a part of the file is damaged, H2 can open it without an error, with the
+	 * content of some time ago. Then it is lower than it was. Freetalk 0.4 does not change it.
+	 *
+	 * @return 0 if the database was created by Freetalk 0.4, and not used by a newer version yet.
+	 */
+	public synchronized long getCommitCount() {
+		try {
+			return getCommitCount(mConnection);
+		} catch(SQLException e) {
+			throw new DatabaseException(e);
+		}
+	}
+
+	/** Like {@link #getCommitCount()}, for a database which is not open. */
+	public static long getCommitCount(File file) {
+		final List<FileChannel> files = new ArrayList<FileChannel>();
+		try {
+			final Connection connection = connect(file, ";IFEXISTS=TRUE;ACCESS_MODE_DATA=r", files);
+			try {
+				return getCommitCount(connection);
+			} finally {
+				connection.close();
+			}
+		} catch(SQLException e) {
+			throw new DatabaseException(e);
+		} finally {
+			closeFiles(files);
+		}
+	}
+
+	private static long getCommitCount(Connection connection) throws SQLException {
+		return getTableNames(connection).contains(ROW_COUNTS) ? getRowCounts(connection).getOrDefault(COMMITS, 0L) : 0;
+	}
+
+	/** @return True if the disk returns the whole file, whatever its content is. */
+	private static boolean isReadable(File file) {
+		try {
+			final InputStream input = new FileInputStream(file);
+			try {
+				final byte[] buffer = new byte[64 * 1024];
+				while(input.read(buffer) != -1) { }
+			} finally {
+				input.close();
+			}
+			return file.canWrite();
+		} catch(IOException e) {
+			return false;
+		}
+	}
+
 	private static Map<String, Long> readAll(Connection connection) throws SQLException {
 		final Map<String, Long> result = new TreeMap<String, Long>();
-		for(String table : getTableNames(connection)) {
+		final List<String> tables = getTableNames(connection);
+		final boolean hasRowCounts = tables.remove(ROW_COUNTS);
+		for(String table : tables) {
 			// Not all at once, because H2 would load the whole table into the memory
 			final PreparedStatement statement = connection.prepareStatement("SELECT * FROM \"" + table + "\" WHERE \"" + Table.ID_COLUMN
 				+ "\" > ? ORDER BY \"" + Table.ID_COLUMN + "\" LIMIT " + ROWS_PER_READ);
@@ -667,9 +895,13 @@ public final class H2Database implements Database {
 					newRows = 0;
 					statement.setLong(1, lastID);
 					final ResultSet row = statement.executeQuery();
+					final ResultSetMetaData columns = row.getMetaData();
 					while(row.next()) {
-						for(int i = row.getMetaData().getColumnCount(); i > 0; --i)
-							row.getObject(i);
+						for(int i = columns.getColumnCount(); i > 0; --i) {
+							// If a block of the file was overwritten by zeros H2 reads them as null
+							if(row.getObject(i) == null && columns.isNullable(i) == ResultSetMetaData.columnNoNulls)
+								throw new DatabaseException("Damaged: A row of " + table + " has no " + columns.getColumnName(i));
+						}
 						lastID = row.getLong(Table.ID_COLUMN);
 						++newRows;
 					}
@@ -681,7 +913,58 @@ public final class H2Database implements Database {
 				statement.close();
 			}
 		}
+		if(hasRowCounts)
+			checkRowCounts(result, getRowCounts(connection));
+		try {
+			checkIndices(connection);
+		} catch(AssertionError | StackOverflowError | OutOfMemoryError e) { // JDBC would do this, but the indices are used without it
+			throw new DatabaseException(e);
+		}
 		return result;
+	}
+
+	/** See {@link #ROW_COUNTS}. Other differences are not an error, because Freetalk 0.4 does not update the numbers. */
+	private static void checkRowCounts(Map<String, Long> rows, Map<String, Long> expectedRows) {
+		for(Map.Entry<String, Long> table : rows.entrySet()) {
+			final Long expected = expectedRows.get(table.getKey());
+			if(expected == null)
+				throw new DatabaseException("Damaged: The number of rows of " + table.getKey() + " is missing");
+			if(table.getValue() == 0 && expected > 0)
+				throw new DatabaseException("Damaged: " + table.getKey() + " is empty instead of having " + expected + " rows");
+		}
+		for(Map.Entry<String, Long> table : expectedRows.entrySet()) {
+			if(table.getValue() > 0 && !rows.containsKey(table.getKey()) && !table.getKey().equals(COMMITS))
+				throw new DatabaseException("Damaged: " + table.getKey() + " does not exist instead of having " + table.getValue() + " rows");
+		}
+	}
+
+	/** An index can be lost in the same way as a table. Then queries would not find the objects. */
+	private static void checkIndices(Connection connection) throws SQLException {
+		final SessionLocal session = (SessionLocal)connection.unwrap(JdbcConnection.class).getSession();
+		for(org.h2.table.Table table : session.getDatabase().getAllTablesAndViews()) {
+			if(table.getTableType() != TableType.TABLE || table.getIndexes() == null)
+				continue;
+			final long rows = table.getRowCount(session);
+			for(Index index : table.getIndexes()) {
+				if(index.getRowCount(session) != rows)
+					throw new DatabaseException("Damaged: The index " + index.getName() + " has " + index.getRowCount(session) + " rows instead of " + rows);
+				if(!index.getIndexType().isScan())
+					checkIndex(session, table, index);
+			}
+		}
+	}
+
+	/** H2 answers some queries with the values which are in the index, so they must be the ones of the table. */
+	private static void checkIndex(SessionLocal session, org.h2.table.Table table, Index index) {
+		final Cursor cursor = index.find(session, null, null, false);
+		while(cursor.next()) {
+			final SearchRow entry = cursor.getSearchRow();
+			final Row row = table.getRow(session, entry.getKey());
+			for(org.h2.table.Column column : index.getColumns()) {
+				if(row == null || !Objects.equals(entry.getValue(column.getColumnId()), row.getValue(column.getColumnId())))
+					throw new DatabaseException("Damaged: The index " + index.getName() + " is different from the table for " + entry.getKey());
+			}
+		}
 	}
 
 	private static List<String> getTableNames(Connection connection) throws SQLException {

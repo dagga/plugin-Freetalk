@@ -8,6 +8,7 @@ import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.util.Collection;
 
 import org.h2.store.fs.FileBase;
 import org.h2.store.fs.FilePath;
@@ -32,6 +33,9 @@ public final class SafeFilePath extends FilePathWrapper {
 	/** Disks write a block of this size completely or not at all. Is also the block size of the files of H2. */
 	private static final int BLOCK_SIZE = 4096;
 
+	/** See {@link #recordOpenedFiles(Collection)}. */
+	private static final ThreadLocal<Collection<FileChannel>> sOpenedFiles = new ThreadLocal<Collection<FileChannel>>();
+
 	static {
 		FilePath.register(new SafeFilePath());
 	}
@@ -43,8 +47,25 @@ public final class SafeFilePath extends FilePathWrapper {
 		return SCHEME;
 	}
 
+	/**
+	 * If H2 cannot open a damaged database it does not always close the file: Then it would stay locked until the node is restarted, and on
+	 * Windows it could not be renamed.
+	 *
+	 * @param files From now on the files which this thread opens are added to it. Null to stop that.
+	 */
+	static void recordOpenedFiles(Collection<FileChannel> files) {
+		if(files != null)
+			sOpenedFiles.set(files);
+		else
+			sOpenedFiles.remove();
+	}
+
 	@Override public FileChannel open(String mode) throws IOException {
-		return new SafeFile(new RandomAccessFile(getBase().toString(), mode));
+		final FileChannel result = new SafeFile(new RandomAccessFile(getBase().toString(), mode));
+		final Collection<FileChannel> openedFiles = sOpenedFiles.get();
+		if(openedFiles != null)
+			openedFiles.add(result);
+		return result;
 	}
 
 

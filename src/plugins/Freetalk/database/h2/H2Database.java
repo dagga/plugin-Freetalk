@@ -4,11 +4,15 @@
 package plugins.Freetalk.database.h2;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.ref.Reference;
 import java.lang.ref.ReferenceQueue;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -23,7 +27,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import org.h2.Driver;
 import org.h2.engine.Constants;
@@ -107,6 +114,12 @@ public final class H2Database implements Database {
 	/** The first ID which must not be used before getting the next value of {@link #ID_SEQUENCE}. */
 	private long mEndOfIDs = 0;
 
+	/** How many rows {@link #readAll(Connection)} has in memory at once. */
+	private static final int ROWS_PER_READ = 1000;
+
+	/** Those which {@link #mConnection} uses. */
+	private final List<FileChannel> mFiles = new ArrayList<FileChannel>();
+
 	private boolean mClosed = false;
 
 	/**
@@ -132,11 +145,16 @@ public final class H2Database implements Database {
 	private static void create(File file) throws IOException, SQLException {
 		final File temporaryFile = new File(getPathWithoutExtension(file) + ".new" + FILE_EXTENSION);
 		Files.deleteIfExists(temporaryFile.toPath());
-		final Connection connection = connect(temporaryFile, "");
+		final List<FileChannel> files = new ArrayList<FileChannel>();
 		try {
-			connection.createStatement().execute("CHECKPOINT SYNC");
+			final Connection connection = connect(temporaryFile, "", files);
+			try {
+				connection.createStatement().execute("CHECKPOINT SYNC");
+			} finally {
+				connection.close(); // Also closes the database because there is no other connection
+			}
 		} finally {
-			connection.close(); // Also closes the database because there is no other connection
+			closeFiles(files);
 		}
 		Files.move(temporaryFile.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);
 	}
@@ -148,7 +166,8 @@ public final class H2Database implements Database {
 		return path.substring(0, path.length() - FILE_EXTENSION.length());
 	}
 
-	private static Connection connect(File file, String additionalSettings) throws SQLException {
+	/** @param files The files which H2 opens are added to it: The caller must close them with {@link #closeFiles(List)} afterwards. */
+	private static Connection connect(File file, String additionalSettings, List<FileChannel> files) throws SQLException {
 		SafeFilePath.register();
 		final Properties login = new Properties();
 		login.setProperty("user", "sa");
@@ -156,7 +175,24 @@ public final class H2Database implements Database {
 		final Driver driver = new Driver();
 		// java.sql.DriverManager does not work with the class loader of plugins, and would refer to it forever.
 		Driver.unload();
-		return driver.connect("jdbc:h2:" + SafeFilePath.PREFIX + getPathWithoutExtension(file) + SETTINGS + additionalSettings, login);
+		SafeFilePath.recordOpenedFiles(files);
+		try {
+			return driver.connect("jdbc:h2:" + SafeFilePath.PREFIX + getPathWithoutExtension(file) + SETTINGS + additionalSettings, login);
+		} finally {
+			SafeFilePath.recordOpenedFiles(null);
+		}
+	}
+
+	/** Closes what H2 left open because of an error, see {@link SafeFilePath#recordOpenedFiles(java.util.Collection)}. */
+	private static void closeFiles(List<FileChannel> files) {
+		for(FileChannel file : files) {
+			try {
+				file.close(); // Does nothing if it is closed already
+			} catch(IOException e) {
+				Logger.error(H2Database.class, "Closing the file failed", e);
+			}
+		}
+		files.clear();
 	}
 
 	private H2Database(File file, List<Table> tables) throws SQLException {
@@ -173,8 +209,9 @@ public final class H2Database implements Database {
 	private void connect() throws SQLException {
 		mStatements.clear();
 		mNextID = mEndOfIDs = 0;
-		mConnection = connect(mFile, ";IFEXISTS=TRUE");
+		closeFiles(mFiles);
 		try {
+			mConnection = connect(mFile, ";IFEXISTS=TRUE", mFiles);
 			final Statement statement = mConnection.createStatement();
 			try {
 				// H2 locks the file, but another connection of the same process would use the same database.
@@ -192,11 +229,13 @@ public final class H2Database implements Database {
 			}
 
 			mConnection.setAutoCommit(false);
-		} catch(SQLException e) {
-			mConnection.close();
-			throw e;
-		} catch(RuntimeException e) {
-			mConnection.close();
+		} catch(SQLException | RuntimeException e) {
+			try {
+				if(mConnection != null)
+					mConnection.close();
+			} finally {
+				closeFiles(mFiles);
+			}
 			throw e;
 		}
 	}
@@ -489,6 +528,7 @@ public final class H2Database implements Database {
 		} catch(SQLException e) {
 			throw new DatabaseException(e);
 		} finally {
+			closeFiles(mFiles);
 			mStatements.clear();
 			mObjects.clear();
 		}
@@ -496,6 +536,165 @@ public final class H2Database implements Database {
 
 	@Override public synchronized boolean isClosed() {
 		return mClosed;
+	}
+
+	/**
+	 * Writes a copy of the database to another file while the database is in use, and verifies it: The copy is opened, all of it is read, and it
+	 * must have as many rows as the database had. The file only gets its name after that, so a file with this name is complete.
+	 *
+	 * Only the first step, in which H2 writes the content to a compressed file, blocks the other threads. Do not call this in a transaction.
+	 *
+	 * @param copy Its name must end with {@link #FILE_EXTENSION}. It must not exist.
+	 * @throws IOException If writing failed, for example because the disk is full.
+	 * @throws DatabaseException If a part of the database, or of the copy, cannot be read. The file is deleted then.
+	 */
+	public void copyTo(File copy) throws IOException {
+		if(copy.exists())
+			throw new IOException("File exists already: " + copy);
+
+		final File temporaryFile = new File(copy.getParentFile(), "incomplete-" + copy.getName());
+		final File compressedFile = new File(copy.getParentFile(), "incomplete-" + copy.getName() + ".zip");
+		try {
+			Files.deleteIfExists(temporaryFile.toPath());
+			Files.deleteIfExists(compressedFile.toPath());
+			// It contains private keys. H2 overwrites the existing file.
+			createPrivateFile(temporaryFile);
+			createPrivateFile(compressedFile);
+
+			final Map<String, Long> rows;
+			synchronized(Persistent.transactionLock(this)) { // No other thread is in a transaction then
+				rows = writeCompressedCopy(compressedFile);
+			}
+			extract(compressedFile, temporaryFile);
+			final Map<String, Long> rowsOfCopy = check(temporaryFile);
+			if(!rowsOfCopy.equals(rows))
+				throw new DatabaseException("The copy has a different number of rows: " + rowsOfCopy + " instead of " + rows);
+			Files.move(temporaryFile.toPath(), copy.toPath(), StandardCopyOption.ATOMIC_MOVE);
+		} catch(SQLException e) {
+			throw new DatabaseException(e);
+		} finally {
+			compressedFile.delete();
+			temporaryFile.delete(); // Does not exist anymore if it was renamed
+		}
+	}
+
+	/** Creates an empty file which other users of the computer cannot read, if the file system supports that. */
+	private static void createPrivateFile(File file) throws IOException {
+		try {
+			Files.createFile(file.toPath(), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+		} catch(UnsupportedOperationException e) { // Windows
+			Files.createFile(file.toPath());
+		}
+	}
+
+	/** @return Key = name of the table. Value = number of its rows. */
+	private synchronized Map<String, Long> writeCompressedCopy(File file) throws SQLException {
+		if(mClosed)
+			throw new DatabaseException("The database is closed");
+		if(!mStoredBeforeTransaction.isEmpty()) // H2 would commit it
+			throw new IllegalStateException("There are uncommitted changes");
+
+		final Map<String, Long> result = new TreeMap<String, Long>();
+		final Statement statement = mConnection.createStatement();
+		try {
+			for(String table : getTableNames(mConnection)) {
+				final ResultSet row = statement.executeQuery("SELECT COUNT(*) FROM \"" + table + '"');
+				row.next();
+				result.put(table, row.getLong(1));
+				row.close();
+			}
+			statement.execute("BACKUP TO '" + file.getAbsolutePath().replace("'", "''") + "'");
+		} finally {
+			statement.close();
+		}
+		return result;
+	}
+
+	private static void extract(File compressedFile, File target) throws IOException {
+		final ZipFile zip = new ZipFile(compressedFile);
+		try {
+			if(zip.size() != 1)
+				throw new IOException("Unexpected number of files: " + zip.size());
+			final ZipEntry entry = zip.entries().nextElement();
+			final InputStream input = zip.getInputStream(entry);
+			final FileOutputStream output = new FileOutputStream(target);
+			try {
+				input.transferTo(output);
+				output.getFD().sync();
+			} finally {
+				output.close();
+				input.close();
+			}
+		} finally {
+			zip.close();
+		}
+	}
+
+	/**
+	 * Reads the whole database: H2 only notices that a part of the file is damaged when it reads it.
+	 *
+	 * @param file A database which is not open.
+	 * @return Key = name of the table. Value = number of its rows.
+	 * @throws DatabaseException If a part cannot be read.
+	 */
+	public static Map<String, Long> check(File file) {
+		final List<FileChannel> files = new ArrayList<FileChannel>();
+		try {
+			final Connection connection = connect(file, ";IFEXISTS=TRUE;ACCESS_MODE_DATA=r", files);
+			try {
+				return readAll(connection);
+			} finally {
+				connection.close();
+			}
+		} catch(SQLException e) {
+			throw new DatabaseException(e);
+		} finally {
+			closeFiles(files);
+		}
+	}
+
+	private static Map<String, Long> readAll(Connection connection) throws SQLException {
+		final Map<String, Long> result = new TreeMap<String, Long>();
+		for(String table : getTableNames(connection)) {
+			// Not all at once, because H2 would load the whole table into the memory
+			final PreparedStatement statement = connection.prepareStatement("SELECT * FROM \"" + table + "\" WHERE \"" + Table.ID_COLUMN
+				+ "\" > ? ORDER BY \"" + Table.ID_COLUMN + "\" LIMIT " + ROWS_PER_READ);
+			try {
+				long lastID = Long.MIN_VALUE;
+				long rows = 0;
+				int newRows;
+				do {
+					newRows = 0;
+					statement.setLong(1, lastID);
+					final ResultSet row = statement.executeQuery();
+					while(row.next()) {
+						for(int i = row.getMetaData().getColumnCount(); i > 0; --i)
+							row.getObject(i);
+						lastID = row.getLong(Table.ID_COLUMN);
+						++newRows;
+					}
+					row.close();
+					rows += newRows;
+				} while(newRows == ROWS_PER_READ);
+				result.put(table, rows);
+			} finally {
+				statement.close();
+			}
+		}
+		return result;
+	}
+
+	private static List<String> getTableNames(Connection connection) throws SQLException {
+		final List<String> result = new ArrayList<String>();
+		final Statement statement = connection.createStatement();
+		try {
+			final ResultSet tables = statement.executeQuery("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC'");
+			while(tables.next())
+				result.add(tables.getString(1));
+		} finally {
+			statement.close();
+		}
+		return result;
 	}
 
 	@Override public void addListener(DatabaseListener listener) {

@@ -59,7 +59,7 @@ public final class PresentationalAttributesTest {
 
 		// The other lists have no col, the class of the cells does the same
 		assertTrue(css.contains(".freetalk .list-table .main-cell {\n\twidth: 100%;\n"));
-		for(String page : new String[] { "BoardPage.java", "SelectBoardsPage.java", "OutboxPage.java", "IdentityEditor.java" }) {
+		for(String page : new String[] { "BoardPage.java", "SelectBoardsPage.java", "OutboxPage.java", "IdentityEditor.java", "SearchPage.java" }) {
 			final String code = new String(Files.readAllBytes(new File(NoInlineStylesTest.findPages(), page).toPath()), StandardCharsets.UTF_8);
 			assertTrue(page, code.contains("header.addChild(\"th\", \"class\", \"main-cell\""));
 		}

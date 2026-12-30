@@ -743,8 +743,9 @@
 	background: rgba(128, 128, 128, 0.08);
 }
 
-/* A heading for screen readers, but as large as the text */
+/* A heading for screen readers, but as large as the text, and on the line of the triangle which opens the block */
 .freetalk .attachments h3 {
+	display: inline;
 	font-size: inherit;
 	font-weight: bold;
 	margin: 0;

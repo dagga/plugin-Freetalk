@@ -106,7 +106,7 @@ final class AttachmentList {
 	}
 
 	/**
-	 * Adds the block if there are files.
+	 * Adds the block if there are files. It is closed at first, like the headers of the message.
 	 *
 	 * @param downloadForm Adds a form for {@link #addDownloadParameters(HTMLNode, File)} to the given node and returns it. Null if the files
 	 *     can not be downloaded, because they are not inserted yet.
@@ -116,9 +116,9 @@ final class AttachmentList {
 		if(files.isEmpty())
 			return;
 
-		final HTMLNode block = parent.addChild("div", "class", "attachments");
+		final HTMLNode block = parent.addChild("details", "class", "attachments");
 		// The title of the message is an h2
-		final HTMLNode title = block.addChild("h3");
+		final HTMLNode title = block.addChild("summary").addChild("h3");
 		Icon.Attachment.addTo(title);
 		title.addChild("#", l10n.getString("AttachmentList.Title", "count", Integer.toString(files.size())));
 

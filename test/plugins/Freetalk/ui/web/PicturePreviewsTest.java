@@ -56,7 +56,8 @@ public final class PicturePreviewsTest {
 		assertTrue(html, html.contains("<img src=\"/KSK@a/cat.png?type=image/png" + LIMITS + " alt=\"cat.png\" loading=\"lazy\" />"));
 		assertEquals(html, 2, count(html, "href=\"/KSK@a/cat.png\""));
 		assertEquals(html, 1, count(html, "<button"));
-		assertFalse(html, html.contains("<details"));
+		assertTrue("Closed, so that the browser does not load it yet", html.indexOf("<details class=\"attachments\">") < html.indexOf("<img"));
+		assertTrue(html, html.indexOf("<img") < html.indexOf("</details>"));
 	}
 
 	@Test public void testNoPictures() throws Exception {
@@ -92,21 +93,9 @@ public final class PicturePreviewsTest {
 		assertEquals("/KSK@a%3fforce%3d1%26max-size%3d9?type=image/png&max-size=2097152", address("KSK@a%3fforce%3d1%26max-size%3d9", "image/png", 5));
 	}
 
-	/** A stranger can not make the browser load many pictures without a click, neither with one message nor with many. */
-	@Test public void testLimitPerPage() throws Exception {
+	/** A stranger can not make the browser load many pictures with one click. */
+	@Test public void testLimitPerMessage() throws Exception {
 		assertEquals(PicturePreviews.MAX_PER_MESSAGE, count(add(new PicturePreviews(), pictures("a", 256)), "<img"));
-
-		final PicturePreviews page = new PicturePreviews();
-		int visible = 0;
-		for(int message = 0; message < 20; ++message) {
-			final String html = add(page, pictures("m" + message + "-", 2));
-			assertEquals(2, count(html, "<img"));
-			if(html.contains("<details>"))
-				assertTrue(html, html.indexOf("<details>") < html.indexOf("<img") && html.contains("Show pictures (2)"));
-			else
-				visible += 2;
-		}
-		assertTrue(visible > 0 && visible <= PicturePreviews.MAX_VISIBLE_PER_PAGE);
 	}
 
 	private static String text(PicturePreviews previews, String markdown) {
@@ -117,7 +106,7 @@ public final class PicturePreviewsTest {
 		return parent.generate();
 	}
 
-	/** The texts and the attachments of all messages of the page have one limit. The other pictures of a text are links. */
+	/** The texts of all messages of the page have one limit. The other pictures are links. */
 	@Test public void testPicturesInTexts() throws Exception {
 		final PicturePreviews page = new PicturePreviews();
 		assertEquals(1, count(text(page, "![a](KSK@a) http://example.org/ ![b](http://example.org/b.png) ![c](KSK@c/../../config/)"), "<img"));
@@ -127,7 +116,6 @@ public final class PicturePreviewsTest {
 		assertTrue(quoted, quoted.contains("<a href=\"/KSK@e\" title=\"T\">e</a>"));
 		assertTrue(quoted, quoted.contains("<a href=\"/KSK@link\">f</a>"));
 		assertTrue(quoted, quoted.contains("<a href=\"/KSK@g\">"));
-		assertTrue(add(page, pictures("a", 1)).contains("<details"));
 
 		final StringBuilder many = new StringBuilder();
 		for(int i = 0; i < 1000; ++i)
@@ -135,10 +123,17 @@ public final class PicturePreviewsTest {
 		assertEquals(PicturePreviews.MAX_VISIBLE_PER_PAGE, count(text(new PicturePreviews(), many.toString()), "<img"));
 	}
 
-	@Test public void testSamePictureInSeveralMessages() throws Exception {
+	/** They are loaded after a click, so they do not take the place of the pictures in the texts. */
+	@Test public void testAttachmentsDoNotCount() throws Exception {
 		final PicturePreviews page = new PicturePreviews();
 		for(int message = 0; message < 5; ++message)
-			assertFalse(add(page, pictures("a", 3)).contains("<details"));
-		assertTrue(add(page, pictures("b", 3)).contains("<details"));
+			assertEquals(3, count(add(page, pictures("m" + message + "-", 3)), "<img"));
+		assertEquals(1, count(text(page, "![a](KSK@a)"), "<img"));
+	}
+
+	@Test public void testSamePictureInSeveralMessages() throws Exception {
+		final PicturePreviews page = new PicturePreviews();
+		for(int message = 0; message < 10; ++message)
+			assertEquals(1, count(text(page, "![a](KSK@a)"), "<img"));
 	}
 }

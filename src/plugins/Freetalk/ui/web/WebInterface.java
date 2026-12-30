@@ -400,6 +400,7 @@ public final class WebInterface {
 			if(!mFreetalk.wotConnected())
 				return new WoTIsMissingPage(webInterface, req, mFreetalk.wotOutdated(), l10n());
 
+			redirectHomeWithoutBoard(req);
 			try {
 				return new NewThreadPage(webInterface, getLoggedInOwnIdentity(context), req, l10n());
 			} catch (NoSuchBoardException e) {
@@ -515,6 +516,7 @@ public final class WebInterface {
 			if(!mFreetalk.wotConnected())
 				return new WoTIsMissingPage(webInterface, req, mFreetalk.wotOutdated(), l10n());
 
+			redirectHomeWithoutBoard(req);
 			try {
 				return new NewReplyPage(webInterface, getLoggedInOwnIdentity(context), req, l10n());
 			} catch (NoSuchBoardException e) {

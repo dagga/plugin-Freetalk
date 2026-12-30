@@ -4,6 +4,7 @@
 package plugins.Freetalk.ui.web;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.fail;
 
 import java.lang.reflect.Proxy;
 import java.net.URI;
@@ -104,5 +105,22 @@ public final class WebInterfaceToadletPOSTTest {
 	@Test public void testWrongFormPassword() throws Exception {
 		redirectingToadlet().handleMethodPOST(URI.create(Freetalk.PLUGIN_URI + "/Test"), post("formPassword", "wrong"), context());
 		assertEquals(403, mReplyCode);
+	}
+
+	/** {@link WebInterface.NewThreadWebInterfaceToadlet} and {@link WebInterface.NewReplyWebInterfaceToadlet} without their form. */
+	@Test public void testPageWithoutBoardRedirectsHome() throws Exception {
+		for(HTTPRequest request : new HTTPRequest[] { post(), post("BoardName", "") }) {
+			try {
+				WebInterfaceToadlet.redirectHomeWithoutBoard(request);
+				fail("Not redirected");
+			} catch(RedirectException e) {
+				assertEquals(URI.create(Freetalk.PLUGIN_URI + "/"), e.getTarget());
+			}
+		}
+	}
+
+	/** An unknown board is still reported by the page. */
+	@Test public void testPageWithBoardIsNotRedirected() throws Exception {
+		WebInterfaceToadlet.redirectHomeWithoutBoard(post("BoardName", "eng.test"));
 	}
 }

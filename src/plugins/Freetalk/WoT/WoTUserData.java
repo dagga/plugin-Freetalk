@@ -16,6 +16,7 @@ import freenet.node.FSParseException;
 import freenet.node.PrioRunnable;
 import freenet.support.Base64;
 import freenet.support.Executor;
+import freenet.support.HexUtil;
 import freenet.support.IllegalBase64Exception;
 import freenet.support.Logger;
 import freenet.support.SimpleFieldSet;
@@ -27,6 +28,7 @@ import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.Message.Attachment;
 import plugins.Freetalk.Message.MessageID;
 import plugins.Freetalk.MessageRating;
+import plugins.Freetalk.OutgoingAttachment;
 import plugins.Freetalk.OwnMessage;
 import plugins.Freetalk.OwnMessageList;
 import plugins.Freetalk.SubscribedBoard;
@@ -43,7 +45,7 @@ import plugins.Freetalk.util.MimeType;
  * <ul>
  * <li>the settings of Freetalk and of the own identities</li>
  * <li>the boards to which the own identities are subscribed</li>
- * <li>the own messages which were not published yet</li>
+ * <li>the own messages which were not published yet. The content of attached files stays in the {@link plugins.Freetalk.AttachmentFiles}.</li>
  * <li>the ratings of messages</li>
  * </ul>
  * Everything else comes from the network, or from WoT. WoT tells Freetalk the own identities some time after the startup, and the rated messages
@@ -64,6 +66,13 @@ public final class WoTUserData implements PrioRunnable {
 	private static final String MESSAGES = "UnpublishedMessages";
 	private static final String RATINGS = "Ratings";
 	private static final String BOARDS = "Boards";
+	private static final String ATTACHMENTS = "Attachments";
+
+	/**
+	 * See {@link OutgoingAttachment}. Not in {@link #ATTACHMENTS}: Version 0.5 and older need an URI there, without it they would not restore the
+	 * message at all. So they restore it without its files.
+	 */
+	private static final String OUTGOING_ATTACHMENTS = "OutgoingAttachments";
 
 	private final Freetalk mFreetalk;
 
@@ -228,7 +237,44 @@ public final class WoTUserData implements PrioRunnable {
 			fields.putSingle("URI", attachments[i].getURI().toString());
 			fields.putSingle("MIMEType", attachments[i].getMIMEType().toString());
 			fields.put("Size", attachments[i].getSize());
-			UserDataFile.put(result, "Attachments." + i, fields);
+			UserDataFile.put(result, ATTACHMENTS + "." + i, fields);
+		}
+
+		for(OutgoingAttachment attachment : message.getOutgoingAttachments())
+			UserDataFile.put(result, OUTGOING_ATTACHMENTS + "." + attachment.getPosition(), collectOutgoingAttachment(attachment));
+		return result;
+	}
+
+	private static SimpleFieldSet collectOutgoingAttachment(OutgoingAttachment attachment) {
+		final SimpleFieldSet result = new SimpleFieldSet(false);
+		if(attachment.getStoredFile() != null)
+			result.putSingle("StoredFile", attachment.getStoredFile());
+		putText(result, "Filename", attachment.getFilename());
+		result.putSingle("MIMEType", attachment.getMIMEType().toString());
+		result.put("Size", attachment.getSize());
+		if(attachment.getCryptoKey() != null)
+			result.putSingle("CryptoKey", HexUtil.bytesToHex(attachment.getCryptoKey()));
+		if(attachment.wasInserted())
+			result.putSingle("URI", attachment.getURI().toString());
+		return result;
+	}
+
+	private static OutgoingAttachment createOutgoingAttachment(SimpleFieldSet data) throws Exception {
+		return new OutgoingAttachment(data.get("StoredFile"), getText(data, "Filename"), new MimeType(data.get("MIMEType")), data.getLong("Size"),
+			data.get("CryptoKey") != null ? HexUtil.hexToBytes(data.get("CryptoKey")) : null,
+			data.get("URI") != null ? new FreenetURI(data.get("URI")) : null);
+	}
+
+	/** @return The files of the messages which are not restored yet: They must not be deleted, although no message in the database has them. */
+	public Set<String> getAttachedFiles() {
+		final Set<String> result = new HashSet<String>();
+		for(SimpleFieldSet part : mFile.getPartsToRestore()) {
+			for(SimpleFieldSet message : getList(part, MESSAGES)) {
+				for(SimpleFieldSet attachment : getList(message, OUTGOING_ATTACHMENTS)) {
+					if(attachment.get("StoredFile") != null)
+						result.add(attachment.get("StoredFile"));
+				}
+			}
 		}
 		return result;
 	}
@@ -340,14 +386,14 @@ public final class WoTUserData implements PrioRunnable {
 		return remaining;
 	}
 
-	/** Does nothing if the message exists. */
+	/** If the message exists it is not changed, except that its files are not inserted again. */
 	private void restoreMessage(SimpleFieldSet data) throws Exception {
 		final MessageID id = MessageID.construct(data.get("ID"));
 		final WoTOwnIdentity author = mIdentityManager.getOwnIdentity(data.get("AuthorID"));
 
 		synchronized(mMessageManager) {
 			try {
-				mMessageManager.getOwnMessage(id.toString());
+				restoreInsertedFiles(mMessageManager.getOwnMessage(id.toString()), data);
 				return;
 			} catch(NoSuchMessageException e) { }
 			try {
@@ -360,18 +406,39 @@ public final class WoTUserData implements PrioRunnable {
 				boards.add(mMessageManager.getOrCreateBoard(getText(data, BOARDS + "." + i)));
 
 			final List<Attachment> attachments = new ArrayList<Attachment>();
-			for(SimpleFieldSet attachment : getList(data, "Attachments")) {
+			for(SimpleFieldSet attachment : getList(data, ATTACHMENTS)) {
 				attachments.add(new Attachment(new FreenetURI(attachment.get("URI")), new MimeType(attachment.get("MIMEType")),
 					attachment.getLong("Size")));
 			}
+
+			final List<OutgoingAttachment> outgoingAttachments = new ArrayList<OutgoingAttachment>();
+			for(SimpleFieldSet attachment : getList(data, OUTGOING_ATTACHMENTS))
+				outgoingAttachments.add(createOutgoingAttachment(attachment));
 
 			mMessageManager.restoreMessage(WoTOwnMessage.restore(mFreetalk, id,
 				data.get("ThreadURI") != null ? new WoTMessageURI(data.get("ThreadURI")) : null,
 				data.get("ParentURI") != null ? new WoTMessageURI(data.get("ParentURI")) : null,
 				boards, data.get("ReplyToBoard") != null ? mMessageManager.getOrCreateBoard(getText(data, "ReplyToBoard")) : null, author,
-				getText(data, "Title"), new Date(data.getLong("Date")), getText(data, "Text"), attachments.isEmpty() ? null : attachments));
+				getText(data, "Title"), new Date(data.getLong("Date")), getText(data, "Text"), attachments.isEmpty() ? null : attachments),
+				outgoingAttachments);
 		}
 		Logger.normal(this, "Restored the unpublished message " + id);
+	}
+
+	/**
+	 * The database was replaced by an older copy, which contains the message: Files of it which were inserted since then do not exist anymore, but
+	 * their URIs are known.
+	 */
+	private void restoreInsertedFiles(OwnMessage message, SimpleFieldSet data) throws Exception {
+		for(OutgoingAttachment attachment : message.getOutgoingAttachments()) {
+			if(attachment.wasInserted())
+				continue;
+			String uri = data.get(OUTGOING_ATTACHMENTS + "." + attachment.getPosition() + ".URI");
+			if(uri == null) // Not there anymore if all files were inserted
+				uri = data.get(ATTACHMENTS + "." + attachment.getPosition() + ".URI");
+			if(uri != null)
+				mMessageManager.onAttachedFileInserted(attachment.getStoredFile(), new FreenetURI(uri));
+		}
 	}
 
 	/** @return The subsets "name.0", "name.1" and so on. */

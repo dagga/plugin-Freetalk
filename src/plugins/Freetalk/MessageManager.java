@@ -396,10 +396,17 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 		
 		}
 
+		final List<String> attachedFiles = new ArrayList<String>();
+
 		synchronized(message) { // TODO: Check whether we actually need to lock messages. I don't think so.
 		synchronized(Persistent.transactionLock(db)) {	
 			try {
 				if(message instanceof OwnMessage) {
+					for(OutgoingAttachment attachment : ((OwnMessage)message).getOutgoingAttachments()) {
+						if(attachment.getStoredFile() != null)
+							attachedFiles.add(attachment.getStoredFile());
+					}
+
 					final OwnMessage ownMessage = (OwnMessage)message;
 					
 					for(OwnMessageList.OwnMessageReference ref : getAllOwnReferencesToMessage(ownMessage.getID())) {
@@ -434,6 +441,10 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 			}
 		}
 		}
+
+		// Not before the commit: The message would need them if it failed
+		for(String file : attachedFiles)
+			mFreetalk.getAttachmentFiles().delete(file);
 	}
 	
 	/**
@@ -599,7 +610,7 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 			// TODO: Make sure that deleteMessage also works well for OwnMessages and use it.
 			
 			for(final OwnMessage message : getOwnMessagesBy(ownId)) {
-				message.deleteWithoutCommit();
+				message.deleteWithoutCommit(); // Files which were attached to it are deleted at the next start
 				
 				// We don't need to delete it from the boards because own messages are not being added to boards
 				// We don't need to set parent/thread pointers to this message to null because parent/thread pointers are never set to an OwnMessage 

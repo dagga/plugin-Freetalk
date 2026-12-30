@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 
 import plugins.Freetalk.MarkdownParser;
+import plugins.Freetalk.OutgoingAttachment;
 import plugins.Freetalk.Quoting.TextElement;
 import plugins.Freetalk.Quoting.TextElementType;
 import plugins.Freetalk.ui.web.AttachmentList.Item;
@@ -38,8 +39,11 @@ final class PicturePreviews {
 	/** In bytes. About the limit which FProxy has by default for pictures. */
 	static final long MAX_SIZE = 2 * 1024 * 1024;
 
-	/** The other pictures of the message are only in the list of the files. */
-	static final int MAX_PER_MESSAGE = 3;
+	/**
+	 * So many attached pictures of a message are shown when the user opens the block: all of them, as Freetalk does not attach more files to a
+	 * message. Another program can attach 256. The rest needs another click then.
+	 */
+	static final int MAX_VISIBLE_PER_MESSAGE = OutgoingAttachment.MAX_ATTACHMENTS;
 
 	/** So many pictures of the texts are loaded without a click. Those of the attachments need one. One less than the connections of the browser, so that other pages of the node can be opened. */
 	static final int MAX_VISIBLE_PER_PAGE = 5;
@@ -106,12 +110,22 @@ final class PicturePreviews {
 	void addTo(HTMLNode parent, List<Item> files, BaseL10n l10n) {
 		final List<Item> pictures = new ArrayList<Item>();
 		for(Item file : files) {
-			if(getAddress(file) != null && pictures.size() < MAX_PER_MESSAGE)
+			if(getAddress(file) != null)
 				pictures.add(file);
 		}
 		if(pictures.isEmpty())
 			return;
 
+		final int visible = Math.min(pictures.size(), MAX_VISIBLE_PER_MESSAGE);
+		addPictures(parent, pictures.subList(0, visible), l10n);
+		if(pictures.size() > visible) {
+			final HTMLNode rest = parent.addChild("details");
+			rest.addChild("summary", l10n.getString("AttachmentList.MorePictures", "count", Integer.toString(pictures.size() - visible)));
+			addPictures(rest, pictures.subList(visible, pictures.size()), l10n);
+		}
+	}
+
+	private static void addPictures(HTMLNode parent, List<Item> pictures, BaseL10n l10n) {
 		final HTMLNode previews = parent.addChild("div", "class", "previews");
 		for(Item picture : pictures) {
 			// Leads to the page of FProxy which shows the progress, and has no limit of the size

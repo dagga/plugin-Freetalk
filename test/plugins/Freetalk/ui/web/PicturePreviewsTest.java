@@ -93,9 +93,19 @@ public final class PicturePreviewsTest {
 		assertEquals("/KSK@a%3fforce%3d1%26max-size%3d9?type=image/png&max-size=2097152", address("KSK@a%3fforce%3d1%26max-size%3d9", "image/png", 5));
 	}
 
-	/** A stranger can not make the browser load many pictures with one click. */
-	@Test public void testLimitPerMessage() throws Exception {
-		assertEquals(PicturePreviews.MAX_PER_MESSAGE, count(add(new PicturePreviews(), pictures("a", 256)), "<img"));
+	/** All pictures of a message of Freetalk are shown at once. A stranger can not make the browser load 256 with one click. */
+	@Test public void testManyPictures() throws Exception {
+		for(int i = 1; i <= 10; ++i) {
+			final String html = add(new PicturePreviews(), pictures("a", i));
+			assertEquals(i, count(html, "<img"));
+			assertFalse(html, html.contains("more pictures"));
+		}
+
+		final String html = add(new PicturePreviews(), pictures("a", 256));
+		assertEquals(256, count(html, "<img"));
+		final int rest = html.indexOf("<details><summary>Show more pictures (246)</summary>");
+		assertTrue(html, rest != -1);
+		assertEquals(246, count(html.substring(rest), "<img"));
 	}
 
 	private static String text(PicturePreviews previews, String markdown) {

@@ -30,6 +30,7 @@ import plugins.Freetalk.AttachmentFiles;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.OutgoingAttachment;
 import plugins.Freetalk.OwnIdentity;
+import plugins.Freetalk.PictureMetadata;
 import plugins.Freetalk.exceptions.InvalidParameterException;
 import plugins.Freetalk.util.MimeType;
 import plugins.Freetalk.util.MimeTypeParseException;
@@ -47,6 +48,9 @@ final class AttachmentForm {
 
 	/** A hidden field, see {@link AttachmentDrafts#addSentForm(String)}. */
 	static final String FORM_ID = "FormID";
+
+	/** If it is checked the metadata of pictures are not removed. Must be before the files in the form, because they are stored while it is read. */
+	static final String KEEP_METADATA = "KeepMetadata";
 
 	/** Where the user chooses files. */
 	static final String NEW_FILES = "NewFiles";
@@ -225,18 +229,24 @@ final class AttachmentForm {
 		String storedFile = null;
 		boolean isAccepted = false;
 		try {
-			storedFile = mFiles.store(content, Math.max(0, Math.min(OutgoingAttachment.MAX_FILE_SIZE, freeSize)));
+			// Not the type which the browser sent: It depends on the programs which the user has installed
+			final MimeType mimeType = new MimeType(DefaultMIMETypes.guessMIMEType(filename, false));
+			final long maximalSize = Math.max(0, Math.min(OutgoingAttachment.MAX_FILE_SIZE, freeSize));
+			storedFile = mFields.contains(KEEP_METADATA) ? mFiles.store(content, maximalSize)
+				: mFiles.storeWithoutMetadata(content, mimeType, maximalSize);
 			final long size = mFiles.getSize(storedFile);
 			if(size == 0) {
 				addFileError("Empty", filename);
 				return;
 			}
-			// Not the type which the browser sent: It depends on the programs which the user has installed
-			mDrafts.add(mOwnerID, storedFile, filename, new MimeType(DefaultMIMETypes.guessMIMEType(filename, false)), size);
+			mDrafts.add(mOwnerID, storedFile, filename, mimeType, size);
 			isAccepted = true;
 			mAttachments.put(storedFile, mDrafts.get(mOwnerID, storedFile));
 		} catch(InvalidParameterException e) {
 			addFileError(freeSize >= OutgoingAttachment.MAX_FILE_SIZE ? "TooLarge" : "TooLargeTogether", filename);
+		} catch(PictureMetadata.UnreadablePictureException e) {
+			Logger.normal(this, "Cannot remove the metadata of an attached file", e);
+			addFileError("Metadata", filename);
 		} catch(IOException | MimeTypeParseException e) {
 			Logger.error(this, "Cannot store an attached file", e);
 			mErrors.add(mL10n.getString("AttachmentForm.Error.NotStored", new String[] { "file", "error" },
@@ -361,6 +371,13 @@ final class AttachmentForm {
 		}
 
 		if(mAttachments.size() < OutgoingAttachment.MAX_ATTACHMENTS) {
+			// Never checked when the page is loaded: Otherwise the user could forget it, and publish the metadata of the next file
+			final HTMLNode metadata = box.addChild("p");
+			metadata.addChild("input", new String[] { "type", "name", "id", "aria-describedby" },
+				new String[] { "checkbox", KEEP_METADATA, KEEP_METADATA, KEEP_METADATA + "Note" });
+			metadata.addChild("#", " ");
+			metadata.addChild("label", "for", KEEP_METADATA, mL10n.getString("AttachmentForm.KeepMetadata"));
+
 			final HTMLNode choice = box.addChild("p");
 			choice.addChild("label", "for", NEW_FILES, mL10n.getString("AttachmentForm.Choose"));
 			choice.addChild("#", " ");
@@ -379,6 +396,8 @@ final class AttachmentForm {
 		box.addChild("p", new String[] { "class", "id" }, new String[] { "secondary", BOX_ID + "Limits" }, mL10n.getString("AttachmentForm.Limits",
 			new String[] { "count", "size", "sum" }, new String[] { Integer.toString(OutgoingAttachment.MAX_ATTACHMENTS),
 				formatLimit(OutgoingAttachment.MAX_FILE_SIZE), formatLimit(OutgoingAttachment.MAX_SIZE_OF_ALL_FILES) }));
+		box.addChild("p", new String[] { "class", "id" }, new String[] { "secondary", KEEP_METADATA + "Note" },
+			mL10n.getString("AttachmentForm.Metadata"));
 		box.addChild("p", "class", "secondary", mL10n.getString("AttachmentForm.Warning"));
 	}
 

@@ -614,7 +614,7 @@ public final class ThreadPage extends WebPageImpl {
 				final FreenetURI uri = imageURI(t, viewer);
 				if(uri != null) {
 					final HTMLNode image = parent.addChild(new HTMLNode("img", new String[] { "src", "alt" },
-						new String[] { "/" + uri.toString(), alt != null && !alt.isEmpty() ? alt : uri.toString() }));
+						new String[] { KeyLink.getAddress(uri), alt != null && !alt.isEmpty() ? alt : uri.toString() }));
 					if(title != null)
 						image.addAttribute("title", title);
 					break;
@@ -877,14 +877,16 @@ public final class ThreadPage extends WebPageImpl {
 
 	/**
 	 * @return The Freenet key from which the image is inserted, or null if it is not inserted: The viewer does not want images, or its URI
-	 *     is not a Freenet key. An image is never inserted from outside Freenet, which would tell the site who reads the message.
+	 *     is not a Freenet key, or leads out of it, see {@link KeyLink}. An image is never inserted from outside Freenet,
+	 *     which would tell the site who reads the message.
 	 */
 	private static FreenetURI imageURI(Quoting.TextElement image, OwnIdentity viewer) {
 		final String uriText = image.mAttributes.get(MarkdownParser.URI);
 		if(viewer == null || !viewer.wantsImageDisplay() || uriText == null)
 			return null;
 		try {
-			return new FreenetURI(uriText);
+			final FreenetURI uri = new FreenetURI(uriText);
+			return KeyLink.getAddress(uri) != null ? uri : null;
 		} catch (MalformedURLException e) {
 			return null;
 		}
@@ -923,8 +925,8 @@ public final class ThreadPage extends WebPageImpl {
 	}
 
 	/**
-	 * Adds a link to the URI: a Freenet key through FProxy, an http(s) URI through the confirmation page of fred. Any other URI is
-	 * added as text.
+	 * Adds a link to the URI: a Freenet key through FProxy, an http(s) URI through the confirmation page of fred. Any other URI, and a key
+	 * whose link would lead out of it, see {@link KeyLink}, is added as text.
 	 *
 	 * @param title The title of the link, may be null.
 	 * @param label The text of the link. If empty, the URI is the text.
@@ -950,10 +952,13 @@ public final class ThreadPage extends WebPageImpl {
 		if(linkNode == null && MarkdownParser.isLinkable(uriText)) {
 			try {
 				final FreenetURI uri = new FreenetURI(uriText);
-				linkNode = new HTMLNode("a", "href", "/" + uri.toString());
-				if(title != null)
-					linkNode.addAttribute("title", title);
-				if(label.isEmpty()) {
+				final String address = KeyLink.getAddress(uri);
+				if(address != null) {
+					linkNode = new HTMLNode("a", "href", address);
+					if(title != null)
+						linkNode.addAttribute("title", title);
+				}
+				if(address != null && label.isEmpty()) {
 					linkNode.addChild("abbr", "title", uri.toString(), uri.toShortString());
 					parent.addChild(linkNode);
 					return;

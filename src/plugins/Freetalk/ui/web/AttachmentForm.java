@@ -5,6 +5,7 @@ package plugins.Freetalk.ui.web;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.MalformedURLException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -14,8 +15,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import freenet.client.DefaultMIMETypes;
+import freenet.keys.ClientCHK;
+import freenet.keys.ClientSSK;
+import freenet.keys.FreenetURI;
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
 import freenet.support.Logger;
@@ -37,7 +42,7 @@ import plugins.Freetalk.util.MimeTypeParseException;
  */
 final class AttachmentForm {
 
-	/** The hidden fields for the files which were received already. */
+	/** The hidden fields for the files which were received already, and for the keys. */
 	static final String ATTACHED_FILE = "AttachedFile";
 
 	/** A hidden field, see {@link AttachmentDrafts#addSentForm(String)}. */
@@ -45,6 +50,9 @@ final class AttachmentForm {
 
 	/** Where the user chooses files. */
 	static final String NEW_FILES = "NewFiles";
+
+	/** Where the user enters the keys of files which are in Freenet already, one per line. */
+	static final String NEW_KEYS = "NewKeys";
 
 	static final String ATTACH_BUTTON = "Attach";
 
@@ -75,6 +83,9 @@ final class AttachmentForm {
 	/** Key = value of the hidden field. */
 	private final Map<String, OutgoingAttachment> mAttachments = new LinkedHashMap<String, OutgoingAttachment>();
 
+	/** The lines of {@link #NEW_KEYS} which were not accepted. The user can correct them. */
+	private final List<String> mWrongKeys = new ArrayList<String>();
+
 	/** Without duplicates: Several files can have the same problem. */
 	private final Set<String> mErrors = new LinkedHashSet<String>();
 
@@ -97,8 +108,13 @@ final class AttachmentForm {
 			MultipartReader.read(request, new MultipartReader.Handler() {
 				@Override public void onField(String name, String value) {
 					mFields.add(name);
-					if(name.equals(ATTACHED_FILE))
-						addKnownFile(value);
+					if(name.equals(ATTACHED_FILE)) {
+						if(value.indexOf('@') == -1) // Not a key
+							addKnownFile(value);
+						else
+							addKey(value);
+					} else if(name.equals(NEW_KEYS))
+						Pattern.compile("\\s*[\\r\\n]\\s*").splitAsStream(value.trim()).filter(key -> !key.isEmpty()).forEach(key -> addKey(key));
 					else if(name.equals(REMOVE_BUTTON))
 						remove(value);
 					else if(name.equals(FORM_ID))
@@ -145,6 +161,53 @@ final class AttachmentForm {
 			addError("SentAlready");
 		else
 			addError("NotAvailable");
+	}
+
+	/** @param key What the user entered. */
+	private void addKey(String key) {
+		final FreenetURI uri = parseKey(key);
+		if(uri == null) {
+			// The message is not too long to be understood if the user entered something else
+			mErrors.add(mL10n.getString("AttachmentForm.Error.WrongKey", "key", AttachmentList.cleanName(key)));
+			mWrongKeys.add(key);
+			return;
+		}
+
+		final String name = AttachmentList.getName(uri);
+		if(mAttachments.containsKey(uri.toString()))
+			return;
+		if(mAttachments.size() >= OutgoingAttachment.MAX_ATTACHMENTS) {
+			addFileError("TooMany", name != null ? AttachmentList.cleanName(name) : AttachmentList.cleanName(key));
+			return;
+		}
+		try {
+			mAttachments.put(uri.toString(), new OutgoingAttachment(uri,
+				new MimeType(name != null ? DefaultMIMETypes.guessMIMEType(name, false) : DefaultMIMETypes.DEFAULT_MIME_TYPE), -1));
+		} catch(MimeTypeParseException e) {
+			throw new RuntimeException(e); // MimeType knows all types of DefaultMIMETypes
+		}
+	}
+
+	/**
+	 * Only accepts keys whose content cannot change after the message is sent: Everybody can insert something else with a KSK, and an USK is a whole
+	 * site. An SSK for inserts is refused, too: It would tell the private key of the user to everybody.
+	 *
+	 * @param key Can have the address of the node before it, if the user copied it from the browser.
+	 * @return Null if the key is not accepted.
+	 */
+	static FreenetURI parseKey(String key) {
+		try {
+			final FreenetURI uri = new FreenetURI(key);
+			if(uri.isCHK())
+				new ClientCHK(uri); // Throws if a part is missing
+			else if(uri.isSSK())
+				new ClientSSK(uri); // Same, and if it is one for inserts
+			else
+				return null;
+			return AttachmentList.isLinkable(uri) ? uri : null;
+		} catch(MalformedURLException e) {
+			return null;
+		}
 	}
 
 	private void addNewFile(String filename, InputStream content) {
@@ -202,8 +265,14 @@ final class AttachmentForm {
 	List<AttachmentList.Item> getPreview() {
 		final List<AttachmentList.Item> result = new ArrayList<AttachmentList.Item>();
 		for(OutgoingAttachment attachment : mAttachments.values())
-			result.add(new AttachmentList.Item(attachment.getFilename(), attachment.getMIMEType().toString(), attachment.getSize()));
+			result.add(getItem(attachment));
 		return result;
+	}
+
+	private static AttachmentList.Item getItem(OutgoingAttachment attachment) {
+		final String type = attachment.getMIMEType().toString();
+		return attachment.wasInserted() ? new AttachmentList.Item(attachment.getURI(), type, attachment.getSize())
+			: new AttachmentList.Item(attachment.getFilename(), type, attachment.getSize());
 	}
 
 	/** Posts the message with the attachments. If this throws, the form still has them. */
@@ -216,7 +285,11 @@ final class AttachmentForm {
 		if(mFormID != null && !mDrafts.addSentForm(mFormID))
 			throw new Exception(mL10n.getString("AttachmentForm.Error.FormSentAlready"));
 
-		final List<String> storedFiles = new ArrayList<String>(mAttachments.keySet());
+		final List<String> storedFiles = new ArrayList<String>();
+		for(OutgoingAttachment attachment : mAttachments.values()) {
+			if(!attachment.wasInserted())
+				storedFiles.add(attachment.getStoredFile());
+		}
 		boolean wasSent = false;
 		try {
 			if(!mDrafts.take(mOwnerID, storedFiles)) {
@@ -272,16 +345,17 @@ final class AttachmentForm {
 		if(!mAttachments.isEmpty()) {
 			final HTMLNode list = box.addChild("ul", "class", "attached-files");
 			for(Map.Entry<String, OutgoingAttachment> entry : mAttachments.entrySet()) {
-				final OutgoingAttachment attachment = entry.getValue();
+				final AttachmentList.Item file = getItem(entry.getValue());
+				final String name = file.mName != null ? file.mName : mL10n.getString("AttachmentList.NoName");
 				final HTMLNode item = list.addChild("li");
 				item.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", ATTACHED_FILE, entry.getKey() });
-				item.addChild("bdi", attachment.getFilename());
+				item.addChild("bdi", name);
 				item.addChild("#", " ");
-				item.addChild("span", "class", "secondary", AttachmentList.formatSize(attachment.getSize(), mL10n));
+				item.addChild("span", "class", "secondary", AttachmentList.formatSize(file.mSize, mL10n));
 				item.addChild("#", " ");
 				item.addChild("button", new String[] { "type", "name", "value", "formaction", "aria-label" },
 					new String[] { "submit", REMOVE_BUTTON, entry.getKey(), target,
-						mL10n.getString("AttachmentForm.RemoveFile", "file", attachment.getFilename()) },
+						mL10n.getString("AttachmentForm.RemoveFile", "file", name) },
 					mL10n.getString("AttachmentForm.Remove"));
 			}
 		}
@@ -292,8 +366,14 @@ final class AttachmentForm {
 			choice.addChild("#", " ");
 			choice.addChild("input", new String[] { "type", "name", "id", "multiple", "aria-describedby" },
 				new String[] { "file", NEW_FILES, NEW_FILES, "multiple", BOX_ID + "Limits" });
-			choice.addChild("#", " ");
-			choice.addChild("button", new String[] { "type", "name", "value", "formaction" },
+
+			// Several lines, also because the enter key in a field with one line would send the message
+			final HTMLNode keys = box.addChild("p");
+			keys.addChild("label", "for", NEW_KEYS, mL10n.getString("AttachmentForm.Keys"));
+			keys.addChild("textarea", new String[] { "name", "id", "class", "cols", "rows", "spellcheck" },
+				new String[] { NEW_KEYS, NEW_KEYS, "attached-keys", "80", "2", "false" }, String.join("\n", mWrongKeys));
+
+			box.addChild("p").addChild("button", new String[] { "type", "name", "value", "formaction" },
 				new String[] { "submit", ATTACH_BUTTON, "Attach", target }, mL10n.getString("AttachmentForm.Attach"));
 		}
 		box.addChild("p", new String[] { "class", "id" }, new String[] { "secondary", BOX_ID + "Limits" }, mL10n.getString("AttachmentForm.Limits",
@@ -304,7 +384,7 @@ final class AttachmentForm {
 
 	/** Tells after the message was posted that it waits for its files. */
 	void addWaitingNote(HTMLNode parent) {
-		if(!mAttachments.isEmpty()) {
+		if(mAttachments.values().stream().anyMatch(attachment -> !attachment.wasInserted())) {
 			mL10n.addL10nSubstitution(parent.addChild("p"), "AttachmentForm.Waiting", new String[] { "link" },
 				new HTMLNode[] { HTMLNode.link(OutboxPage.getURI()) });
 		}

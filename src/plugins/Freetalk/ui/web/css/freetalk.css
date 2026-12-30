@@ -36,6 +36,7 @@
 /* What the user entered in a form is wrong */
 .freetalk .form-error {
 	color: red;
+	overflow-wrap: anywhere; /* It can contain a Freenet key */
 }
 
 /*
@@ -81,7 +82,13 @@
 	overflow-wrap: anywhere;
 }
 
-.freetalk input[type="file"] {
+/* Below its label */
+.freetalk .attached-keys {
+	display: block;
+}
+
+.freetalk input[type="file"],
+.freetalk .attached-keys {
 	max-width: 100%;
 	box-sizing: border-box;
 }

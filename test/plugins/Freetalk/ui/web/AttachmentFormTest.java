@@ -275,6 +275,70 @@ public final class AttachmentFormTest extends DatabaseBasedTest {
 		assertError("A file is not available anymore", receive(mAlice, new Form().field(AttachmentForm.ATTACHED_FILE, "../../" + getDatabaseFilename())));
 	}
 
+	private static final String CHK = "CHK@DTCDUmnkKFlrJi9UlDDVqXlktsIXvAJ~ZTseyx5cAZs,PmA2rLgWZKVyMXxSn-ZihSskPYDTY19uhrMwqDV-~Sk,AAICAAI";
+	private static final String SSK = "SSK@WcOyByjhHpYE-GeA4f0QTm8WxIMLeuTeHH0OvoIySLI,m2xhPKGLhq1yqpqdYp0Yvbs~qdnJU4PD0NmWga1cwRE,AQACAAE";
+
+	/** Files which are in Freenet already */
+	public void testKeys() throws Exception {
+		AttachmentForm form = receive(mAlice, newFiles(new Form(), "1.txt").field(AttachmentForm.NEW_KEYS,
+			"\r\n" + CHK + "/photo%20%c3%a9.jpg\r\n\r\n  http://127.0.0.1:8888/" + SSK + "/song/a.ogg?type=text/html\r\n" + CHK + "\r\n" + CHK));
+		assertFalse(form.hasErrors());
+		String html = getHTML(form);
+		assertTrue(html, html.contains("<bdi>photo \u00e9.jpg</bdi>") || html.contains("<bdi>photo &eacute;.jpg</bdi>"));
+		assertTrue(html, html.contains("unknown size"));
+
+		form = receive(mAlice, getNextForm(form));
+		assertFalse(form.hasErrors());
+		final List<OutgoingAttachment> files = new ArrayList<OutgoingAttachment>(form.getAttachments());
+		assertEquals(4, files.size());
+		assertEquals("image/jpeg", files.get(1).getMIMEType().toString());
+		assertEquals(CHK + "/photo%20\u00e9.jpg", files.get(1).getURI().toString());
+		assertEquals(-1, files.get(1).getSize());
+		assertEquals(SSK + "/song/a.ogg", files.get(2).getURI().toString());
+		assertEquals("application/octet-stream", files.get(3).getMIMEType().toString());
+		assertEquals("/" + CHK, "/" + form.getPreview().get(3).mURI);
+
+		form = receive(mAlice, getNextForm(form).field(AttachmentForm.REMOVE_BUTTON, files.get(1).getURI().toString()));
+		assertEquals(3, form.getAttachments().size());
+		send(mAlice, form);
+		assertEquals(3, mMessageManager.getNotInsertedOwnMessages(mAlice).next().getOutgoingAttachments().size());
+	}
+
+	/** Then nothing has to be inserted before the message. */
+	public void testOnlyKeys() throws Exception {
+		final AttachmentForm form = receive(mAlice, new Form().field(AttachmentForm.NEW_KEYS, CHK + "/1.txt"));
+		send(mAlice, form);
+		final WoTOwnMessage message = mMessageManager.getNotInsertedOwnMessages(mAlice).next();
+		assertEquals(0, message.getOutgoingAttachments().size());
+		assertEquals(CHK + "/1.txt", message.getAttachments()[0].getURI().toString());
+		final HTMLNode box = new HTMLNode("div");
+		form.addWaitingNote(box);
+		assertEquals("", box.generateChildren());
+	}
+
+	/** The user can correct them. */
+	public void testWrongKeys() throws Exception {
+		final String[] wrong = { "abc <b>", CHK.substring(0, 80), "CHK@", "KSK@file.txt", "USK" + SSK.substring(3) + "/site/1/", SSK, "https://example.org/",
+			"SSK@Ze0-i5NRq60j549pck~Sb2zsyf98KNKczPsAGgT1lUE,m2xhPKGLhq1yqpqdYp0Yvbs~qdnJU4PD0NmWga1cwRE,AQECAAE/insert.txt",
+			CHK + "/../../config/" };
+		for(String key : wrong) {
+			final AttachmentForm form = receive(mAlice, new Form().field(AttachmentForm.NEW_KEYS, CHK + "/1.txt\n" + key));
+			assertEquals(key, 1, form.getAttachments().size());
+			assertError("It is not the complete CHK or SSK key of a file.", form);
+			final String html = getHTML(form);
+			assertTrue(html, html.contains(">" + key.replace("<", "&lt;").replace(">", "&gt;") + "</textarea>"));
+		}
+	}
+
+	public void testTooManyKeys() throws Exception {
+		final StringBuilder keys = new StringBuilder();
+		for(int i = 1; i <= 11; ++i)
+			keys.append(CHK + "/" + i + ".txt\n");
+		final AttachmentForm form = receive(mAlice, new Form().field(AttachmentForm.NEW_KEYS, keys.toString()));
+		assertEquals(10, form.getAttachments().size());
+		assertError("The file &ldquo;11.txt&rdquo; was not attached: A message can have 10 files.", form);
+	}
+
 	/** The enter key in a text field presses the first button. */
 	public void testDefaultButton() {
 		final HTMLNode form = new HTMLNode("form");

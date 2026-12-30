@@ -114,7 +114,7 @@ final class AttachmentList {
 	 *
 	 * @return Null if the address does not contain a name.
 	 */
-	private static String getName(FreenetURI uri) {
+	static String getName(FreenetURI uri) {
 		final List<String> parts = getParts(uri);
 		for(int i = parts.size() - 1; i >= 0; --i) {
 			if(cleanName(parts.get(i)) != null)

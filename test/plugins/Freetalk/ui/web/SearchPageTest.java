@@ -72,6 +72,13 @@ public final class SearchPageTest extends DatabaseBasedTest {
 
 	/** Stores a message as if it was downloaded. */
 	private WoTMessage receiveMessage(WoTMessage thread, String title, String text, String... boardNames) throws Exception {
+		final WoTMessage message = createMessage(thread, title, text, boardNames);
+		mMessageManager.onMessageReceived(message);
+		return message;
+	}
+
+	/** Only stores the list which contains the message. */
+	private WoTMessage createMessage(WoTMessage thread, String title, String text, String... boardNames) throws Exception {
 		final Set<Board> boards = new HashSet<Board>();
 		for(String boardName : boardNames)
 			boards.add(mMessageManager.getOrCreateBoard(boardName));
@@ -93,7 +100,6 @@ public final class SearchPageTest extends DatabaseBasedTest {
 		final WoTMessage message = WoTMessage.construct(mFreetalk, list, freenetURI, MessageID.construct(uri.getMessageID()),
 			thread != null ? thread.getURI() : null, thread != null ? thread.getURI() : null, boards, board, mAuthor, title, date, text, null);
 		message.initializeTransient(mFreetalk);
-		mMessageManager.onMessageReceived(message);
 		return message;
 	}
 
@@ -131,7 +137,11 @@ public final class SearchPageTest extends DatabaseBasedTest {
 	}
 
 	private static void assertContains(String html, String text) {
-		assertTrue(text + " is missing in:\n" + html, html.contains(text));
+		assertContains(text, html, text);
+	}
+
+	private static void assertContains(String message, String html, String text) {
+		assertTrue(message + " is missing in:\n" + html, html.contains(text));
 	}
 
 	private static void assertContainsNot(String html, String text) {
@@ -158,7 +168,7 @@ public final class SearchPageTest extends DatabaseBasedTest {
 		assertContains(html, " href=\"/Freetalk/showThread?BoardName=eng.one&amp;ThreadID=" + thread.getID() + "#" + thread.getID()
 			+ "\">First &lt;b&gt;</a>");
 		assertContains(html, "<a href=\"/Freetalk/showBoard?name=eng.one\">eng.one</a>, <a href=\"/Freetalk/showBoard?name=eng.two\">eng.two</a>");
-		assertContains(html, "data-label=\"Author\">author");
+		assertContains(html, "data-label=\"Author\"><a href=\"" + SearchFilter.ofAuthor(mAuthor.getID()).getURI() + "\" title=\"Messages of author@");
 		assertContains(html, "<time datetime=");
 		assertContainsNot(html, "Hidden");
 
@@ -175,6 +185,53 @@ public final class SearchPageTest extends DatabaseBasedTest {
 		assertContains(html, "<option selected=\"selected\" value=\"eng.two\">");
 		// In the board which was selected, not in the first one of the message
 		assertContains(html, "BoardName=eng.two&amp;ThreadID=" + thread.getID() + "#" + thread.getID());
+	}
+
+	public void testMessagesOfIdentity() throws Exception {
+		final WoTMessage thread = receiveMessage(null, "Thread", "one", "eng.one");
+		mAuthor = createOwnIdentity("other");
+		Persistent.checkedCommit(db, this);
+		final WoTMessage reply = receiveMessage(thread, "Reply", "two", "eng.one");
+		receiveMessage(null, "Second", "three", "eng.two");
+		final String uri = "?AuthorID=" + mAuthor.getID();
+
+		String html = page(uri);
+		assertContains(html, "<h2 class=\"box-title\">Messages of other@");
+		assertContains(html, "Messages found: 2<");
+		assertContainsNot(html, "Not listed:");
+		assertContains(html, "class=\"identity-id secondary\">" + mAuthor.getID() + "<");
+		assertContains(html, "<input name=\"AuthorID\" type=\"hidden\" value=\"" + mAuthor.getID() + "\"");
+		assertContainsNot(html, "id=\"Author\"");
+		assertContainsNot(html, "Sort=Author");
+		assertContains(html, "#" + reply.getID() + "\">Reply</a>");
+		assertContains("To whom", html, "data-label=\"In reply to\"><a href=\"" + SearchFilter.ofAuthor(thread.getAuthor().getID()).getURI()
+			+ "\" title=\"Messages of author@");
+		assertContains("The other one is no reply", html, "data-label=\"In reply to\">&ndash;<");
+		assertContains(page(uri + "&Text=two"), "Messages found: 1<");
+
+		// The other pages count this one, too
+		receiveMessage(null, "Hidden", "four", "eng.other");
+		html = page(uri);
+		assertContains(html, "Messages found: 2<");
+		assertContains(html, "Not listed: 1 of the 3 downloaded messages");
+		assertContainsNot(page(uri + "&Text=two"), "Not listed:");
+	}
+
+	public void testReplyToMessageWhichIsNotAvailable() throws Exception {
+		final WoTMessage thread = createMessage(null, "Thread", "one", "eng.one");
+		receiveMessage(thread, "Reply", "two", "eng.one");
+		final String html = page("?AuthorID=" + mAuthor.getID());
+		assertContains(html, "data-label=\"In reply to\">A message which is not available<");
+	}
+
+	public void testUnknownIdentity() throws Exception {
+		receiveMessage(null, "Thread", "one", "eng.one");
+		for(String id : new String[] { "%3Cb%3E", "x", mAuthor.getID().substring(1) }) {
+			final String html = page("?AuthorID=" + id);
+			assertContains(html, "Freetalk does not know this identity");
+			assertContains(html, "No message was found.");
+			assertContainsNot(html, "<b>");
+		}
 	}
 
 	public void testNothingFound() throws Exception {

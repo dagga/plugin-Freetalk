@@ -78,6 +78,9 @@ public final class IdentityFilterTest {
 		final String html = page.generate();
 		assertFalse(html, html.contains("<b>") || html.contains("<bob>"));
 		assertTrue(html, html.contains("&lt;bob&gt;") && html.matches("(?s).*data-label=\"Trust\">\\s*-5\\s*</td>.*") && html.contains("1970-01-01"));
+		assertTrue("The number leads to the messages", SearchFilterTest.toHTML(page).contains(
+			"<a aria-label=\"Messages of &lt;bob&gt;: 2\" href=\"/Freetalk/Search?AuthorID=k1\" title=\"Messages of &lt;bob&gt;\">2</a>"));
+		assertFalse("But not if there are none", html.contains("AuthorID=k3"));
 		assertTrue("No message", html.contains("&ndash;"));
 		assertFalse("Text is missing", html.contains("IdentityEditor."));
 	}

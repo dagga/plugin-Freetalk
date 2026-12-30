@@ -2130,6 +2130,19 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	}
 	
 	/**
+	 * Counts the messages of {@link #getMessagesBy(Identity)} without the ones which arrived after the given date. Does not read them.
+	 * Does not need the lock of the MessageManager.
+	 */
+	public int countMessagesBy(final Identity author, final Date arrivedUntil) {
+		final Query query = db.query();
+		query.constrain(Message.class);
+		query.constrain(OwnMessage.class).not();
+		query.descend("mAuthor").constrain(author).identity();
+		query.descend("mCreationDate").constrain(arrivedUntil).greater().not();
+		return query.execute().size();
+	}
+
+	/**
 	 * Get a list of locally stored own messages of the given identity. 
 	 * Locally stored means that only messages of class {@link OwnMessage} are returned.
 	 * 

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import plugins.Freetalk.Freetalk;
+import plugins.Freetalk.Identity;
 import plugins.Freetalk.Message;
 import plugins.Freetalk.MessageManager;
 import plugins.Freetalk.MessageSearch;
@@ -18,6 +19,8 @@ import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.SearchText;
 import plugins.Freetalk.SubscribedBoard;
 import plugins.Freetalk.SubscribedBoard.BoardMessageLink;
+import plugins.Freetalk.exceptions.NoSuchIdentityException;
+import plugins.Freetalk.exceptions.NoSuchMessageException;
 import plugins.Freetalk.ui.web.SearchQueue.BusyException;
 import freenet.clients.http.PageMaker;
 import freenet.clients.http.RedirectException;
@@ -67,18 +70,41 @@ public final class SearchPage extends WebPageImpl {
 			boards = new ArrayList<SubscribedBoard>(messageManager.subscribedBoardIteratorSortedByName(viewer).toList());
 		}
 
-		final Criteria criteria = new Criteria(filter, boards);
+		Identity author = null;
+		if(!filter.get(SearchFilter.AUTHOR_ID).isEmpty()) {
+			try {
+				author = freetalk.getIdentityManager().getIdentity(filter.get(SearchFilter.AUTHOR_ID));
+			} catch(NoSuchIdentityException e) {
+				// Is explained in the form. It was deleted, or the ID in the URI is wrong.
+			}
+		}
+
+		final Criteria criteria = new Criteria(filter, boards, author);
 		addForm(addInfobox(parent, getInfobox(pageMaker, l10n.getString("SearchPage.Header"), BOX_HEADING_LEVEL)), l10n, criteria, boards);
 		if(!filter.hasCriterion() || criteria.hasError())
 			return;
 
-		final HTMLNode box = addInfobox(parent, getInfobox(pageMaker, l10n.getString("SearchPage.Results.Header"), BOX_HEADING_LEVEL));
+		final String title = author != null ? l10n.getString("SearchPage.MessagesOf", "author", author.getShortestUniqueName())
+			: l10n.getString("SearchPage.Results.Header");
+		final HTMLNode box = addInfobox(parent, getInfobox(pageMaker, title, BOX_HEADING_LEVEL));
 		try {
-			addResults(box, l10n, filter, queue.run(viewer.getID() + ' ' + filter.getURI(),
-				() -> criteria.getSearch(freetalk, viewer).search(filter.getPage())));
+			final MessageSearch.Result result = queue.run(viewer.getID() + ' ' + filter.getURI(),
+				() -> criteria.getSearch(freetalk, viewer).search(filter.getPage()));
+			// Not if there are other criteria: Then nobody expects to see all messages
+			if(author != null && filter.hasOnlyAuthorID())
+				addNotListedCount(box, l10n, messageManager.countMessagesBy(author, result.getArrivedUntil()), result.getCount());
+			addResults(box, l10n, filter, result);
 		} catch(BusyException e) {
 			l10n.addL10nSubstitution(box.addChild("p"), "SearchPage.Results.Busy", new String[] { "link" },
 				new HTMLNode[] { HTMLNode.link(filter.getURI()) });
+		}
+	}
+
+	/** The other pages of Freetalk show the number of all messages of an identity: Explains why the list has fewer. */
+	private static void addNotListedCount(HTMLNode parent, BaseL10n l10n, int downloadedCount, int listedCount) {
+		if(downloadedCount > listedCount) {
+			parent.addChild("p", l10n.getString("SearchPage.NotListed", new String[] { "count", "total" },
+				new String[] { Integer.toString(downloadedCount - listedCount), Integer.toString(downloadedCount) }));
 		}
 	}
 
@@ -87,6 +113,8 @@ public final class SearchPage extends WebPageImpl {
 		final SearchFilter mFilter;
 		/** Null for all, like the days. */
 		final SubscribedBoard mBoard;
+		/** Null if the user did not select one, or if it is not known. */
+		final Identity mAuthor;
 		LocalDate mFrom = null;
 		LocalDate mTo = null;
 		/** What is wrong, by the name of the control: the key of the text. Null if nothing is. */
@@ -94,8 +122,9 @@ public final class SearchPage extends WebPageImpl {
 		String mFromError = null;
 		String mToError = null;
 
-		Criteria(SearchFilter filter, List<SubscribedBoard> boards) {
+		Criteria(SearchFilter filter, List<SubscribedBoard> boards, Identity author) {
 			mFilter = filter;
+			mAuthor = author;
 
 			final String boardName = filter.get(SearchFilter.BOARD);
 			SubscribedBoard board = null;
@@ -131,6 +160,7 @@ public final class SearchPage extends WebPageImpl {
 				.setText(mFilter.getSearchText())
 				.setSubject(mFilter.get(SearchFilter.SUBJECT))
 				.setAuthorName(mFilter.get(SearchFilter.AUTHOR))
+				.setAuthorID(mFilter.get(SearchFilter.AUTHOR_ID).isEmpty() ? null : mFilter.get(SearchFilter.AUTHOR_ID))
 				.setBoard(mBoard)
 				.setDays(mFrom, mTo, ZoneId.systemDefault()) // As WebPageImpl.formatDate()
 				.setSort(mFilter.getSort(), mFilter.isDescending())
@@ -153,7 +183,10 @@ public final class SearchPage extends WebPageImpl {
 		addSyntax(textField, l10n);
 
 		addTextField(form, l10n, filter, SearchFilter.SUBJECT, Message.MAX_MESSAGE_TITLE_TEXT_LENGTH);
-		addTextField(form, l10n, filter, SearchFilter.AUTHOR, SearchFilter.MAX_AUTHOR_LENGTH);
+		if(filter.get(SearchFilter.AUTHOR_ID).isEmpty())
+			addTextField(form, l10n, filter, SearchFilter.AUTHOR, SearchFilter.MAX_AUTHOR_LENGTH);
+		else
+			addAuthor(form, l10n, filter, criteria.mAuthor);
 
 		final HTMLNode boardField = addField(form, l10n, SearchFilter.BOARD);
 		final HTMLNode select = boardField.addChild("select", new String[] { "name", "id" }, new String[] { SearchFilter.BOARD, SearchFilter.BOARD });
@@ -184,6 +217,18 @@ public final class SearchPage extends WebPageImpl {
 	private static HTMLNode addField(HTMLNode form, BaseL10n l10n, String name) {
 		form.addChild("label", "for", name, l10n.getString("SearchPage." + name));
 		return form.addChild("div", "class", "field");
+	}
+
+	/** Shows the identity whose ID is in the URI, instead of the field for a name. The form keeps the ID as a hidden input. */
+	private static void addAuthor(HTMLNode form, BaseL10n l10n, SearchFilter filter, Identity author) {
+		form.addChild("span", "class", "filter-label", l10n.getString("SearchPage.AuthorID"));
+		final HTMLNode field = form.addChild("div", "class", "field");
+		if(author != null)
+			ThreadPage.addAvatarAndName(field, author.getID(), author.getShortestUniqueName());
+		else
+			field.addChild("div", l10n.getString("SearchPage.AuthorID.Unknown"));
+		field.addChild("div", "class", "identity-id secondary", filter.get(SearchFilter.AUTHOR_ID));
+		field.addChild("a", "href", filter.withoutAuthorID().getURI(), l10n.getString("SearchPage.AuthorID.Remove"));
 	}
 
 	/** @return The parent of the control. */
@@ -247,6 +292,8 @@ public final class SearchPage extends WebPageImpl {
 		filters.addChild("p", l10n.getString("SearchPage.Results.Count", "count", Integer.toString(result.getCount())));
 		final HTMLNode sorts = addFilterLinks(filters, l10n.getString("SelectBoardsPage.Sort"));
 		for(MessageSearch.Sort sort : MessageSearch.Sort.values()) {
+			if(sort == MessageSearch.Sort.Author && !filter.get(SearchFilter.AUTHOR_ID).isEmpty())
+				continue; // All have the same
 			addFilterLink(sorts, l10n.getString("SearchPage.Sort." + sort), filter.withSort(sort).getURI(), sort == filter.getSort());
 		}
 		final HTMLNode orders = addFilterLinks(filters, l10n.getString("SearchPage.Order"));
@@ -279,7 +326,9 @@ public final class SearchPage extends WebPageImpl {
 	}
 
 	private static void addTable(HTMLNode parent, BaseL10n l10n, SearchFilter filter, List<FoundMessage> messages) {
-		final String authorHeader = l10n.getString("SearchPage.Results.Author");
+		// All messages of an identity have the same author, but the user wants to know to whom it replied
+		final boolean isOfOneAuthor = !filter.get(SearchFilter.AUTHOR_ID).isEmpty();
+		final String authorHeader = l10n.getString(isOfOneAuthor ? "SearchPage.Results.InReplyTo" : "SearchPage.Results.Author");
 		final String boardsHeader = l10n.getString("SearchPage.Results.Boards");
 		final String dateHeader = l10n.getString("SearchPage.Results.Date");
 
@@ -304,7 +353,13 @@ public final class SearchPage extends WebPageImpl {
 			subjectCell.addChild("a", new String[] { "class", "href" }, new String[] { link.wasRead() ? "name" : "name unread",
 				ThreadPage.getURI(link.getBoard().getName(), link.getThreadID(), link.getMessageID()).toString() }, message.getTitle());
 
-			setColumnLabel(row.addChild("td", "class", "author-cell", message.getAuthor().getShortestUniqueName()), authorHeader);
+			final HTMLNode authorCell = setColumnLabel(row.addChild("td", "class", "author-cell"), authorHeader);
+			if(!isOfOneAuthor)
+				addAuthorLink(authorCell, l10n, message.getAuthor());
+			else if(found.getParent() != null)
+				addAuthorLink(authorCell, l10n, found.getParent().getAuthor());
+			else
+				authorCell.addChild("#", isReply(message) ? l10n.getString("SearchPage.Results.InReplyTo.NotAvailable") : "\u2013");
 
 			final HTMLNode boardsCell = setColumnLabel(row.addChild("td", "class", "board-cell"), boardsHeader);
 			String separator = "";
@@ -316,6 +371,33 @@ public final class SearchPage extends WebPageImpl {
 
 			addDate(setColumnLabel(row.addChild("td", "class", "date-cell"), dateHeader), message.getDate());
 		}
+	}
+
+	private static boolean isReply(Message message) {
+		try {
+			message.getParentID();
+			return true;
+		} catch(NoSuchMessageException e) {
+			return false;
+		}
+	}
+
+	/** Adds the name of an identity as a link to its messages. */
+	private static void addAuthorLink(HTMLNode parent, BaseL10n l10n, Identity author) {
+		final String name = author.getShortestUniqueName();
+		parent.addChild("a", new String[] { "href", "title" }, new String[] { SearchFilter.ofAuthor(author.getID()).getURI(),
+			l10n.getString("SearchPage.MessagesOf", "author", name) }, name);
+	}
+
+	/** Adds the number of messages of an identity as a link to them. Screen readers, which can list the links of a page, read whose they are. */
+	static void addMessageCount(HTMLNode parent, BaseL10n l10n, String identityID, String name, int count) {
+		if(count == 0) {
+			parent.addChild("#", "0");
+			return;
+		}
+		final String title = l10n.getString("SearchPage.MessagesOf", "author", name);
+		parent.addChild("a", new String[] { "href", "title", "aria-label" },
+			new String[] { SearchFilter.ofAuthor(identityID).getURI(), title, title + ": " + count }, Integer.toString(count));
 	}
 
 	/** @return The link in the board in which the user searched, else in the first one. */

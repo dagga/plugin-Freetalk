@@ -37,8 +37,9 @@ public final class IdentityEditor extends WebPageImpl {
 		if(mOwnIdentity == null)
 			throw new RedirectException(logIn);
 		maybeDeleteOwnIdentity();
-		makeOwnIdentitiesBox();
-		makeKnownIdentitiesBox();
+		final MessageStatistics statistics = mFreetalk.getMessageManager().getMessageStatistics();
+		makeOwnIdentitiesBox(statistics);
+		makeKnownIdentitiesBox(statistics);
 	}
 	
 	/**
@@ -82,7 +83,7 @@ public final class IdentityEditor extends WebPageImpl {
 			new String[] { "submit", "DeleteOwnIdentity", l10n().getString("IdentityEditor.OwnIdentities.Delete.Button") });
 	}
 	
-	private void makeOwnIdentitiesBox() {
+	private void makeOwnIdentitiesBox(MessageStatistics statistics) {
 		final HTMLNode box = addContentBox(l10n().getString("IdentityEditor.OwnIdentities.Header"));
 
 		final List<WoTOwnIdentity> ownIdentities = new ArrayList<WoTOwnIdentity>();
@@ -97,11 +98,13 @@ public final class IdentityEditor extends WebPageImpl {
 		}
 
 		final String addressHeader = l10n().getString("IdentityEditor.Address");
+		final String messagesHeader = l10n().getString("SelectBoardsPage.BoardTableHeader.Messages");
 		final String wotHeader = l10n().getString("IdentityEditor.OwnIdentities.WoT");
 		final HTMLNode table = box.addChild("table", "class", "list-table identities-table");
 		final HTMLNode header = table.addChild("thead").addChild("tr");
 		header.addChild("th", "class", "author-cell", l10n().getString("IdentityEditor.Name"));
 		header.addChild("th", "class", "main-cell", addressHeader);
+		header.addChild("th", "class", "number-cell", messagesHeader);
 		if(isOneMissing)
 			header.addChild("th", wotHeader);
 		final HTMLNode body = table.addChild("tbody");
@@ -110,6 +113,9 @@ public final class IdentityEditor extends WebPageImpl {
 			final HTMLNode row = body.addChild("tr");
 			ThreadPage.addAvatarAndName(row.addChild("td", "class", "author-cell"), id.getID(), id.getNickname());
 			setColumnLabel(row.addChild("td", "class", "main-cell", id.getFreetalkAddress()), addressHeader);
+			final MessageStatistics.Author messages = statistics.getAuthors().get(id.getID());
+			SearchPage.addMessageCount(setColumnLabel(row.addChild("td", "class", "number-cell"), messagesHeader), l10n(), id.getID(),
+				id.getNickname(), messages != null ? messages.getMessageCount() : 0);
 			if(!isOneMissing)
 				continue;
 			final HTMLNode wotCell = row.addChild("td");
@@ -119,10 +125,9 @@ public final class IdentityEditor extends WebPageImpl {
 	}
 
 	/** There are thousands of them: The page shows a part, see {@link IdentityFilter}. */
-	private void makeKnownIdentitiesBox() {
+	private void makeKnownIdentitiesBox(MessageStatistics statistics) {
 		final HTMLNode box = addContentBox(l10n().getString("IdentityEditor.KnownIdentities.Header"));
 
-		final MessageStatistics statistics = mFreetalk.getMessageManager().getMessageStatistics();
 		final List<IdentityFilter.Entry> all = new ArrayList<IdentityFilter.Entry>();
 		for(Identity id : mFreetalk.getIdentityManager().getAllIdentities()) {
 			if(!(id instanceof OwnIdentity))
@@ -211,8 +216,8 @@ public final class IdentityEditor extends WebPageImpl {
 		final HTMLNode nameCell = row.addChild("td", "class", "main-cell");
 		ThreadPage.addAvatarAndName(nameCell, identity.mID, name);
 		setColumnLabel(row.addChild("td", "class", "number-cell", score), l10n.getString("BoardPage.ThreadTableHeader.Trust"));
-		setColumnLabel(row.addChild("td", "class", "number-cell", Integer.toString(identity.mMessageCount)),
-			l10n.getString("SelectBoardsPage.BoardTableHeader.Messages"));
+		SearchPage.addMessageCount(setColumnLabel(row.addChild("td", "class", "number-cell"),
+			l10n.getString("SelectBoardsPage.BoardTableHeader.Messages")), l10n, identity.mID, name, identity.mMessageCount);
 		final HTMLNode dateCell = setColumnLabel(row.addChild("td", "class", "date-cell"),
 			l10n.getString("SelectBoardsPage.BoardTableHeader.LatestMessage"));
 		if(identity.mLatestMessage != null)

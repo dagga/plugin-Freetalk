@@ -34,6 +34,8 @@ final class SearchFilter {
 	static final String TEXT = "Text";
 	static final String SUBJECT = "Subject";
 	static final String AUTHOR = "Author";
+	/** See {@link MessageSearch#setAuthorID(String)}. */
+	static final String AUTHOR_ID = "AuthorID";
 	static final String BOARD = "Board";
 	static final String FROM = "From";
 	static final String TO = "To";
@@ -54,12 +56,21 @@ final class SearchFilter {
 		mSearchText = text;
 	}
 
+	/** All messages of an identity. */
+	static SearchFilter ofAuthor(String identityID) {
+		final Map<String, String> parameters = new LinkedHashMap<String, String>();
+		put(parameters, AUTHOR_ID, identityID, MAX_AUTHOR_LENGTH);
+		return new SearchFilter(parameters, new SearchText(""));
+	}
+
 	static SearchFilter parse(HTTPRequest request) {
 		final Map<String, String> parameters = new LinkedHashMap<String, String>();
 		final String text = request.getParam(TEXT);
 		put(parameters, TEXT, text, SearchText.MAX_LENGTH);
 		put(parameters, SUBJECT, request.getParam(SUBJECT), Message.MAX_MESSAGE_TITLE_TEXT_LENGTH);
-		put(parameters, AUTHOR, request.getParam(AUTHOR), MAX_AUTHOR_LENGTH);
+		put(parameters, AUTHOR_ID, request.getParam(AUTHOR_ID).trim(), MAX_AUTHOR_LENGTH);
+		if(!parameters.containsKey(AUTHOR_ID)) // It has one name only, and then the form has no field for the name
+			put(parameters, AUTHOR, request.getParam(AUTHOR), MAX_AUTHOR_LENGTH);
 		put(parameters, BOARD, request.getParam(BOARD), Board.MAX_BOARDNAME_TEXT_LENGTH);
 		put(parameters, FROM, request.getParam(FROM), MAX_DATE_LENGTH);
 		put(parameters, TO, request.getParam(TO), MAX_DATE_LENGTH);
@@ -130,11 +141,16 @@ final class SearchFilter {
 
 	/** @return True if the user entered something to search for. The order alone is nothing. */
 	boolean hasCriterion() {
-		for(String name : new String[] { TEXT, SUBJECT, AUTHOR, BOARD, FROM, TO }) {
+		for(String name : new String[] { TEXT, SUBJECT, AUTHOR, AUTHOR_ID, BOARD, FROM, TO }) {
 			if(mParameters.containsKey(name))
 				return true;
 		}
 		return false;
+	}
+
+	/** @return True if nothing else than the identity was entered. */
+	boolean hasOnlyAuthorID() {
+		return mParameters.containsKey(AUTHOR_ID) && !withoutAuthorID().hasCriterion();
 	}
 
 	/**
@@ -155,6 +171,14 @@ final class SearchFilter {
 	/** Like the following ones, starts at the first page and with the messages which arrived meanwhile. */
 	SearchFilter withSort(MessageSearch.Sort sort) {
 		return withOrder(sort, isDescendingByDefault(sort));
+	}
+
+	SearchFilter withoutAuthorID() {
+		final Map<String, String> parameters = new LinkedHashMap<String, String>(mParameters);
+		parameters.remove(AUTHOR_ID);
+		parameters.remove(UNTIL);
+		parameters.remove(PAGE);
+		return new SearchFilter(parameters, mSearchText);
 	}
 
 	SearchFilter withOrder(MessageSearch.Sort sort, boolean descending) {

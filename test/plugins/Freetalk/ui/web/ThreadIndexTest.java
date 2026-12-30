@@ -117,6 +117,18 @@ public final class ThreadIndexTest {
 		assertEquals("The same message twice", "t0 a1 a1", tree(index("t", "a<t", "a<t")));
 	}
 
+	@Test public void testAttachmentsInTree() {
+		final List<Entry> entries = new ArrayList<Entry>();
+		entries.add(new Entry("t", null, "x", new Date(0), true, 12));
+		entries.add(new Entry("a", "t", "y", new Date(0), true));
+		final HTMLNode page = new HTMLNode("div");
+		ThreadPage.addTree(page, new ThreadIndex(entries), NewReplyPageTest.english());
+		final String html = page.generate();
+		final int clip = html.indexOf("aria-label=\"Attachments: 12\"");
+		assertTrue(html, clip > 0 && clip < html.indexOf("href=\"#a\""));
+		assertEquals("Only at the message which has some", clip, html.lastIndexOf("aria-label=\"Attachments"));
+	}
+
 	private static ThreadIndex deepThread(int size) {
 		final String[] messages = new String[size];
 		for(int i = 0; i < size; ++i)

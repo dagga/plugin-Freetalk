@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
@@ -1181,6 +1182,32 @@ public final class SubscribedBoard extends Board {
         q.descend("mWasRead").constrain(false);
         
         return q.execute().size();
+    }
+
+    /**
+     * Get the number of attached files of all messages of each of the given threads, including the first message, with a single query.
+     * It only reads the messages which have attachments.
+     *
+     * @return Key = ID of the thread. Threads without attachments are missing.
+     */
+    public synchronized Map<String, Integer> getAttachmentCounts(Collection<String> threadIDs) {
+    	final Query q = mDB.query();
+    	q.constrain(BoardMessageLink.class);
+    	q.descend("mBoard").constrain(this).identity();
+    	q.descend("mThreadID").constrain(threadIDs);
+    	q.descend("mMessage").descend("mAttachments").constrain(null).not();
+
+    	final Map<String, Integer> result = new HashMap<String, Integer>();
+    	for(BoardMessageLink link : new Persistent.InitializingObjectSet<BoardMessageLink>(mFreetalk, q)) {
+    		try {
+    			final int count = link.getMessage().getAttachmentCount();
+    			if(count > 0)
+    				result.merge(link.getThreadID(), count, Integer::sum);
+    		} catch(MessageNotFetchedException e) {
+    			// It was deleted meanwhile
+    		}
+    	}
+    	return result;
     }
 
     /**

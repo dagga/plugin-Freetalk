@@ -20,7 +20,9 @@ public interface Query {
 	 * Without {@link #descend(String)}: Only return objects of the class or interface, including its subclasses. The constraint can be
 	 * inverted with {@link Constraint#not()}. The first constraint of each query must be a class.<br>
 	 * After {@link #descend(String)}: Only return objects whose field has the given value. If the value is a persistent object use
-	 * {@link Constraint#identity()}, also if it is null.
+	 * {@link Constraint#identity()}, also if it is null.<br>
+	 * If the value is a {@link java.util.Collection}, which must not contain null: Only return objects whose field has one of its values.
+	 * This constraint can not be inverted. One such query is much faster than one for each value.
 	 */
 	Constraint constrain(Object classOrValue);
 

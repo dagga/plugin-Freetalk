@@ -6,6 +6,7 @@ package plugins.Freetalk.ui.web;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 
 import plugins.Freetalk.Board;
 import plugins.Freetalk.Freetalk;
@@ -128,7 +129,12 @@ public final class BoardPage extends WebPageImpl {
 	 *
 	 * @return True if one of the threads is unread.
 	 */
-	private boolean makeThreadsTable(HTMLNode parent, Iterable<BoardThreadLink> threads) {
+	private boolean makeThreadsTable(HTMLNode parent, List<BoardThreadLink> threads) {
+		final List<String> threadIDs = new ArrayList<String>(threads.size());
+		for(BoardThreadLink thread : threads)
+			threadIDs.add(thread.getThreadID());
+		final Map<String, Integer> attachmentCounts = mBoard.getAttachmentCounts(threadIDs);
+
 		final HTMLNode body = addThreadsTable(parent, l10n());
 		boolean firstUnread = true;
 
@@ -141,6 +147,7 @@ public final class BoardPage extends WebPageImpl {
 			final HTMLNode row = addThreadRow(body, l10n(), ThreadPage.getURI(mBoard, thread), ThreadPage.getFirstUnreadURI(mBoard, thread),
 				thread.getMessageTitle(), getAuthorAndTrust(thread), mBoard.threadReplyCount(thread.getThreadID()), unreadCount,
 				thread.getLastReplyDate());
+			AttachmentList.addCount(row.getChildren().get(0), attachmentCounts.getOrDefault(thread.getThreadID(), 0), l10n());
 
 			if(firstUnread && unreadCount > 0) {
 				row.addAttribute("id", "FirstUnreadThread");

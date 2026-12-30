@@ -1,4 +1,5 @@
 AttachmentList.Title=Attachments (${count})
+AttachmentList.Count=Attachments: ${count}
 AttachmentList.Open=Open the file, through the filter of the node
 AttachmentList.Details=${kind} (${type}), ${size}
 AttachmentList.NoName=File without a name

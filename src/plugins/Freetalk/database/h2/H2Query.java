@@ -4,6 +4,7 @@
 package plugins.Freetalk.database.h2;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 import plugins.Freetalk.Persistent;
@@ -209,6 +210,10 @@ final class H2Query implements Query {
 			parameters.add(mDatabase.getID(mValue)); // 0 if it is not stored: There is no such row.
 		}
 
+		private Object toSQL(Column column, Object value) {
+			return value instanceof Persistent ? (Object)mDatabase.getID(value) : column.toSQL(mDatabase, value);
+		}
+
 		void appendFieldSQL(Column column, String name, StringBuilder sql, List<Object> parameters) {
 			if(mValue == null) {
 				if(!mOperator.equals("="))
@@ -217,7 +222,19 @@ final class H2Query implements Query {
 				return;
 			}
 
-			parameters.add(mValue instanceof Persistent ? (Object)mDatabase.getID(mValue) : column.toSQL(mDatabase, mValue));
+			if(mValue instanceof Collection) {
+				if(mNot || !mOperator.equals("="))
+					throw new UnsupportedOperationException("Not supported for several values");
+				final List<Object> values = new ArrayList<Object>();
+				for(Object value : (Collection<?>)mValue)
+					values.add(toSQL(column, value));
+				// One parameter, so the SQL, for which the database keeps the statement, does not depend on the number of values
+				sql.append(name).append(" = ANY(?)");
+				parameters.add(values.toArray());
+				return;
+			}
+
+			parameters.add(toSQL(column, mValue));
 			if(!mNot)
 				sql.append(name).append(' ').append(mOperator).append(" ?");
 			else if(mOperator.equals("="))

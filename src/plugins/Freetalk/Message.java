@@ -886,6 +886,12 @@ public abstract class Message extends Persistent {
 		return mAttachments;
 	}
 
+	/** @return The number of attachments. Faster than {@link #getAttachments()}, whose elements are not read here. */
+	public final int getAttachmentCount() {
+		checkedActivate(1);
+		return mAttachments != null ? mAttachments.length : 0;
+	}
+
 	/**
 	 * Get the thread to which this message belongs. The transient fields of the returned message will be initialized already.
 	 *

@@ -715,6 +715,15 @@
 	margin: 0;
 }
 
+/* The paper clip with the number of files, in the list of the threads and in the tree of a thread */
+.freetalk .attachment-count {
+	white-space: nowrap;
+}
+
+.freetalk .attachment-count .icon {
+	margin-right: 0.1em;
+}
+
 /* The buttons of a message, below its text. Some themes give buttons a large margin. */
 .freetalk .message .message-actions {
 	margin: 0;

@@ -201,6 +201,23 @@ final class AttachmentList {
 			block.addChild("p", "class", "secondary", l10n.getString("AttachmentList.Warning"));
 	}
 
+	/**
+	 * Adds a paper clip with the number of attached files, for lists of messages. Adds nothing if there are none.
+	 *
+	 * @param parent Contains the link to the message, after which the paper clip is shown.
+	 */
+	static void addCount(HTMLNode parent, int count, BaseL10n l10n) {
+		if(count <= 0)
+			return;
+
+		final String text = l10n.getString("AttachmentList.Count", "count", Integer.toString(count));
+		parent.addChild("#", " ");
+		final HTMLNode node = parent.addChild("span", new String[] { "class", "role", "aria-label", "title" },
+			new String[] { "attachment-count secondary", "img", text, text });
+		Icon.Attachment.addTo(node);
+		node.addChild("#", Integer.toString(count));
+	}
+
 	private static void addFiles(HTMLNode parent, List<Item> files, BaseL10n l10n, boolean canDownload) {
 		// Some browsers do not tell screen readers that it is a list if it has no visible markers
 		final HTMLNode list = parent.addChild("ul", "role", "list");

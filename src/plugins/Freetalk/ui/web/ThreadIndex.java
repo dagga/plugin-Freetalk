@@ -29,6 +29,7 @@ final class ThreadIndex {
 		final String mAuthor;
 		final Date mDate;
 		final boolean mWasRead;
+		final int mAttachmentCount;
 		/** The position on the page: 1 for the first message. It changes if an older message is downloaded later. */
 		private int mNumber;
 		private Entry mParent;
@@ -36,11 +37,16 @@ final class ThreadIndex {
 		private Entry mNextUnread;
 
 		Entry(String messageID, String parentID, String author, Date date, boolean wasRead) {
+			this(messageID, parentID, author, date, wasRead, 0);
+		}
+
+		Entry(String messageID, String parentID, String author, Date date, boolean wasRead, int attachmentCount) {
 			mMessageID = messageID;
 			mParentID = parentID;
 			mAuthor = author;
 			mDate = date;
 			mWasRead = wasRead;
+			mAttachmentCount = attachmentCount;
 		}
 
 		boolean isDownloaded() {

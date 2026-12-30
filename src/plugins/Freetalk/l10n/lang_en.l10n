@@ -30,6 +30,7 @@ AttachmentList.UnknownSize=unknown size
 AttachmentList.Download=Download
 AttachmentList.DownloadFile=Download ${name}
 AttachmentList.More=Show ${count} more
+AttachmentList.ShowPictures=Show pictures (${count})
 AttachmentList.Warning=The author of the message chose the names, types and sizes: They can be wrong.
 AttachmentList.Kind.Picture=Picture
 AttachmentList.Kind.Sound=Sound

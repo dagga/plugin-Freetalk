@@ -19,7 +19,7 @@ import freenet.support.SizeUtil;
  * The block with the attached files, below the text of a message.
  *
  * The author of the message chose the name, the type and the size of each file, so they can be wrong. They are only shown, nothing depends on
- * them, and FProxy never gets the type from here: It uses the one of the file itself.
+ * them, and the links do not tell FProxy the type: It uses the one of the file itself. For small pictures see {@link PicturePreviews}.
  *
  * Both ways to get a file go through the content filter of the node:<br>
  * - The name is a link to the file in FProxy, as the links in the text of a message. FProxy shows what its filter can make safe. For all other
@@ -169,8 +169,9 @@ final class AttachmentList {
 	 *
 	 * @param downloadForm Adds a form for {@link #addDownloadParameters(HTMLNode, File)} to the given node and returns it. Null if the files
 	 *     can not be downloaded, because they are not inserted yet.
+	 * @param previews Of the page, null if no pictures shall be shown.
 	 */
-	static void addTo(HTMLNode parent, List<Item> files, BaseL10n l10n, Function<HTMLNode, HTMLNode> downloadForm) {
+	static void addTo(HTMLNode parent, List<Item> files, BaseL10n l10n, Function<HTMLNode, HTMLNode> downloadForm, PicturePreviews previews) {
 		if(files.isEmpty())
 			return;
 
@@ -188,6 +189,8 @@ final class AttachmentList {
 			rest.addChild("summary", l10n.getString("AttachmentList.More", "count", Integer.toString(files.size() - MAX_VISIBLE_FILES)));
 			addFiles(rest, files.subList(MAX_VISIBLE_FILES, files.size()), l10n, downloadForm != null);
 		}
+		if(previews != null)
+			previews.addTo(block, files, l10n);
 		if(downloadForm != null)
 			block.addChild("p", "class", "secondary", l10n.getString("AttachmentList.Warning"));
 	}

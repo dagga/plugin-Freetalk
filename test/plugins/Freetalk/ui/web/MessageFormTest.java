@@ -64,7 +64,8 @@ public final class MessageFormTest {
 	@Test public void testHelpIsClosedAndButtonsAreLast() {
 		final String html = withoutLineBreaks(form("", ""));
 		assertTrue(html, html.contains("<details class=\"markdown-help\"><summary>Formatting</summary>"));
-		final int buttons = html.indexOf("message-actions");
+		final int buttons = html.indexOf("message-actions"), help = html.indexOf("markdown-help");
+		assertTrue(html, help > html.indexOf("ThreadText") && help > html.indexOf("RateHeading") && help < buttons);
 		assertTrue(html, buttons > html.indexOf("ThreadText") && buttons > html.indexOf("RateHeading"));
 		assertTrue(html, html.indexOf("name=\"CreateThread\"") > buttons && html.indexOf("name=\"CreatePreview\"") > buttons);
 	}

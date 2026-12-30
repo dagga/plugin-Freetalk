@@ -96,7 +96,7 @@ public final class ThreadPageTest {
 	}
 
 	/** An own identity which only answers {@link OwnIdentity#wantsImageDisplay()}. */
-	private static OwnIdentity viewer(final boolean wantsImageDisplay) {
+	static OwnIdentity viewer(final boolean wantsImageDisplay) {
 		return (OwnIdentity)Proxy.newProxyInstance(OwnIdentity.class.getClassLoader(), new Class<?>[] { OwnIdentity.class },
 			new InvocationHandler() {
 				@Override public Object invoke(Object proxy, Method method, Object[] args) {
@@ -235,7 +235,7 @@ public final class ThreadPageTest {
 
 		final String image = "[![alt](KSK@i.png \"I\")](KSK@a \"A\")";
 		final HTMLNode expected = new HTMLNode("a", new String[] { "href", "title" }, new String[] { "/KSK@a", "A" });
-		expected.addChild("img", new String[] { "src", "alt", "title" }, new String[] { "/KSK@i.png", "alt", "I" });
+		expected.addChild("img", new String[] { "src", "alt", "loading", "title" }, new String[] { "/KSK@i.png", "alt", "lazy", "I" });
 		assertEquals(expected.generate(), body(render(image, viewer(true))));
 		// Without images, the alternative text in the link: no link in a link.
 		assertEquals(link("/KSK@a", "A", "alt"), body(render(image, viewer(false))));
@@ -403,7 +403,7 @@ public final class ThreadPageTest {
 	}
 
 	@Test public void testImages() {
-		assertEquals("<img src=\"/KSK@cat.png\" alt=\"A cat\" />", body(render("![A cat](KSK@cat.png)", viewer(true))));
+		assertEquals("<img src=\"/KSK@cat.png\" alt=\"A cat\" loading=\"lazy\" />", body(render("![A cat](KSK@cat.png)", viewer(true))));
 		assertEquals("<a href=\"/KSK@cat.png\">A cat</a>", body(render("![A cat](KSK@cat.png)", viewer(false))));
 		assertEquals("<a href=\"/KSK@cat.png\"><abbr title=\"KSK@cat.png\">KSK@cat.png</abbr></a>", body(render("![](KSK@cat.png)")));
 		// Never an image from the web, which would tell the site who reads the message.
@@ -418,7 +418,7 @@ public final class ThreadPageTest {
 	/** An image is inserted from every kind of Freenet key, also written with the "freenet:" prefix. */
 	@Test public void testImagesFromFreenetKeys() throws MalformedURLException {
 		for(final String key : new String[] { CHK, SSK, USK, "KSK@cat.png" }) {
-			final String expected = "<img src=\"/" + new FreenetURI(key).toString() + "\" alt=\"x\" />";
+			final String expected = "<img src=\"/" + new FreenetURI(key).toString() + "\" alt=\"x\" loading=\"lazy\" />";
 			assertEquals(key, expected, body(render("![x](" + key + ")", viewer(true))));
 			assertEquals(key, expected, body(render("![x](freenet:" + key + ")", viewer(true))));
 		}
@@ -443,7 +443,7 @@ public final class ThreadPageTest {
 			}
 		}
 		// Dots in names are usual
-		assertEquals("<img src=\"/KSK@a/...b../.c\" alt=\"x\" />", body(render("![x](KSK@a/...b../.c)", viewer(true))));
+		assertEquals("<img src=\"/KSK@a/...b../.c\" alt=\"x\" loading=\"lazy\" />", body(render("![x](KSK@a/...b../.c)", viewer(true))));
 	}
 
 	/** A newsreader quotes the lines with the attachments, see FreetalkNNTPArticle: They are text and links in the reply. */

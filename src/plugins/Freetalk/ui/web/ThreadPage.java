@@ -517,6 +517,8 @@ public final class ThreadPage extends WebPageImpl {
 
 		// Body of the message
 		Quoting.TextElement element = Quoting.parseText(message);
+		if(mPicturePreviews != null)
+			mPicturePreviews.limitInText(element.mChildren);
 		final String anchorPrefix = anchorPrefix(message.getID());
 		elementsToHTML(addContentNode(nodes.body), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager(), anchorPrefix);
 
@@ -617,8 +619,8 @@ public final class ThreadPage extends WebPageImpl {
 				final String title = t.mAttributes.get(MarkdownParser.TITLE);
 				final FreenetURI uri = imageURI(t, viewer);
 				if(uri != null) {
-					final HTMLNode image = parent.addChild(new HTMLNode("img", new String[] { "src", "alt" },
-						new String[] { KeyLink.getAddress(uri), alt != null && !alt.isEmpty() ? alt : uri.toString() }));
+					final HTMLNode image = parent.addChild(new HTMLNode("img", new String[] { "src", "alt", "loading" },
+						new String[] { KeyLink.getAddress(uri), alt != null && !alt.isEmpty() ? alt : uri.toString(), "lazy" }));
 					if(title != null)
 						image.addAttribute("title", title);
 					break;

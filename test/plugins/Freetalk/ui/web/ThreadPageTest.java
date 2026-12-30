@@ -446,6 +446,13 @@ public final class ThreadPageTest {
 		assertEquals("<img src=\"/KSK@a/...b../.c\" alt=\"x\" />", body(render("![x](KSK@a/...b../.c)", viewer(true))));
 	}
 
+	/** A newsreader quotes the lines with the attachments, see FreetalkNNTPArticle: They are text and links in the reply. */
+	@Test public void testQuotedAttachmentLines() {
+		final String html = body(render("> text\n>\n> Attachments:\n> - cat.png (5 bytes)\n> KSK@cat.png\n> - config (0 bytes)\n> KSK@a/../../config/\n\nreply", viewer(true)));
+		assertTrue(html, html.contains("cat.png (5 bytes)") && html.contains("<a href=\"/KSK@cat.png\">") && html.endsWith("reply"));
+		assertFalse(html, html.contains("<img") || html.contains("href=\"/KSK@a/"));
+	}
+
 	/** No image is ever inserted from outside Freenet, nor from another scheme, whatever the setting of the viewer. */
 	@Test public void testNoImageFromOutsideFreenet() {
 		for(final String uri : new String[] { "http://example.org/a.png", "https://example.org/a.png", "//example.org/a.png",

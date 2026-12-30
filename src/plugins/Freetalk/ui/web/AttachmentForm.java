@@ -32,6 +32,7 @@ import plugins.Freetalk.OutgoingAttachment;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.PictureMetadata;
 import plugins.Freetalk.exceptions.InvalidParameterException;
+import plugins.Freetalk.ui.AttachmentName;
 import plugins.Freetalk.util.MimeType;
 import plugins.Freetalk.util.MimeTypeParseException;
 
@@ -172,16 +173,16 @@ final class AttachmentForm {
 		final FreenetURI uri = parseKey(key);
 		if(uri == null) {
 			// The message is not too long to be understood if the user entered something else
-			mErrors.add(mL10n.getString("AttachmentForm.Error.WrongKey", "key", AttachmentList.cleanName(key)));
+			mErrors.add(mL10n.getString("AttachmentForm.Error.WrongKey", "key", AttachmentName.clean(key)));
 			mWrongKeys.add(key);
 			return;
 		}
 
-		final String name = AttachmentList.getName(uri);
+		final String name = AttachmentName.get(uri);
 		if(mAttachments.containsKey(uri.toString()))
 			return;
 		if(mAttachments.size() >= OutgoingAttachment.MAX_ATTACHMENTS) {
-			addFileError("TooMany", name != null ? AttachmentList.cleanName(name) : AttachmentList.cleanName(key));
+			addFileError("TooMany", name != null ? name : AttachmentName.clean(key));
 			return;
 		}
 		try {

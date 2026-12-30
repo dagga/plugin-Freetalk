@@ -17,6 +17,7 @@ import java.util.List;
 import org.junit.Test;
 
 import plugins.Freetalk.Message.Attachment;
+import plugins.Freetalk.ui.AttachmentName;
 import plugins.Freetalk.ui.web.AttachmentList.Item;
 import plugins.Freetalk.ui.web.AttachmentList.Kind;
 import freenet.keys.FreenetURI;
@@ -99,15 +100,15 @@ public final class AttachmentListTest {
 	}
 
 	@Test public void testCleanName() {
-		assertEquals("photognp.exe", AttachmentList.cleanName("photo" + RIGHT_TO_LEFT_OVERRIDE + "gnp.exe"));
-		assertEquals("ab.txt", AttachmentList.cleanName("a\n\u0000\u200b\u2028b.txt\u2066"));
-		assertNull(AttachmentList.cleanName(RIGHT_TO_LEFT_OVERRIDE + " \u200b"));
-		assertEquals("\u05d0\u05d1 \ud83d\ude00.png", AttachmentList.cleanName("\u05d0\u05d1 \ud83d\ude00.png"));
+		assertEquals("photognp.exe", AttachmentName.clean("photo" + RIGHT_TO_LEFT_OVERRIDE + "gnp.exe"));
+		assertEquals("ab.txt", AttachmentName.clean("a\n\u0000\u200b\u2028b.txt\u2066"));
+		assertNull(AttachmentName.clean(RIGHT_TO_LEFT_OVERRIDE + " \u200b"));
+		assertEquals("\u05d0\u05d1 \ud83d\ude00.png", AttachmentName.clean("\u05d0\u05d1 \ud83d\ude00.png"));
 
 		// The end of a long name is kept, and no character is divided
 		final String longName = String.join("", Collections.nCopies(50000, "\ud83d\ude00")) + ".exe";
-		final String cut = AttachmentList.cleanName(longName);
-		assertEquals(AttachmentList.MAX_NAME_LENGTH, cut.codePointCount(0, cut.length()));
+		final String cut = AttachmentName.clean(longName);
+		assertEquals(AttachmentName.MAX_LENGTH, cut.codePointCount(0, cut.length()));
 		assertTrue(cut, cut.endsWith("\ud83d\ude00.exe") && cut.contains("\ude00\u2026\ud83d"));
 	}
 

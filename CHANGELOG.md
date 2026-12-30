@@ -2,6 +2,84 @@
 
 Versions of this fork (dagga/plugin-Freetalk). The previous version is the official build0013.
 
+## 0.6 (version 30)
+
+Search in the messages (#238), and files which are attached to messages (#239).
+
+**To update from 0.5, 0.4.1 or 0.4 there is nothing to do. To update from 0.3 or older, start 0.4.1 once before.**
+
+### Search
+
+- **New page "Search"** in the menu: It finds messages of your subscribed boards by their text, subject, author, board and date (#238). There
+  is also a field for it above the list of the boards and above the threads of a board.
+- Several words must all be in the message. `"two words"` finds them side by side, `-word` excludes a word, and `OR` finds one or the
+  other. The page explains it with examples. Accents and all alphabets work, upper and lower case are the same.
+- **All messages of an identity**, threads and replies: Click on the number of messages beside its name.
+- Searching does not mark a message as read, and nothing about it is sent to the network.
+
+### Attached files
+
+- **The forms for a new thread and a reply can attach files:** up to 10 per message, 32 MiB each and 64 MiB together. Freetalk inserts
+  them into Freenet, and sends the message after that. The outbox shows how many files are inserted, why one failed, and the text of the
+  message. It continues after a restart of the node.
+- Files which are in Freenet already can be attached by their CHK or SSK key.
+- **Freetalk removes the metadata of JPEG, PNG and WebP pictures**, such as position, date and camera, without changing the picture. You
+  can switch this off for each file.
+- **Below a message there is a block "Attachments"** with the name, type and size of each file. It is closed at first. Pictures are shown
+  small in it if you allowed pictures in the settings.
+- Files are opened and downloaded through the content filter of the node. Below the list you can switch the filter off for a download, for
+  example for an archive, which the filter always refuses.
+- A paper clip with the number of files is shown in the list of the threads and in the tree of a thread.
+- Newsreaders show the names and keys of the files below the text.
+- A message with a strange attachment, for example of an unknown type, was never shown. Now its text is.
+
+### Network
+
+- The messages of a new message list are fetched at once, not at the next check 2.5 to 7.5 minutes later (#237).
+
+### Web interface
+
+- The forms for a new thread and a reply look like the page of a thread, and the text field is as wide as the message.
+- **Links and pictures in a message can no longer lead to other pages of your node.** A message could log out everybody who opened its
+  thread and had allowed pictures (#250).
+- At most 5 different pictures in the texts are loaded per page, the others are links. Many pictures which do not exist could block all
+  pages of the node in the browser.
+
+### Compatibility
+
+- The database of 0.5 is used as it is, with a new table for the files. 0.5 can still open it after that. **Before you go back, wait until
+  no message in the outbox waits for its files:** An older version sends it without them.
+- New directory `Freetalk/attachments`: It contains the files until they are inserted.
+- The format of the messages on the network does not change. The keys of the files are also added at the end of the text, so users of 0.3
+  to 0.5 see them there as links.
+- Java 11 or later, as with 0.4.
+- Freetalk needs WebOfTrust. The official build0021 is enough. The unofficial build0023 ("BetterWoT") is recommended, because it is much
+  faster, but not required. If you use it on Windows, take the file `WebOfTrust-build0023-rc3.jar`: The two files which were published
+  before cannot open their database there.
+
+### Tested
+
+- Unit tests: 834 (CI on Linux and Windows, Java 11 to 25), 230 more than with 0.5.
+- On an empty node on Windows and on Linux: first start, new identity, message and restart, on Windows also the daily copy of the database.
+  On Linux with WebOfTrust build0021 and build0023, on Windows with build0023.
+- On a test node, an update from 0.5 and the way back to 0.5: The identity, its board and its unsent messages are kept.
+- On a node in real use with fred 1507: messages with several pictures, and the search.
+- Search in 50,000 messages of a generated database, with 512 MB of memory for Java.
+
+### Known limitations
+
+- A file which is in Freenet cannot be deleted, neither by you nor by anybody else.
+- Inserting files takes minutes to hours, and the message waits for all of them.
+- The names of the files are published. Characters which Freenet cannot have in an address, such as emojis, become `_`.
+- The metadata of other files are not removed, for example of HEIC pictures, videos, PDF and office documents.
+- The node removes the orientation of a photo when it is opened, so it can be shown lying. It refuses lossless WebP pictures.
+- While many pictures are loading, the browser may have no connection left for other pages of the node.
+- To search for the word "or", write it in quotes.
+- Messages of an author whom you begin to distrust can still be found for up to a day.
+- If the node is killed while Freetalk stores much data at once, a part of it can be missing (#235, a bug of H2).
+- Introduction puzzles were never tested (#79).
+- The other known limitations of 0.5 remain. The one about db4o in WebOfTrust does not concern its build0023.
+
 ## 0.5 (version 29)
 
 Losing the database does no permanent damage anymore: Freetalk keeps verified copies of it, and repairs it at startup (#81). The old

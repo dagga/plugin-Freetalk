@@ -64,8 +64,11 @@ public final class BoardPage extends WebPageImpl {
 			final ObjectSet<BoardThreadLink> allThreads = mBoard.getThreads();
 			final ObjectSet<BoardThreadLink> unreadThreads = mBoard.getUnreadThreads();
 			HTMLNode unreadLink = null;
-			if(!allThreads.isEmpty())
-				unreadLink = addFilter(threadsBox, l10n(), mFilter, allThreads.size(), unreadThreads.size());
+			if(!allThreads.isEmpty()) {
+				final HTMLNode filters = addFilterBox(threadsBox);
+				SearchPage.addSearchBox(filters, l10n(), mBoard.getName());
+				unreadLink = addFilter(filters, l10n(), mFilter, allThreads.size(), unreadThreads.size());
+			}
 
 			final ObjectSet<BoardThreadLink> threads = mFilter.mView == ThreadFilter.View.Unread ? unreadThreads : allThreads;
 			if(!threads.isEmpty()) {

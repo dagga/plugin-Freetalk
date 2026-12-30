@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 
+import plugins.Freetalk.Board;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.WoT.WoTIdentityManager;
 import freenet.client.HighLevelSimpleClient;
@@ -103,6 +104,16 @@ public abstract class WebInterfaceToadlet extends Toadlet implements LinkEnabled
 		}
 		onPageShown();
 		writeHTMLReply(ctx, 200, "OK", ret);
+	}
+	
+	/**
+	 * For the pages which are only reached by the button of another page, which POSTs the name of the board. If the browser GETs them,
+	 * e.g. because the user confirmed the address in the address bar, there is no board: This is not an error, so show the start page,
+	 * which lists the boards.
+	 */
+	static void redirectHomeWithoutBoard(HTTPRequest request) throws RedirectException {
+		if(request.getPartAsStringFailsafe("BoardName", Board.MAX_BOARDNAME_TEXT_LENGTH).isEmpty())
+			throw new RedirectException(URI.create(Freetalk.PLUGIN_URI + "/"));
 	}
 	
 	/** Called after a page was shown, which may have marked messages as read. */

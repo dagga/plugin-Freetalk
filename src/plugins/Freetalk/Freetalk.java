@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.function.Consumer;
 
+import plugins.Freetalk.WoT.WoTAttachmentInserter;
 import plugins.Freetalk.WoT.WoTIdentityManager;
 import plugins.Freetalk.WoT.WoTMessageFetcher;
 import plugins.Freetalk.WoT.WoTMessageInserter;
@@ -113,6 +114,8 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	private WoTMessageFetcher mMessageFetcher;
 	
 	private WoTMessageInserter mMessageInserter;
+	
+	private WoTAttachmentInserter mAttachmentInserter;
 	
 	private WoTOldMessageListFetcher mOldMessageListFetcher;
 	
@@ -347,6 +350,10 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 				mIdentityManager, mMessageManager, mMessageXML);
 		mMessageInserter.start();
 
+		if(logDEBUG) Logger.debug(this, "Creating attachment inserter...");
+		mAttachmentInserter = new WoTAttachmentInserter(this, mPluginRespirator.getNode(), mPluginRespirator.getHLSimpleClient(), mMessageInserter);
+		mAttachmentInserter.start();
+
 		if(logDEBUG) Logger.debug(this, "Creating message list inserter...");
 		mMessageListInserter = new WoTMessageListInserter(mPluginRespirator.getNode(), mPluginRespirator.getHLSimpleClient(), "Freetalk WoTMessageListInserter",
 				mIdentityManager, mMessageManager, mMessageListXML);
@@ -574,6 +581,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		terminate(mMessageListInserter, WoTMessageListInserter::terminate);
 		terminate(mOldMessageListFetcher, WoTOldMessageListFetcher::terminate);
 		terminate(mNewMessageListFetcher, WoTNewMessageListFetcher::stop);
+		terminate(mAttachmentInserter, WoTAttachmentInserter::terminate);
 		terminate(mMessageInserter, WoTMessageInserter::terminate);
 		terminate(mMessageFetcher, WoTMessageFetcher::terminate);
 		terminate(mMessageManager, WoTMessageManager::terminate);
@@ -650,6 +658,10 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	
 	public WoTMessageInserter getMessageInserter() {
 		return mMessageInserter;
+	}
+	
+	public WoTAttachmentInserter getAttachmentInserter() {
+		return mAttachmentInserter;
 	}
 	
 	public WoTMessageManager getMessageManager() {

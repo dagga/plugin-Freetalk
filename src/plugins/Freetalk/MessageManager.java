@@ -336,6 +336,7 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	}
 	
 	public void deleteUnsentMessage(String messageID) throws NoSuchMessageException {
+		synchronized(mFreetalk.getAttachmentInserter()) {
 		synchronized(mFreetalk.getMessageInserter()) {
 		synchronized(this) {
 			final OwnMessage message = getOwnMessage(messageID);
@@ -343,9 +344,11 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 			if(message.wasInserted())
 				throw new UnsupportedOperationException("The message was inserted already");
 			
+			mFreetalk.getAttachmentInserter().abortInserts(message);
 			mFreetalk.getMessageInserter().abortMessageInsert(message.getID());
 			
 			deleteMessage(message);
+		}
 		}
 		}
 	}

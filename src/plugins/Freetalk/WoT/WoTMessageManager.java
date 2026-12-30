@@ -5,6 +5,7 @@ package plugins.Freetalk.WoT;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -12,6 +13,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import plugins.Freetalk.AttachmentFiles;
 import plugins.Freetalk.Board;
@@ -53,6 +55,7 @@ import plugins.Freetalk.database.Database;
 import plugins.Freetalk.database.ObjectSet;
 import plugins.Freetalk.database.Query;
 
+import freenet.client.InsertException.InsertExceptionMode;
 import freenet.keys.FreenetURI;
 import freenet.node.PrioRunnable;
 import freenet.node.RequestClient;
@@ -95,6 +98,9 @@ public final class WoTMessageManager extends MessageManager {
 	
 	/** @see #MINIMAL_TRUST_CHANGE_RETRY_DELAY. Only accessed by {@link #mTrustChangeSender}, which {@link #mTrustChangeSenderGuard} keeps from running twice at a time. */
 	private long mTrustChangeRetryDelay = MINIMAL_TRUST_CHANGE_RETRY_DELAY;
+	
+	/** See {@link #setFilesToInsertListener(Runnable)}. */
+	private volatile Runnable mFilesToInsertListener = null;
 	
 	/* These booleans are used for preventing the construction of log-strings if logging is disabled (for saving some cpu cycles) */
 	
@@ -213,6 +219,10 @@ public final class WoTMessageManager extends MessageManager {
 			storeAndCommit(m, outgoingAttachments);
 		}
 
+		final Runnable listener = mFilesToInsertListener;
+		if(listener != null && !outgoingAttachments.isEmpty())
+			listener.run();
+
 		if(mFreetalk != null) {
 			PersistentTaskManager taskManager = mFreetalk.getTaskManager();
 			if(taskManager != null)
@@ -243,6 +253,33 @@ public final class WoTMessageManager extends MessageManager {
 			}
 		}
 		}
+	}
+
+	/** @param listener Called after a message with files which must be inserted was posted. */
+	void setFilesToInsertListener(Runnable listener) {
+		mFilesToInsertListener = listener;
+	}
+
+	/**
+	 * @return The attachments whose files are not inserted yet, those of the oldest message first. Without messages which cannot be sent because one of
+	 *     their files is missing.
+	 */
+	synchronized List<OutgoingAttachment> getAttachmentsToInsert() {
+		final List<OutgoingAttachment> result = new ArrayList<OutgoingAttachment>();
+		final Set<String> impossibleMessages = new HashSet<String>();
+		for(OutgoingAttachment attachment : getOutgoingAttachments()) {
+			final OwnMessage message = attachment.getMessage();
+			if(message == null || message.wasInserted()) // See checkOutgoingAttachments()
+				continue;
+			if(attachment.isFileMissing())
+				impossibleMessages.add(message.getID());
+			else if(!attachment.wasInserted())
+				result.add(attachment);
+		}
+		result.removeIf(attachment -> impossibleMessages.contains(attachment.getMessage().getID()));
+		result.sort(Comparator.comparing((OutgoingAttachment attachment) -> attachment.getMessage().getDate())
+			.thenComparing(attachment -> attachment.getMessage().getID()).thenComparing(OutgoingAttachment::getPosition));
+		return result;
 	}
 
 	private List<OutgoingAttachment> getOutgoingAttachments() {
@@ -299,6 +336,33 @@ public final class WoTMessageManager extends MessageManager {
 		}
 		mFreetalk.getAttachmentFiles().delete(storedFile);
 		return completeMessage;
+	}
+
+	/** Must be called if an attached file cannot be inserted because something else deleted or changed our copy of it. */
+	void onAttachedFileMissing(String storedFile) {
+		Logger.error(this, "Cannot send a message because an attached file is missing: " + storedFile);
+		changeOutgoingAttachment(storedFile, attachment -> attachment.setFileMissing(true));
+	}
+
+	/** Must be called if the insert of an attached file failed. The outbox shows the reason. */
+	void onAttachedFileInsertFailed(String storedFile, InsertExceptionMode reason) {
+		changeOutgoingAttachment(storedFile, attachment -> attachment.setInsertError(reason));
+	}
+
+	/** Does nothing if the message was deleted. */
+	private synchronized void changeOutgoingAttachment(String storedFile, Consumer<OutgoingAttachment> change) {
+		final OutgoingAttachment attachment = getOutgoingAttachment(storedFile);
+		if(attachment == null || attachment.wasInserted())
+			return;
+		synchronized(Persistent.transactionLock(db)) {
+			try {
+				change.accept(attachment);
+				attachment.storeWithoutCommit();
+				Persistent.checkedCommit(db, this);
+			} catch(RuntimeException e) {
+				Persistent.checkedRollbackAndThrow(db, this, e);
+			}
+		}
 	}
 
 	/**
@@ -553,6 +617,22 @@ public final class WoTMessageManager extends MessageManager {
 		query.constrain(WoTOwnMessage.class);
 		query.descend("mFreenetURI").constrain(null).identity();
 		return new Persistent.InitializingObjectSet<WoTOwnMessage>(mFreetalk, query);
+	}
+
+	/** @return The {@link #getNotInsertedOwnMessages()} which do not wait for the insert of attached files. */
+	synchronized List<WoTOwnMessage> getMessagesToInsert() {
+		final Set<String> waitingMessages = new HashSet<String>();
+		for(OutgoingAttachment attachment : getOutgoingAttachments()) {
+			final OwnMessage message = attachment.getMessage();
+			if(message != null)
+				waitingMessages.add(message.getID());
+		}
+		final List<WoTOwnMessage> result = new ArrayList<WoTOwnMessage>();
+		for(WoTOwnMessage message : getNotInsertedOwnMessages()) {
+			if(!waitingMessages.contains(message.getID()))
+				result.add(message);
+		}
+		return result;
 	}
 
 	/**

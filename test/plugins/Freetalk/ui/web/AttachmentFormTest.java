@@ -97,6 +97,17 @@ public final class AttachmentFormTest extends DatabaseBasedTest {
 		assertTrue(html[1], html[1].contains("Attachments (1)</h3>"));
 	}
 
+	/** It is easier to find directly below the text and the rating. */
+	public void testBlockIsAboveTheHelp() throws Exception {
+		final HTMLNode page = new HTMLNode("form");
+		final MessageForm form = new MessageForm(page, NewReplyPageTest.english(), mAlice.getID(), "alice", "ReplySubject", "", "ReplyText", "");
+		form.addAttachments(receive(mAlice, new Form()), "/NewReply", true);
+		form.addButtons("CreateReply", "Submit");
+		final String html = page.generate();
+		final int attachments = html.indexOf("id=\"Attachments\"");
+		assertTrue(html, attachments > html.indexOf("</textarea>") && attachments < html.indexOf("markdown-help"));
+	}
+
 	/** @return The next form which the browser sends if the user changes nothing. */
 	private static Form getNextForm(AttachmentForm form) {
 		final Form result = new Form();

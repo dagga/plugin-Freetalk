@@ -39,10 +39,6 @@ final class MessageForm {
 		// Browsers without CSS use the size of the attributes
 		mNodes.body.addChild("textarea", new String[] { "name", "id", "class", "cols", "rows" },
 			new String[] { textName, textName, "message-text", "80", "20" }, text);
-
-		final HTMLNode help = mNodes.body.addChild("details", "class", "markdown-help");
-		help.addChild("summary", l10n.getString("NewReplyPage.MarkdownHelp.Header"));
-		NewReplyPage.addMarkdownHelp(help, l10n);
 	}
 
 	/** Adds an empty message with its author. */
@@ -83,8 +79,12 @@ final class MessageForm {
 		attachments.addTo(mNodes.main, uri, showErrors);
 	}
 
-	/** Adds the row with the buttons which send the message and show the preview. */
+	/** Adds the help for the formatting, closed, and below it the row with the buttons which send the message and show the preview. */
 	void addButtons(String sendName, String sendText) {
+		final HTMLNode help = mNodes.main.addChild("details", "class", "markdown-help");
+		help.addChild("summary", mL10n.getString("NewReplyPage.MarkdownHelp.Header"));
+		NewReplyPage.addMarkdownHelp(help, mL10n);
+
 		final HTMLNode buttons = ThreadPage.addActions(mNodes);
 		buttons.addChild("input", new String[] { "type", "name", "value", "class" }, new String[] { "submit", sendName, sendText, "main-button" });
 		buttons.addChild(PreviewPane.createPreviewButton(mL10n, "CreatePreview"));

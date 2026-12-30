@@ -656,6 +656,65 @@
 	background: rgba(208, 64, 64, 0.12);
 }
 
+/*
+ * The attached files, see AttachmentList.java: a block below the text. Each file is a row with its icon, its name with the details, and the
+ * button, which goes to the next line if there is no room.
+ */
+.freetalk .attachments {
+	margin: 0 0.6em 0.6em 0.6em;
+	padding: 0.4em 0.6em;
+	border: 1px solid rgba(128, 128, 128, 0.4);
+	border-radius: 0.3em;
+	background: rgba(128, 128, 128, 0.08);
+}
+
+/* A heading for screen readers, but as large as the text */
+.freetalk .attachments h3 {
+	font-size: inherit;
+	font-weight: bold;
+	margin: 0;
+	padding: 0;
+}
+
+.freetalk .attachments form, .freetalk .attachments p {
+	margin: 0;
+}
+
+.freetalk .attachments summary {
+	cursor: pointer;
+}
+
+.freetalk .attachments ul {
+	list-style: none;
+	margin: 0.3em 0;
+	padding: 0;
+}
+
+.freetalk .attachments li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.2em 0.6em;
+	margin: 0;
+	padding: 0.3em 0;
+	border-top: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.freetalk .attachments li .icon {
+	flex: none;
+	margin: 0;
+}
+
+.freetalk .attachments .file {
+	flex: 1 1 12em;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.freetalk .attachments button {
+	margin: 0;
+}
+
 /* The buttons of a message, below its text. Some themes give buttons a large margin. */
 .freetalk .message .message-actions {
 	margin: 0;

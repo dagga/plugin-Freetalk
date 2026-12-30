@@ -60,7 +60,7 @@ public final class NoInlineStylesTest {
 	/** The classes which replaced the style attributes are defined in the stylesheet. */
 	@Test public void testClassesAreInStylesheet() throws IOException {
 		final String css = new String(Files.readAllBytes(new File(PAGES, "css/freetalk.css").toPath()), StandardCharsets.UTF_8);
-		for(String selector : new String[] { ".form-error", "textarea.message-text", "span.configshortdesc[title]",
+		for(String selector : new String[] { ".form-error", ".message-text", "span.configshortdesc[title]",
 				".puzzle", ".list-table .action-cell" }) {
 			assertTrue(selector, css.contains(selector));
 		}

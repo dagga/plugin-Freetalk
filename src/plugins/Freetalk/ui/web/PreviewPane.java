@@ -58,19 +58,11 @@ public class PreviewPane extends WebPageImpl {
 	}
 	
 	public HTMLNode get() {
-		HTMLNode previewNode = new HTMLNode("div", "class", "message");
-
-		// On the page, above the form: Headings of the level of a box on the page
-		HTMLNode authorBox = addContentBox(previewNode, l10n().getString("NewThreadPage.ThreadBox.Author"), BOX_HEADING_LEVEL);
-		authorBox.addChild("b", mOwnIdentity.getFreetalkAddress());
-				
-		HTMLNode messageBox = addContentBox(previewNode, l10n().getString("PreviewPane.Header.Preview", "subject", mSubject), BOX_HEADING_LEVEL);
-		HTMLNode messageBodyNode = messageBox.addChild("div", "class", "body");
-		Quoting.TextElement element = Quoting.parseText(mText);
-		ThreadPage.elementsToHTML(ThreadPage.addContentNode(messageBodyNode), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager(),
-			"preview");
-		AttachmentList.addTo(messageBox, mAttachments, l10n(), null, null);
-
+		final HTMLNode previewNode = new HTMLNode("div");
+		final ThreadPage.MessageNodes nodes = MessageForm.addPreview(previewNode, l10n(), mOwnIdentity.getID(), mOwnIdentity.getShortestUniqueName(), mSubject);
+		final Quoting.TextElement element = Quoting.parseText(mText);
+		ThreadPage.elementsToHTML(ThreadPage.addContentNode(nodes.body), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager(), "preview");
+		AttachmentList.addTo(nodes.main, mAttachments, l10n(), null, null);
 		return previewNode;
 	}
 

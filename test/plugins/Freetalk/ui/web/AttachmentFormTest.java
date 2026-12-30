@@ -80,6 +80,23 @@ public final class AttachmentFormTest extends DatabaseBasedTest {
 		return box.generate();
 	}
 
+	/** Closed as long as there is nothing to see in it. The part for keys also is. */
+	public void testBlockIsOpenIfThereAreFilesOrErrors() throws Exception {
+		final Pattern block = Pattern.compile("<details [^>]*id=\"Attachments\"[^>]*>"), open = Pattern.compile("open=\"open\"");
+		final String[] html = { getHTML(receive(mAlice, new Form())), getHTML(receive(mAlice, newFiles(new Form(), "1.txt"))),
+			getHTML(receive(mAlice, new Form().file(AttachmentForm.NEW_FILES, "empty", new byte[0]))),
+			getHTML(receive(mAlice, new Form().field(AttachmentForm.NEW_KEYS, "KSK@a"))) };
+		final int[] openBlocks = { 0, 1, 1, 2 };
+		for(int i = 0; i < html.length; ++i) {
+			final Matcher matcher = block.matcher(html[i]);
+			assertTrue(html[i], matcher.find());
+			assertEquals(html[i], i > 0, open.matcher(matcher.group()).find());
+			assertEquals(html[i], openBlocks[i], open.split(html[i], -1).length - 1);
+		}
+		assertTrue(html[0], html[0].contains("Attachments</h3>"));
+		assertTrue(html[1], html[1].contains("Attachments (1)</h3>"));
+	}
+
 	/** @return The next form which the browser sends if the user changes nothing. */
 	private static Form getNextForm(AttachmentForm form) {
 		final Form result = new Form();

@@ -53,13 +53,15 @@ Search in the messages (#238), and files which are attached to messages (#239).
 - The format of the messages on the network does not change. The keys of the files are also added at the end of the text, so users of 0.3
   to 0.5 see them there as links.
 - Java 11 or later, as with 0.4.
-- **On Windows, WebOfTrust build0023 only works with the file `WebOfTrust-build0023-rc3.jar`.** The two files which were published before
-  cannot open their database there. Then Freetalk starts, but you cannot create an identity.
+- Freetalk needs WebOfTrust. The official build0021 is enough. The unofficial build0023 ("BetterWoT") is recommended, because it is much
+  faster, but not required. If you use it on Windows, take the file `WebOfTrust-build0023-rc3.jar`: The two files which were published
+  before cannot open their database there.
 
 ### Tested
 
 - Unit tests: 834 (CI on Linux and Windows, Java 11 to 25), 230 more than with 0.5.
 - On an empty node on Windows and on Linux: first start, new identity, message and restart, on Windows also the daily copy of the database.
+  On Linux with WebOfTrust build0021 and build0023, on Windows with build0023.
 - On a test node, an update from 0.5 and the way back to 0.5: The identity, its board and its unsent messages are kept.
 - On a node in real use with fred 1507: messages with several pictures, and the search.
 - Search in 50,000 messages of a generated database, with 512 MB of memory for Java.
@@ -76,7 +78,7 @@ Search in the messages (#238), and files which are attached to messages (#239).
 - Messages of an author whom you begin to distrust can still be found for up to a day.
 - If the node is killed while Freetalk stores much data at once, a part of it can be missing (#235, a bug of H2).
 - Introduction puzzles were never tested (#79).
-- The other known limitations of 0.5 remain. The one about db4o in WebOfTrust ended with its build0023.
+- The other known limitations of 0.5 remain. The one about db4o in WebOfTrust does not concern its build0023.
 
 ## 0.5 (version 29)
 

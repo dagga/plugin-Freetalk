@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import plugins.Freetalk.Board;
 import plugins.Freetalk.Freetalk;
+import plugins.Freetalk.MessageSearch;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.WoT.WoTIdentityManager;
 import plugins.Freetalk.WoT.WoTIdentityManager.IntroductionPuzzle;
@@ -61,6 +62,9 @@ public final class WebInterface {
 	
 	private final MenuUnreadMark mMenuUnreadMark;
 
+	/** Of all users. */
+	private final SearchQueue<MessageSearch.Result> mSearchQueue = new SearchQueue<MessageSearch.Result>(SearchPage.MAX_WAITING_TIME);
+
 	/**
 	 * The IDs of the own identities of WoT which the user asked to use with Freetalk on the log-in page, until Freetalk imported them,
 	 * see {@link #isEnablingFreetalk(String)}.
@@ -71,6 +75,7 @@ public final class WebInterface {
 	private final WebInterfaceToadlet homeToadlet;
 	private final WebInterfaceToadlet subscribedBoardsToadlet;
 	private final WebInterfaceToadlet selectBoardsToadlet;
+	private final WebInterfaceToadlet searchToadlet;
 	private final WebInterfaceToadlet outboxToadlet;
 	private final WebInterfaceToadlet identitiesToadlet;
 	private final WebInterfaceToadlet settingsToadlet;
@@ -165,6 +170,26 @@ public final class WebInterface {
 		
 	}
 	
+	class SearchWebInterfaceToadlet extends WebInterfaceToadlet {
+
+		protected SearchWebInterfaceToadlet(HighLevelSimpleClient client, WebInterface wi, NodeClientCore core, String pageTitle) {
+			super(client, wi, core, pageTitle);
+		}
+
+		@Override
+		WebPage makeWebPage(HTTPRequest req, ToadletContext context) throws RedirectException {
+			if(!mFreetalk.wotConnected())
+				return new WoTIsMissingPage(webInterface, req, mFreetalk.wotOutdated(), l10n());
+			return new SearchPage(webInterface, getLoggedInOwnIdentity(context), req);
+		}
+
+		@Override
+		public boolean isEnabled(ToadletContext ctx) {
+			return super.isEnabled(ctx) && mSessionManager.sessionExists(ctx);
+		}
+
+	}
+
 	class OutboxWebInterfaceToadlet extends WebInterfaceToadlet {
 
 		protected OutboxWebInterfaceToadlet(HighLevelSimpleClient client, WebInterface wi, NodeClientCore core, String pageTitle) {
@@ -829,6 +854,7 @@ public final class WebInterface {
 		logInToadlet = new LogInWebInterfaceToadlet(null, this, clientCore, "LogIn");
 		subscribedBoardsToadlet = new SubscribedBoardsWebInterfaceToadlet(null, this, clientCore, "SubscribedBoards");
 		selectBoardsToadlet = new SelectBoardsWebInterfaceToadlet(null, this, clientCore, "SelectBoards");
+		searchToadlet = new SearchWebInterfaceToadlet(null, this, clientCore, "Search");
 		outboxToadlet = new OutboxWebInterfaceToadlet(null, this, clientCore, "Outbox");
 		identitiesToadlet = new IdentitiesWebInterfaceToadlet(null, this, clientCore, "identities");
 		settingsToadlet = new SettingsWebInterfaceToadlet(null, this, clientCore, "Settings");
@@ -838,6 +864,7 @@ public final class WebInterface {
 		mPages.register(homeToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/", "WebInterface.DiscussionMenuItem.SubscribedBoards", "WebInterface.DiscussionMenuItem.SubscribedBoards.Tooltip");
 		mPages.register(logInToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/LogIn", "WebInterface.DiscussionMenuItem.LogIn", "WebInterface.DiscussionMenuItem.LogIn.Tooltip");
 		mPages.register(selectBoardsToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/SelectBoards", "WebInterface.DiscussionMenuItem.SelectBoards", "WebInterface.DiscussionMenuItem.SelectBoards.Tooltip");
+		mPages.register(searchToadlet, "WebInterface.DiscussionMenuName", SearchPage.getURI(), "WebInterface.DiscussionMenuItem.Search", "WebInterface.DiscussionMenuItem.Search.Tooltip");
 		mPages.register(outboxToadlet, "WebInterface.DiscussionMenuName", OutboxPage.getURI(), "WebInterface.DiscussionMenuItem.Outbox", "WebInterface.DiscussionMenuItem.Outbox.Tooltip");
 		mPages.register(identitiesToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/identities", "WebInterface.DiscussionMenuItem.Identities", "WebInterface.DiscussionMenuItem.Identities.Tooltip");
 		mPages.register(settingsToadlet, "WebInterface.DiscussionMenuName", Freetalk.PLUGIN_URI+"/Settings", "WebInterface.DiscussionMenuItem.Settings", "WebInterface.DiscussionMenuItem.Settings.Tooltip");
@@ -888,6 +915,10 @@ public final class WebInterface {
 	/** Must be called after each page of Freetalk, which may have marked messages as read. */
 	void onPageShown() {
 		mMenuUnreadMark.scheduleUpdate();
+	}
+
+	SearchQueue<MessageSearch.Result> getSearchQueue() {
+		return mSearchQueue;
 	}
 
 	public final PageMaker getPageMaker() {

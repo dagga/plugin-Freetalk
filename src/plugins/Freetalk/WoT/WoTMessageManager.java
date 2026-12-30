@@ -291,6 +291,11 @@ public final class WoTMessageManager extends MessageManager {
 		return result;
 	}
 
+	/** @return True if the given one of the {@link plugins.Freetalk.AttachmentFiles} belongs to a message which waits for its insert. */
+	public synchronized boolean isAttachedFile(String storedFile) {
+		return getOutgoingAttachment(storedFile) != null;
+	}
+
 	/** @return The attachment whose content is in the given one of the {@link plugins.Freetalk.AttachmentFiles}. Null if there is none. */
 	private OutgoingAttachment getOutgoingAttachment(String storedFile) {
 		final Query query = db.query();

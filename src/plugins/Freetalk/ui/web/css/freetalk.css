@@ -75,6 +75,17 @@
 	box-sizing: border-box;
 }
 
+/* The files of a new thread or reply: A long name wraps, and the controls stay inside a small screen */
+.freetalk .attached-files li {
+	margin: 0.4em 0;
+	overflow-wrap: anywhere;
+}
+
+.freetalk input[type="file"] {
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
 /* CreateIdentityWizard: the keys, NewBoardPage: the board name */
 .freetalk input.key, .freetalk input.board-name {
 	max-width: 100%;

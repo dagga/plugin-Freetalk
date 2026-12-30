@@ -53,7 +53,10 @@ public class NewReplyPage extends WebPageImpl {
 	@Override public void make() {
 		makeBreadcrumbs();
 
-		if((mRequest.isPartSet("CreateReply") || mRequest.isPartSet("CreatePreview")) && mRequest.getMethod().equals("POST")) {
+		final AttachmentForm attachments = new AttachmentForm(mFreetalk, mOwnIdentity, mRequest, l10n());
+		// Not mRequest.isPartSet() for the buttons: They are after the files
+		final boolean isPreview = attachments.isSet("CreatePreview");
+		if((attachments.isSet("CreateReply") || isPreview) && mRequest.getMethod().equals("POST")) {
 			HashSet<Board> boards = new HashSet<Board>();
 			boards.add(mBoard.getParentBoard());
 
@@ -64,6 +67,7 @@ public class NewReplyPage extends WebPageImpl {
 			try {
 				 replySubject = mRequest.getPartAsStringFailsafe("ReplySubject", Message.MAX_MESSAGE_TITLE_TEXT_LENGTH * 2);
 				 replyText = mRequest.getPartAsStringFailsafe("ReplyText", Message.MAX_MESSAGE_TEXT_LENGTH * 2);
+				 selectedMessageRating = getMessageRating(mRequest);
 
 				if(replySubject.length() > Message.MAX_MESSAGE_TITLE_TEXT_LENGTH)
 					throw new Exception(l10n().getString("Common.Message.Subject.TooLong", "limit", Integer.toString(Message.MAX_MESSAGE_TITLE_TEXT_LENGTH)));
@@ -71,32 +75,31 @@ public class NewReplyPage extends WebPageImpl {
 				if(replyText.length() > Message.MAX_MESSAGE_TEXT_LENGTH)
 					throw new Exception(l10n().getString("Common.Message.Text.TooLong", "limit", Integer.toString(Message.MAX_MESSAGE_TEXT_LENGTH)));
 
-				selectedMessageRating = getMessageRating(mRequest);
-
-				if (mRequest.isPartSet("CreatePreview")) {
-					mContentNode.addChild(new PreviewPane(mWebInterface, mOwnIdentity, mRequest, replySubject, replyText).get());
-					makeNewReplyPage(replySubject, replyText, selectedMessageRating);
+				if (isPreview) {
+					addFileErrorBox(attachments, "AttachmentForm.Errors");
+					mContentNode.addChild(new PreviewPane(mWebInterface, mOwnIdentity, mRequest, replySubject, replyText, attachments.getPreview()).get());
+					makeNewReplyPage(replySubject, replyText, selectedMessageRating, attachments, false);
+				}
+				else if(attachments.hasErrors()) {
+					addFileErrorBox(attachments, "NewReplyPage.ReplyFailed.Header");
+					makeNewReplyPage(replySubject, replyText, selectedMessageRating, attachments, false);
 				}
 				else {
-				MessageURI parentThreadURI;
-
-				try {
-					parentThreadURI = mParentThread.getMessage().getURI();
-				}
-				catch(MessageNotFetchedException e) {
-					parentThreadURI = mParentMessage.getThreadURI();
-				}
+				final MessageURI parentThreadURI = getParentThreadURI();
 
 				// We do not always use the thread URI of the parent message because it might be the thread itself, then getThreadURI() will fail - threads have none.
 				// Further, we cannot do "parentThreadURI = mParentMessage.isThread() ? mParentMessage.getURI() : mParentMessage.getThreadURI()" because
 				// the parent thread might be a forked thread, i.e. isThread() will return false and getThreadURI() will return the URI of the original thread
 				// - the replies would go to the original thread instead of to the forked one where they actually should go to.
 
-				mFreetalk.getMessageManager().postMessage(parentThreadURI,
-						mParentMessage, boards, mBoard.getParentBoard(), mOwnIdentity, replySubject, null, replyText, null);
+				final String subject = replySubject;
+				final String text = replyText;
+				attachments.send(files -> mFreetalk.getMessageManager().postMessageWithFiles(parentThreadURI,
+						mParentMessage, boards, mBoard.getParentBoard(), mOwnIdentity, subject, null, text, files));
 
 				HTMLNode successBox = addContentBox(l10n().getString("NewReplyPage.ReplyCreated.Header"));
 				successBox.addChild("p", l10n().getString("NewReplyPage.ReplyCreated.Text"));
+				attachments.addWaitingNote(successBox);
 
 				HTMLNode aChild = successBox.addChild("#");
                 l10n().addL10nSubstitution(
@@ -120,9 +123,13 @@ public class NewReplyPage extends WebPageImpl {
 				HTMLNode alertBox = addAlertBox(l10n().getString("NewReplyPage.ReplyFailed.Header"));
 				alertBox.addChild("div", e.getMessage());
 
-				makeNewReplyPage(replySubject, replyText, selectedMessageRating);
+				makeNewReplyPage(replySubject, replyText, selectedMessageRating, attachments, true);
 			}
 			return;
+		} else if(mRequest.isPartSet("ReplyText") && mRequest.getMethod().equals("POST")) {
+			// Files were added or removed: Keep the rest, also if it is too long
+			makeNewReplyPage(mRequest.getPartAsStringFailsafe("ReplySubject", Message.MAX_MESSAGE_TITLE_TEXT_LENGTH * 2),
+				mRequest.getPartAsStringFailsafe("ReplyText", Message.MAX_MESSAGE_TEXT_LENGTH * 2), getMessageRating(mRequest), attachments, true);
 		} else {
 			String subject = mParentMessage.getTitle();
 			if(!subject.startsWith("Re:"))
@@ -130,7 +137,16 @@ public class NewReplyPage extends WebPageImpl {
 
 			String text = Quoting.getFullQuote(mParentMessage);
 
-			makeNewReplyPage(subject, text, null);
+			makeNewReplyPage(subject, text, null, attachments, true);
+		}
+	}
+
+	private MessageURI getParentThreadURI() throws NoSuchMessageException {
+		try {
+			return mParentThread.getMessage().getURI();
+		}
+		catch(MessageNotFetchedException e) {
+			return mParentMessage.getThreadURI();
 		}
 	}
 
@@ -161,7 +177,8 @@ public class NewReplyPage extends WebPageImpl {
 		}
 	}
 
-	private void makeNewReplyPage(String replySubject, String replyText, Byte selectedMessageRating) {
+	private void makeNewReplyPage(String replySubject, String replyText, Byte selectedMessageRating, AttachmentForm attachments,
+			boolean showFileErrors) {
 
 		final String trnsl = l10n().getString(
 				"NewReplyPage.ReplyBox.Header",
@@ -170,6 +187,7 @@ public class NewReplyPage extends WebPageImpl {
 		HTMLNode replyBox = addContentBox(trnsl);
 
 		HTMLNode newReplyForm = addFormChild(replyBox, Freetalk.PLUGIN_URI + "/NewReply", "NewReply");
+		AttachmentForm.addDefaultButton(newReplyForm, "CreateReply");
 		newReplyForm.addChild("input", new String[] { "type", "name", "value"}, new String[] {"hidden", "BoardName", mBoard.getName()});
 		newReplyForm.addChild("input", new String[] { "type", "name", "value"}, new String[] {"hidden", "ParentThreadID", mParentThread.getThreadID()});
 		newReplyForm.addChild("input", new String[] { "type", "name", "value"}, new String[] {"hidden", "ParentMessageID", mParentMessage.getID()});
@@ -187,6 +205,9 @@ public class NewReplyPage extends WebPageImpl {
 				new String[] { "ReplyText", "ReplyText", "message-text", "80", "30", "soft" }, replyText);
 
 		addRateMessageBox(newReplyForm, selectedMessageRating);
+
+		// Last, see AttachmentForm.isSet()
+		addAttachmentBox(newReplyForm, attachments, Freetalk.PLUGIN_URI + "/NewReply", showFileErrors);
 
 		newReplyForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "CreateReply", l10n().getString("NewReplyPage.ReplyBox.SubmitButton")});
 		newReplyForm.addChild(PreviewPane.createPreviewButton(l10n(), "CreatePreview"));

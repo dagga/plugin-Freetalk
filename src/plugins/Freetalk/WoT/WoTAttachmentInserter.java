@@ -34,6 +34,7 @@ import freenet.support.api.Bucket;
 import freenet.support.io.FileBucket;
 import freenet.support.io.NativeThread;
 import freenet.support.io.ResumeFailedException;
+import plugins.Freetalk.AttachmentDrafts;
 import plugins.Freetalk.AttachmentFiles;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.OutgoingAttachment;
@@ -80,6 +81,8 @@ public final class WoTAttachmentInserter implements PrioRunnable, ClientPutCallb
 
 	private final AttachmentFiles mFiles;
 
+	private final AttachmentDrafts mDrafts;
+
 	private final Client mClient;
 
 	/** Gets the ID of a message when its last file was inserted. */
@@ -119,6 +122,7 @@ public final class WoTAttachmentInserter implements PrioRunnable, ClientPutCallb
 	WoTAttachmentInserter(Freetalk freetalk, Client client, Consumer<String> messageInserter, TrivialTicker ticker, Random random) {
 		mMessageManager = freetalk.getMessageManager();
 		mFiles = freetalk.getAttachmentFiles();
+		mDrafts = freetalk.getAttachmentDrafts();
 		mClient = client;
 		mMessageInserter = messageInserter;
 		mTicker = ticker;
@@ -181,6 +185,7 @@ public final class WoTAttachmentInserter implements PrioRunnable, ClientPutCallb
 		mIsStartupDelayOver = true;
 		try {
 			insertFiles();
+			mDrafts.deleteExpired(); // Nothing to insert, but this runs from time to time
 		} catch(RuntimeException e) {
 			Logger.error(this, "Inserting files failed, trying again later", e);
 		} finally {

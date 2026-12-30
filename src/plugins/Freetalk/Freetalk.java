@@ -129,6 +129,8 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	
 	private AttachmentFiles mAttachmentFiles;
 	
+	private AttachmentDrafts mAttachmentDrafts;
+	
 	private WoTUserData mUserData;
 	
 	/** Null if the database did not have to be replaced. */
@@ -178,6 +180,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	Freetalk(Database database, AttachmentFiles attachmentFiles) {
 		db = database;
 		mAttachmentFiles = attachmentFiles;
+		mAttachmentDrafts = new AttachmentDrafts(attachmentFiles);
 		
 		mConfig = Configuration.loadOrCreate(this, db);
 		if(mConfig.getDatabaseFormatVersion() > Freetalk.DATABASE_FORMAT_VERSION)
@@ -297,6 +300,7 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		// Create & start the core classes
 		
 		mAttachmentFiles = new AttachmentFiles(directory);
+		mAttachmentDrafts = new AttachmentDrafts(mAttachmentFiles);
 		
 		if(logDEBUG) Logger.debug(this, "Creating identity manager...");
 		mIdentityManager = new WoTIdentityManager(this, mPluginRespirator.getNode().executor);
@@ -671,6 +675,11 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	/** The files which the user attached to messages, see {@link WoTMessageManager#postMessageWithFiles}. */
 	public AttachmentFiles getAttachmentFiles() {
 		return mAttachmentFiles;
+	}
+	
+	/** The files which the user chose for messages which are not posted yet. */
+	public AttachmentDrafts getAttachmentDrafts() {
+		return mAttachmentDrafts;
 	}
 	
 	public PersistentTaskManager getTaskManager() {

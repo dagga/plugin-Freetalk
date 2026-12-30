@@ -290,6 +290,7 @@ OutboxPage.Outbox.FileFailed=Le fichier « ${file} » n'a pas pu être inséré 
 OutboxPage.Outbox.FileFailedFatally=Le fichier « ${file} » n'a pas pu être inséré (${error}). Freetalk ne réessaiera qu'après son prochain démarrage.
 OutboxPage.Outbox.FileMissing=Le fichier « ${file} » a été supprimé ou modifié sur le disque, ce message ne peut donc pas être envoyé. Supprimez-le et écrivez-le à nouveau.
 OutboxPage.Outbox.FilesExplanation=Un message avec des fichiers joints n'est envoyé qu'après l'insertion de tous ses fichiers dans Freenet. Cela peut prendre des heures s'ils sont volumineux. L'insertion reprend après un redémarrage du nœud.
+OutboxPage.Outbox.ShowText=Afficher le texte
 OutboxPage.Outbox.State.FileMissing=Envoi impossible
 OutboxPage.Outbox.State.Files=Fichiers insérés : ${inserted} sur ${count}
 OutboxPage.Outbox.State.Sending=Envoi en cours

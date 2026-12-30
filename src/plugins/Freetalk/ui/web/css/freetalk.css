@@ -868,6 +868,17 @@
 	outline-offset: -1px;
 }
 
+/* The text of a message which waits in the outbox, closed at first */
+.freetalk .outbox-text summary {
+	cursor: pointer;
+}
+
+.freetalk .outbox-text .content {
+	display: block;
+	padding: 0.4em 0;
+	overflow-wrap: anywhere;
+}
+
 /* The help is a block like the one of the attachments, which is above it */
 .freetalk .markdown-help summary {
 	cursor: pointer;

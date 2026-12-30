@@ -122,12 +122,16 @@ public final class OutgoingAttachment extends Persistent {
 	 *
 	 * Also removes invisible characters, some of which could make "gpj.exe" look like "exe.jpg".
 	 *
+	 * Characters which need two chars in Java, such as emojis, become "_": FProxy replaces each of them by "??" when it reads the address of a
+	 * link, so nobody could open the file.
+	 *
 	 * @return Never empty.
 	 */
 	public static String cleanFilename(String filename) {
 		final String withoutPath = filename.substring(Math.max(filename.lastIndexOf('/'), filename.lastIndexOf('\\')) + 1);
 		final StringBuilder name = new StringBuilder();
-		withoutPath.codePoints().filter(OutgoingAttachment::isVisible).forEach(name::appendCodePoint);
+		withoutPath.codePoints().filter(OutgoingAttachment::isVisible)
+			.forEach(c -> name.append(Character.isBmpCodePoint(c) ? (char)c : '_'));
 		final String visible = name.toString().trim();
 		if(visible.matches("\\.*")) // "." and ".." are directories
 			return "file";

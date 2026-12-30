@@ -7,6 +7,7 @@ AttachmentList.UnknownSize=taille inconnue
 AttachmentList.Download=Télécharger
 AttachmentList.DownloadFile=Télécharger ${name}
 AttachmentList.More=Afficher les ${count} suivantes
+AttachmentList.ShowPictures=Afficher les images (${count})
 AttachmentList.Warning=Les noms, types et tailles ont été choisis par l'auteur du message : ils peuvent être faux.
 AttachmentList.Kind.Picture=Image
 AttachmentList.Kind.Sound=Son

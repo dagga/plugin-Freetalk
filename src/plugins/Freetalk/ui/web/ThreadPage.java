@@ -70,6 +70,9 @@ public final class ThreadPage extends WebPageImpl {
 	private final boolean mMarktThreadAsUnread;
 	
 	private boolean mFirstUnread = true;
+
+	/** Null if the identity does not want to see pictures. */
+	private final PicturePreviews mPicturePreviews;
 	
 	/**
 	 * The trust counts of each author shown on this page, see {@link #getTrustCounts(Identity)}. Key = ID of the author.
@@ -94,6 +97,7 @@ public final class ThreadPage extends WebPageImpl {
 
 		mBoard = mFreetalk.getMessageManager().getSubscription(mOwnIdentity, boardName);
 		mThreadID = threadID;
+		mPicturePreviews = mOwnIdentity.wantsImageDisplay() ? new PicturePreviews() : null;
 	}
 
 	@Override public final void make() {
@@ -515,7 +519,7 @@ public final class ThreadPage extends WebPageImpl {
 		elementsToHTML(addContentNode(nodes.body), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager(), anchorPrefix);
 
 		AttachmentList.addTo(nodes.main, AttachmentList.getItems(message.getAttachments()), l10n(),
-			block -> addDownloadForm(block, anchorPrefix + "-attachments"));
+			block -> addDownloadForm(block, anchorPrefix + "-attachments"), mPicturePreviews);
 
 		final HTMLNode actions = addActions(nodes);
 		addReplyButton(actions, message.getID());

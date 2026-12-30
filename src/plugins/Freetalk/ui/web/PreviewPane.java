@@ -69,7 +69,7 @@ public class PreviewPane extends WebPageImpl {
 		Quoting.TextElement element = Quoting.parseText(mText);
 		ThreadPage.elementsToHTML(ThreadPage.addContentNode(messageBodyNode), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager(),
 			"preview");
-		AttachmentList.addTo(messageBox, mAttachments, l10n(), null);
+		AttachmentList.addTo(messageBox, mAttachments, l10n(), null, null);
 
 		return previewNode;
 	}

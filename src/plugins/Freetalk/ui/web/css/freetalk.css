@@ -715,6 +715,29 @@
 	margin: 0;
 }
 
+/*
+ * The small pictures below the list of the files. The size of the box does not depend on the picture: So the page does not move when it is
+ * loaded, and the browser knows which ones are far below and need not be loaded yet.
+ */
+.freetalk .attachments .previews {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.6em;
+	margin: 0.3em 0;
+}
+
+.freetalk .attachments .previews img {
+	display: block;
+	box-sizing: border-box;
+	width: 10em;
+	height: 10em;
+	max-width: 100%;
+	object-fit: scale-down;
+	border: 1px solid rgba(128, 128, 128, 0.4);
+	overflow: hidden;
+	overflow-wrap: anywhere;
+}
+
 /* The paper clip with the number of files, in the list of the threads and in the tree of a thread */
 .freetalk .attachment-count {
 	white-space: nowrap;

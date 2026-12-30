@@ -39,7 +39,7 @@ public final class AttachmentListTest {
 	/** @return The HTML as on the thread page, without the icons. */
 	private static String render(List<Item> files) {
 		final HTMLNode parent = new HTMLNode("div");
-		AttachmentList.addTo(parent, files, L10N, block -> AttachmentList.addDownloadParameters(block.addChild("form"), null));
+		AttachmentList.addTo(parent, files, L10N, block -> AttachmentList.addDownloadParameters(block.addChild("form"), null), null);
 		return IconTest.withoutIcons(parent.generate());
 	}
 
@@ -55,7 +55,7 @@ public final class AttachmentListTest {
 	@Test public void testNoAttachments() {
 		assertTrue(AttachmentList.getItems(null).isEmpty());
 		final HTMLNode parent = new HTMLNode("div");
-		AttachmentList.addTo(parent, AttachmentList.getItems(new Attachment[0]), L10N, null);
+		AttachmentList.addTo(parent, AttachmentList.getItems(new Attachment[0]), L10N, null, null);
 		assertTrue(parent.getChildren().isEmpty());
 	}
 
@@ -196,7 +196,7 @@ public final class AttachmentListTest {
 	/** In the preview of a new message the files are not inserted yet. */
 	@Test public void testPreview() {
 		final HTMLNode parent = new HTMLNode("div");
-		AttachmentList.addTo(parent, Collections.singletonList(new Item("a.txt", "text/plain", 5)), L10N, null);
+		AttachmentList.addTo(parent, Collections.singletonList(new Item("a.txt", "text/plain", 5)), L10N, null, null);
 		final String html = IconTest.withoutIcons(parent.generate());
 		assertEquals("Attachments (1) a.txt Text (text/plain), 5 B", text(html));
 		assertFalse(html, html.contains("href=") || html.contains("<button") || html.contains("<form"));

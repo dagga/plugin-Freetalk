@@ -29,8 +29,9 @@ import freenet.support.HTMLNode;
  * A file which is refused, or not found, is a broken picture: The list above always has the name, the link and the button of the file.
  *
  * FProxy only answers when the whole picture is there, or was not found, which can take minutes. Browsers have about 6 connections to a
- * server. If pictures occupy all of them, then no other page of the node can be opened in this browser. So only a few pictures are loaded
- * without a click. This counts for the whole page, because a stranger can also write many messages.
+ * server. If pictures occupy all of them, then no other page of the node can be opened in this browser. So the attached pictures of a message
+ * are only loaded when the user opens the block with its files, and only a few pictures in the texts are loaded without a click. This counts
+ * for the whole page, because a stranger can also write many messages.
  */
 final class PicturePreviews {
 
@@ -40,10 +41,10 @@ final class PicturePreviews {
 	/** The other pictures of the message are only in the list of the files. */
 	static final int MAX_PER_MESSAGE = 3;
 
-	/** So many pictures are loaded without a click. One less than the connections of the browser, so that other pages of the node can be opened. */
+	/** So many pictures of the texts are loaded without a click. Those of the attachments need one. One less than the connections of the browser, so that other pages of the node can be opened. */
 	static final int MAX_VISIBLE_PER_PAGE = 5;
 
-	/** The browser loads the same address only once, for example if a file is attached to several messages. */
+	/** The browser loads the same address only once, for example if a picture is quoted in several messages. */
 	private final Set<String> mVisible = new HashSet<String>();
 
 	/** @return The address of the small picture, null if the file has none. */
@@ -97,27 +98,19 @@ final class PicturePreviews {
 		}
 	}
 
-	/** Adds the pictures of one message, nothing if there are none. */
+	/**
+	 * Adds the pictures of one message, nothing if there are none.
+	 *
+	 * @param parent Must be closed when the page is loaded: The browser does not load lazy pictures in there before the user opens it.
+	 */
 	void addTo(HTMLNode parent, List<Item> files, BaseL10n l10n) {
 		final List<Item> pictures = new ArrayList<Item>();
-		final Set<String> visible = new HashSet<String>(mVisible);
 		for(Item file : files) {
-			final String address = getAddress(file);
-			if(address != null && pictures.size() < MAX_PER_MESSAGE) {
+			if(getAddress(file) != null && pictures.size() < MAX_PER_MESSAGE)
 				pictures.add(file);
-				visible.add(address);
-			}
 		}
 		if(pictures.isEmpty())
 			return;
-
-		if(visible.size() <= MAX_VISIBLE_PER_PAGE)
-			mVisible.addAll(visible);
-		else {
-			// The browser does not load lazy pictures in there before it is opened
-			parent = parent.addChild("details");
-			parent.addChild("summary", l10n.getString("AttachmentList.ShowPictures", "count", Integer.toString(pictures.size())));
-		}
 
 		final HTMLNode previews = parent.addChild("div", "class", "previews");
 		for(Item picture : pictures) {

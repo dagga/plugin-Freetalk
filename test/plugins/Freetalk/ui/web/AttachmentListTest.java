@@ -62,6 +62,15 @@ public final class AttachmentListTest {
 		assertTrue(parent.getChildren().isEmpty());
 	}
 
+	/** Like the headers of a message. The number of the files is visible anyway. */
+	@Test public void testClosedAtFirst() throws Exception {
+		final String html = render(attachment(CHK + "/photo.png", "image/png", 1536)).replaceAll("\\s*\n\\s*", "");
+		assertTrue(html, html.startsWith("<div><details class=\"attachments\"><summary><h3>"));
+		assertEquals("Attachments (1)", text(html.substring(0, html.indexOf("</summary>"))));
+		assertTrue(html, html.endsWith("</details></div>"));
+		assertFalse(html, html.contains("open="));
+	}
+
 	@Test public void testBlock() throws Exception {
 		final String html = render(attachment(CHK + "/photo.png", "image/png", 1536), attachment(CHK + "/data.bin", "application/octet-stream", -1));
 		assertEquals("Attachments (2) photo.png Picture (image/png), 1.5 KiB Download data.bin File (application/octet-stream), unknown size Download "
@@ -180,11 +189,11 @@ public final class AttachmentListTest {
 			files.add(new Item("file" + i, "text/plain", i));
 		final String html = render(files);
 		assertTrue(html, text(html).startsWith("Attachments (256) file1 "));
-		final int more = html.indexOf("<details");
+		final int more = html.indexOf("<details>");
 		assertTrue(html, html.indexOf(">file10<") < more && more < html.indexOf(">file11<"));
 		assertTrue(html, html.contains("Show 246 more"));
 
-		assertFalse(render(files.subList(0, AttachmentList.MAX_VISIBLE_FILES)).contains("<details"));
+		assertFalse(render(files.subList(0, AttachmentList.MAX_VISIBLE_FILES)).contains("<details>"));
 	}
 
 	/** The paper clip in the lists: A screen reader reads what the number means. */

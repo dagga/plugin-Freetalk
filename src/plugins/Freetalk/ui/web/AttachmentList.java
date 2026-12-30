@@ -5,11 +5,11 @@ package plugins.Freetalk.ui.web;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 
 import plugins.Freetalk.Message.Attachment;
+import plugins.Freetalk.ui.AttachmentName;
 import freenet.keys.FreenetURI;
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
@@ -74,14 +74,14 @@ final class AttachmentList {
 
 		private Item(FreenetURI uri, String name, String mimeType, long size) {
 			mURI = uri;
-			mName = name != null ? cleanName(name) : null;
+			mName = name != null ? AttachmentName.clean(name) : null;
 			mMIMEType = mimeType;
 			mSize = size;
 		}
 
 		/** A file which is in Freenet. */
 		Item(FreenetURI uri, String mimeType, long size) {
-			this(uri, getName(uri), mimeType, size);
+			this(uri, AttachmentName.get(uri), mimeType, size);
 		}
 
 		/** A file which is not inserted yet. */
@@ -93,9 +93,6 @@ final class AttachmentList {
 	/** More files are hidden until the user opens the rest of the list: A message can have 256 of them. */
 	static final int MAX_VISIBLE_FILES = 10;
 
-	/** In characters. Longer names are cut in the middle. */
-	static final int MAX_NAME_LENGTH = 100;
-
 	private AttachmentList() { }
 
 	/** @param attachments May be null. */
@@ -106,62 +103,6 @@ final class AttachmentList {
 				result.add(new Item(attachment.getURI(), attachment.getMIMEType().toString(), attachment.getSize()));
 		}
 		return result;
-	}
-
-	/**
-	 * The last part of the address. Not {@link FreenetURI#getPreferredFilename()}: It replaces the characters which the file system does not
-	 * support, on Windows with an older Java all Hebrew ones, for example.
-	 *
-	 * @return Null if the address does not contain a name.
-	 */
-	private static String getName(FreenetURI uri) {
-		final List<String> parts = getParts(uri);
-		for(int i = parts.size() - 1; i >= 0; --i) {
-			if(cleanName(parts.get(i)) != null)
-				return parts.get(i);
-		}
-		return null;
-	}
-
-	/** @return The parts of the address after the key. */
-	private static List<String> getParts(FreenetURI uri) {
-		final List<String> parts = new ArrayList<String>();
-		if(uri.getDocName() != null)
-			parts.add(uri.getDocName());
-		if(uri.getAllMetaStrings() != null)
-			parts.addAll(Arrays.asList(uri.getAllMetaStrings()));
-		return parts;
-	}
-
-	/**
-	 * Removes the characters which are not visible: Those which change the direction of the text can show "photo[RLO]gnp.exe" as
-	 * "photoexe.png". Cuts a long name in the middle, because the end tells what the file is.
-	 *
-	 * @return Null if nothing remains.
-	 */
-	static String cleanName(String name) {
-		final int[] characters = name.codePoints().filter(c -> {
-			switch(Character.getType(c)) {
-				case Character.CONTROL:
-				case Character.FORMAT:
-				case Character.SURROGATE:
-				case Character.LINE_SEPARATOR:
-				case Character.PARAGRAPH_SEPARATOR:
-				case Character.UNASSIGNED:
-					return false;
-				default:
-					return true;
-			}
-		}).toArray();
-
-		final String result;
-		if(characters.length > MAX_NAME_LENGTH) {
-			final int end = MAX_NAME_LENGTH / 3;
-			final int start = MAX_NAME_LENGTH - end - 1;
-			result = new String(characters, 0, start) + "\u2026" + new String(characters, characters.length - end, end);
-		} else
-			result = new String(characters, 0, characters.length);
-		return result.trim().isEmpty() ? null : result.trim();
 	}
 
 	/**

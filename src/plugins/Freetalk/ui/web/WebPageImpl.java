@@ -377,11 +377,6 @@ public abstract class WebPageImpl implements WebPage {
 		return addInfobox(mContentNode, getAlertInfobox(mPM, title, BOX_HEADING_LEVEL));
 	}
 	
-	/** Adds the box in which the user chooses the files for a new message. It must be after the other fields, see {@link AttachmentForm#isSet(String)}. */
-	final void addAttachmentBox(HTMLNode form, AttachmentForm attachments, String uri, boolean showErrors) {
-		attachments.addTo(addContentBoxWithHeadingID(form, l10n().getString("AttachmentForm.Header"), AttachmentForm.BOX_ID), uri, showErrors);
-	}
-
 	/** Tells at the start of the page why files of a new message were not accepted. Does nothing if all were. */
 	final void addFileErrorBox(AttachmentForm attachments, String headerKey) {
 		if(attachments.hasErrors())

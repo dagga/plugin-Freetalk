@@ -64,7 +64,7 @@ final class AttachmentForm {
 	/** The value of this button is the one of the hidden field. */
 	static final String REMOVE_BUTTON = "RemoveAttachment";
 
-	/** The ID of the box. */
+	/** The ID of the block. */
 	static final String BOX_ID = "Attachments";
 
 	/** Posts the message. */
@@ -340,12 +340,21 @@ final class AttachmentForm {
 	}
 
 	/**
-	 * Adds the list of the files and the controls to change it.
+	 * Adds the block with the list of the files and the controls to change it. It is closed as long as there is nothing to see in it, like the
+	 * attachments of a message.
 	 *
 	 * @param uri The one of the form.
 	 * @param showErrors False if the page shows them somewhere else.
 	 */
-	void addTo(HTMLNode box, String uri, boolean showErrors) {
+	void addTo(HTMLNode parent, String uri, boolean showErrors) {
+		final HTMLNode box = parent.addChild("details", new String[] { "class", "id" }, new String[] { "attachments attachment-form", BOX_ID });
+		if(!mAttachments.isEmpty() || hasErrors())
+			box.addAttribute("open", "open");
+		final HTMLNode title = box.addChild("summary").addChild("h" + WebPageImpl.INNER_BOX_HEADING_LEVEL);
+		Icon.Attachment.addTo(title);
+		title.addChild("#", mAttachments.isEmpty() ? mL10n.getString("AttachmentForm.Header")
+			: mL10n.getString("AttachmentList.Title", "count", Integer.toString(mAttachments.size())));
+
 		if(showErrors)
 			addErrors(box);
 
@@ -354,16 +363,17 @@ final class AttachmentForm {
 		// The page is loaded again: Show this part of it, not its start
 		final String target = uri + "#" + BOX_ID;
 		if(!mAttachments.isEmpty()) {
-			final HTMLNode list = box.addChild("ul", "class", "attached-files");
+			final HTMLNode list = box.addChild("ul", new String[] { "class", "role" }, new String[] { "attached-files", "list" });
 			for(Map.Entry<String, OutgoingAttachment> entry : mAttachments.entrySet()) {
 				final AttachmentList.Item file = getItem(entry.getValue());
 				final String name = file.mName != null ? file.mName : mL10n.getString("AttachmentList.NoName");
 				final HTMLNode item = list.addChild("li");
 				item.addChild("input", new String[] { "type", "name", "value" }, new String[] { "hidden", ATTACHED_FILE, entry.getKey() });
-				item.addChild("bdi", name);
-				item.addChild("#", " ");
-				item.addChild("span", "class", "secondary", AttachmentList.formatSize(file.mSize, mL10n));
-				item.addChild("#", " ");
+				AttachmentList.Kind.of(file.mMIMEType).mIcon.addTo(item);
+				final HTMLNode text = item.addChild("span", "class", "file");
+				text.addChild("bdi", name);
+				text.addChild("#", " ");
+				text.addChild("span", "class", "secondary", AttachmentList.formatSize(file.mSize, mL10n));
 				item.addChild("button", new String[] { "type", "name", "value", "formaction", "aria-label" },
 					new String[] { "submit", REMOVE_BUTTON, entry.getKey(), target,
 						mL10n.getString("AttachmentForm.RemoveFile", "file", name) },
@@ -379,19 +389,25 @@ final class AttachmentForm {
 			metadata.addChild("#", " ");
 			metadata.addChild("label", "for", KEEP_METADATA, mL10n.getString("AttachmentForm.KeepMetadata"));
 
-			final HTMLNode choice = box.addChild("p");
+			final HTMLNode choice = box.addChild("p", "class", "file-choice");
 			choice.addChild("label", "for", NEW_FILES, mL10n.getString("AttachmentForm.Choose"));
 			choice.addChild("#", " ");
 			choice.addChild("input", new String[] { "type", "name", "id", "multiple", "aria-describedby" },
 				new String[] { "file", NEW_FILES, NEW_FILES, "multiple", BOX_ID + "Limits" });
 
-			// Several lines, also because the enter key in a field with one line would send the message
-			final HTMLNode keys = box.addChild("p");
+			choice.addChild("button", new String[] { "type", "name", "value", "formaction" },
+				new String[] { "submit", ATTACH_BUTTON, "Attach", target }, mL10n.getString("AttachmentForm.Attach"));
+
+			final HTMLNode keys = box.addChild("details", "class", "key-choice");
+			if(!mWrongKeys.isEmpty())
+				keys.addAttribute("open", "open");
+			keys.addChild("summary", mL10n.getString("AttachmentForm.KeysTitle"));
 			keys.addChild("label", "for", NEW_KEYS, mL10n.getString("AttachmentForm.Keys"));
+			// Several lines, also because the enter key in a field with one line would send the message
 			keys.addChild("textarea", new String[] { "name", "id", "class", "cols", "rows", "spellcheck" },
 				new String[] { NEW_KEYS, NEW_KEYS, "attached-keys", "80", "2", "false" }, String.join("\n", mWrongKeys));
 
-			box.addChild("p").addChild("button", new String[] { "type", "name", "value", "formaction" },
+			keys.addChild("button", new String[] { "type", "name", "value", "formaction" },
 				new String[] { "submit", ATTACH_BUTTON, "Attach", target }, mL10n.getString("AttachmentForm.Attach"));
 		}
 		box.addChild("p", new String[] { "class", "id" }, new String[] { "secondary", BOX_ID + "Limits" }, mL10n.getString("AttachmentForm.Limits",

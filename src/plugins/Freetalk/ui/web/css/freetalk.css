@@ -52,13 +52,6 @@
 	color: inherit;
 }
 
-/* The text of a new thread or reply: as wide as the page allows, cols="80" is the maximum */
-.freetalk textarea.message-text {
-	font-size: medium;
-	max-width: 100%;
-	box-sizing: border-box;
-}
-
 /* StatisticsPage: the numbers as text to copy */
 .freetalk .markdown-report {
 	margin: 0.5em 0;
@@ -68,29 +61,6 @@
 	max-width: 100%;
 	box-sizing: border-box;
 	font-family: monospace;
-}
-
-/* The subject of a new thread or reply: size="100" is the maximum */
-.freetalk input.message-subject {
-	max-width: 100%;
-	box-sizing: border-box;
-}
-
-/* The files of a new thread or reply: A long name wraps, and the controls stay inside a small screen */
-.freetalk .attached-files li {
-	margin: 0.4em 0;
-	overflow-wrap: anywhere;
-}
-
-/* Below its label */
-.freetalk .attached-keys {
-	display: block;
-}
-
-.freetalk input[type="file"],
-.freetalk .attached-keys {
-	max-width: 100%;
-	box-sizing: border-box;
 }
 
 /* CreateIdentityWizard: the keys, NewBoardPage: the board name */
@@ -837,6 +807,128 @@
 /* The link to the next unread message: on the right of the buttons, or below them if there is no room */
 .freetalk .message .message-actions .next-unread {
 	margin-left: auto;
+}
+
+/*
+ * The form for a new thread or reply, see MessageForm.java: the frame of a message, in which the title and the text can be edited. The
+ * preview is a message in the same frame, above it.
+ */
+.freetalk .form-heading {
+	font-size: 1.2em;
+	font-weight: bold;
+	margin: 0.8em 0 0.4em 0;
+	padding: 0;
+}
+
+.freetalk .message-form {
+	margin-bottom: 1em;
+}
+
+.freetalk .message-form .title {
+	align-items: center;
+}
+
+.freetalk .message-form .title label, .freetalk .message-form .body > label {
+	font-weight: bold;
+}
+
+/* Some themes give the fields of a form a width, a margin or a colour of their own */
+.freetalk .message-form .message-subject, .freetalk .message-form .message-text, .freetalk .message-form .attached-keys {
+	box-sizing: border-box;
+	max-width: 100%;
+	margin: 0;
+	padding: 0.4em 0.5em;
+	border: 1px solid rgba(128, 128, 128, 0.5);
+	border-radius: 0.3em;
+	background: rgba(128, 128, 128, 0.06);
+	color: inherit;
+	font: inherit;
+}
+
+.freetalk .message-form .message-subject {
+	flex: 1 1 15em;
+	min-width: 0;
+	font-weight: bold;
+}
+
+/* As wide as the text of a message. The user can make it higher. */
+.freetalk .message-form .message-text {
+	display: block;
+	width: 100%;
+	height: 20em;
+	min-height: 6em;
+	margin-top: 0.3em;
+	line-height: 1.45;
+	resize: vertical;
+}
+
+.freetalk .message-form .message-subject:focus, .freetalk .message-form .message-text:focus,
+.freetalk .message-form .attached-keys:focus {
+	outline: 2px solid rgba(64, 128, 224, 0.8);
+	outline-offset: -1px;
+}
+
+.freetalk .markdown-help {
+	margin-top: 0.5em;
+}
+
+.freetalk .markdown-help summary {
+	cursor: pointer;
+}
+
+/* The rating of the parent message */
+.freetalk .form-section {
+	padding: 0.5em 0.6em;
+	margin-bottom: 0.6em;
+	border-top: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.freetalk .form-section .section-title {
+	font-size: inherit;
+	font-weight: bold;
+	margin: 0 0 0.3em 0;
+	padding: 0;
+}
+
+.freetalk .form-section p {
+	margin: 0.3em 0;
+}
+
+.freetalk .form-section input[type="radio"], .freetalk .attachment-form input[type="checkbox"] {
+	margin: 0 0.4em 0 0;
+}
+
+.freetalk .message-form .main-button {
+	font-weight: bold;
+}
+
+/* The files of a new message: the block looks like the one of a message, see above. The controls stay inside a small screen. */
+.freetalk .attachment-form > p {
+	margin: 0.4em 0;
+}
+
+.freetalk .attachment-form .file-choice {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.3em 0.6em;
+}
+
+.freetalk .attachment-form .file-choice input {
+	flex: 0 1 auto;
+	max-width: 100%;
+	margin: 0;
+	box-sizing: border-box;
+}
+
+.freetalk .attachment-form .key-choice {
+	margin: 0.4em 0;
+}
+
+.freetalk .attachment-form .attached-keys {
+	display: block;
+	width: 100%;
+	margin: 0.3em 0;
 }
 
 /* The headers of a message, closed at first: the names on the left, the values, which are long keys, on the right */

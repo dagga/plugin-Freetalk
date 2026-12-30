@@ -180,40 +180,21 @@ public class NewReplyPage extends WebPageImpl {
 	private void makeNewReplyPage(String replySubject, String replyText, Byte selectedMessageRating, AttachmentForm attachments,
 			boolean showFileErrors) {
 
-		final String trnsl = l10n().getString(
-				"NewReplyPage.ReplyBox.Header",
-				new String[] { "boardname" },
-				new String[] { mBoard.getName() });
-		HTMLNode replyBox = addContentBox(trnsl);
+		MessageForm.addHeading(mContentNode, l10n().getString("NewReplyPage.ReplyBox.Header", "boardname", mBoard.getName()));
 
-		HTMLNode newReplyForm = addFormChild(replyBox, Freetalk.PLUGIN_URI + "/NewReply", "NewReply");
+		final HTMLNode newReplyForm = addFormChild(mContentNode, Freetalk.PLUGIN_URI + "/NewReply", "NewReply");
 		AttachmentForm.addDefaultButton(newReplyForm, "CreateReply");
 		newReplyForm.addChild("input", new String[] { "type", "name", "value"}, new String[] {"hidden", "BoardName", mBoard.getName()});
 		newReplyForm.addChild("input", new String[] { "type", "name", "value"}, new String[] {"hidden", "ParentThreadID", mParentThread.getThreadID()});
 		newReplyForm.addChild("input", new String[] { "type", "name", "value"}, new String[] {"hidden", "ParentMessageID", mParentMessage.getID()});
 
-		HTMLNode authorBox = addContentBox(newReplyForm, l10n().getString("NewReplyPage.ReplyBox.Author"));
-		authorBox.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
-		authorBox.addChild("b", mOwnIdentity.getFreetalkAddress());
+		newReplyForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
 
-		HTMLNode subjectBox = addLabelledContentBox(newReplyForm, l10n().getString("NewReplyPage.ReplyBox.Subject"), "ReplySubject");
-		subjectBox.addChild("input", new String[] {"type", "name", "id", "class", "size", "maxlength", "value"},
-									new String[] {"text", "ReplySubject", "ReplySubject", "message-subject", "100", Integer.toString(Message.MAX_MESSAGE_TITLE_TEXT_LENGTH), replySubject});
-
-		HTMLNode textBox = addLabelledContentBox(newReplyForm, l10n().getString("NewReplyPage.ReplyBox.Text"), "ReplyText");
-		textBox.addChild("textarea", new String[] { "name", "id", "class", "cols", "rows", "wrap" },
-				new String[] { "ReplyText", "ReplyText", "message-text", "80", "30", "soft" }, replyText);
-
-		addRateMessageBox(newReplyForm, selectedMessageRating);
-
-		// Last, see AttachmentForm.isSet()
-		addAttachmentBox(newReplyForm, attachments, Freetalk.PLUGIN_URI + "/NewReply", showFileErrors);
-
-		newReplyForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "CreateReply", l10n().getString("NewReplyPage.ReplyBox.SubmitButton")});
-		newReplyForm.addChild(PreviewPane.createPreviewButton(l10n(), "CreatePreview"));
-
-		HTMLNode markdownBox = addContentBox(newReplyForm, l10n().getString("NewReplyPage.MarkdownHelp.Header"));
-		addMarkdownHelp(markdownBox, l10n());
+		final MessageForm form = new MessageForm(newReplyForm, l10n(), mOwnIdentity.getID(), mOwnIdentity.getShortestUniqueName(),
+			"ReplySubject", replySubject, "ReplyText", replyText);
+		addRateMessageBox(form, selectedMessageRating);
+		form.addAttachments(attachments, Freetalk.PLUGIN_URI + "/NewReply", showFileErrors);
+		form.addButtons("CreateReply", l10n().getString("NewReplyPage.ReplyBox.SubmitButton"));
 	}
 	
 	/**
@@ -259,13 +240,13 @@ public class NewReplyPage extends WebPageImpl {
 	/** The ID of the heading of the box which rates the parent message: It names the group of radio buttons. */
 	static final String RATE_MESSAGE_HEADING_ID = "RateMessageHeader";
 
-	private void addRateMessageBox(HTMLNode parent, Byte selectedMessageRating) {
+	private void addRateMessageBox(MessageForm form, Byte selectedMessageRating) {
 		Identity identity = mParentMessage.getAuthor();
 
 		if(identity == mOwnIdentity)
 			return;
 
-		HTMLNode rateMessageBox = addContentBoxWithHeadingID(parent, l10n().getString(
+		final HTMLNode rateMessageBox = form.addSection(l10n().getString(
 				"NewReplyPage.RateMessageBox.Header",
 				new String[] { "identityname" },
 				new String[] { identity.getShortestUniqueName() }), RATE_MESSAGE_HEADING_ID);

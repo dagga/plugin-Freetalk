@@ -86,34 +86,16 @@ public final class NewThreadPage extends WebPageImpl {
 	}
 
 	private void makeNewThreadPage(String threadSubject, String threadText, AttachmentForm attachments, boolean showFileErrors) {
-        final String trnsl = l10n().getString(
-                "NewThreadPage.ThreadBox.Header",
-                new String[] { "boardname" }, 
-                new String[] { mBoard.getName() });
-        HTMLNode threadBox = addContentBox(trnsl);
-	    
-		HTMLNode newThreadForm = addFormChild(threadBox, Freetalk.PLUGIN_URI + "/NewThread", "NewThread");
+		MessageForm.addHeading(mContentNode, l10n().getString("NewThreadPage.ThreadBox.Header", "boardname", mBoard.getName()));
+
+		final HTMLNode newThreadForm = addFormChild(mContentNode, Freetalk.PLUGIN_URI + "/NewThread", "NewThread");
 		AttachmentForm.addDefaultButton(newThreadForm, "CreateThread");
 		newThreadForm.addChild("input", new String[] { "type", "name", "value"}, new String[] {"hidden", "BoardName", mBoard.getName()});
-		
-		HTMLNode authorBox = addContentBox(newThreadForm, l10n().getString("NewThreadPage.ThreadBox.Author"));
-		authorBox.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
-		authorBox.addChild("b", mOwnIdentity.getFreetalkAddress());
-		
-		HTMLNode subjectBox = addLabelledContentBox(newThreadForm, l10n().getString("NewThreadPage.ThreadBox.Subject"), "ThreadSubject");
-		subjectBox.addChild("input", new String[] {"type", "name", "id", "class", "size", "maxlength", "value"},
-				new String[] {"text", "ThreadSubject", "ThreadSubject", "message-subject", "100", Integer.toString(Message.MAX_MESSAGE_TITLE_TEXT_LENGTH), threadSubject});		
-		
-		HTMLNode textBox = addLabelledContentBox(newThreadForm, l10n().getString("NewThreadPage.ThreadBox.Text"), "ThreadText");
-		textBox.addChild("textarea", new String[] { "name", "id", "class", "cols", "rows" },
-				new String[] { "ThreadText", "ThreadText", "message-text", "80", "30" }, threadText);
-		
-		addAttachmentBox(newThreadForm, attachments, Freetalk.PLUGIN_URI + "/NewThread", showFileErrors);
-		
-		newThreadForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"submit", "CreateThread", l10n().getString("NewThreadPage.ThreadBox.SubmitButton")});
-		newThreadForm.addChild(PreviewPane.createPreviewButton(l10n(), "CreatePreview"));
-		
-		HTMLNode markdownBox = addContentBox(newThreadForm, l10n().getString("NewReplyPage.MarkdownHelp.Header"));
-		NewReplyPage.addMarkdownHelp(markdownBox, l10n());
+		newThreadForm.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "OwnIdentityID", mOwnIdentity.getID()});
+
+		final MessageForm form = new MessageForm(newThreadForm, l10n(), mOwnIdentity.getID(), mOwnIdentity.getShortestUniqueName(),
+			"ThreadSubject", threadSubject, "ThreadText", threadText);
+		form.addAttachments(attachments, Freetalk.PLUGIN_URI + "/NewThread", showFileErrors);
+		form.addButtons("CreateThread", l10n().getString("NewThreadPage.ThreadBox.SubmitButton"));
 	}
 }

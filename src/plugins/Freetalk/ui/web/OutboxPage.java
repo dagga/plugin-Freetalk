@@ -3,13 +3,17 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.ui.web;
 
+import java.util.List;
 import java.util.Set;
 
 import plugins.Freetalk.Board;
 import plugins.Freetalk.Freetalk;
+import plugins.Freetalk.OutgoingAttachment;
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.WoT.WoTMessageManager;
 import plugins.Freetalk.WoT.WoTOwnMessage;
+import freenet.client.InsertException;
+import freenet.client.InsertException.InsertExceptionMode;
 import freenet.clients.http.RedirectException;
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
@@ -61,21 +65,26 @@ public final class OutboxPage extends WebPageImpl {
 		final int minutes = mFreetalk.getMessageInserter().getMinutesUntilNextIteration();
 		final WoTMessageManager messageManager = mFreetalk.getMessageManager();
 		HTMLNode body = null;
+		boolean areFilesWaiting = false;
 
 		synchronized(messageManager) {
 			for(final WoTOwnMessage message : messageManager.getNotInsertedOwnMessages(mOwnIdentity)) {
 				if(body == null)
 					body = addTable(outbox, l10n());
 				final HTMLNode row = body.addChild("tr");
-				row.addChild("td", "class", "main-cell", message.getTitle());
+				final HTMLNode title = row.addChild("td", "class", "main-cell", message.getTitle());
+				final List<OutgoingAttachment> attachments = message.getOutgoingAttachments();
+				areFilesWaiting |= !attachments.isEmpty();
+				addFileErrors(title, l10n(), attachments);
 
 				final StringBuilder boards = new StringBuilder(128);
 				for(Board board : message.getBoards())
 					boards.append(boards.length() > 0 ? ", " : "").append(board.getName());
 				setColumnLabel(row.addChild("td", boards.toString()), l10n().getString("OutboxPage.Outbox.Table.Boards"));
 				addDate(setColumnLabel(row.addChild("td", "class", "date-cell"), l10n().getString("OutboxPage.Outbox.Table.Date")), message.getDate());
-				setColumnLabel(row.addChild("td", "class", "state-cell", getState(l10n(), beingInserted.contains(message.getID()), minutes)),
-					l10n().getString("OutboxPage.Outbox.Table.State"));
+				final String state = attachments.isEmpty() ? getState(l10n(), beingInserted.contains(message.getID()), minutes)
+					: getFilesState(l10n(), attachments);
+				setColumnLabel(row.addChild("td", "class", "state-cell", state), l10n().getString("OutboxPage.Outbox.Table.State"));
 
 				final HTMLNode form = addFormChild(row.addChild("td", "class", "action-cell"), getURI(), "DeleteMessage");
 				form.addChild("input", new String[] {"type", "name", "value"}, new String[] {"hidden", "MessageID", message.getID()});
@@ -84,6 +93,8 @@ public final class OutboxPage extends WebPageImpl {
 		}
 
 		outbox.addChild("p", "class", "secondary", l10n().getString(body == null ? "OutboxPage.Outbox.Table.Empty" : "OutboxPage.Outbox.Explanation"));
+		if(areFilesWaiting)
+			outbox.addChild("p", "class", "secondary", l10n().getString("OutboxPage.Outbox.FilesExplanation"));
 	}
 
 	/** @return The body of the table. */
@@ -102,6 +113,39 @@ public final class OutboxPage extends WebPageImpl {
 	static String getState(BaseL10n l10n, boolean isBeingInserted, int minutes) {
 		return isBeingInserted ? l10n.getString("OutboxPage.Outbox.State.Sending")
 			: l10n.getString("OutboxPage.Outbox.State.Waiting", "minutes", Integer.toString(minutes));
+	}
+
+	/** The state of a message which waits for its files. Those which were in Freenet already are not counted, the user did not give us a file. */
+	static String getFilesState(BaseL10n l10n, List<OutgoingAttachment> attachments) {
+		int files = 0;
+		int insertedFiles = 0;
+		for(OutgoingAttachment attachment : attachments) {
+			if(attachment.isFileMissing())
+				return l10n.getString("OutboxPage.Outbox.State.FileMissing");
+			if(attachment.getStoredFile() == null)
+				continue;
+			++files;
+			if(attachment.wasInserted())
+				++insertedFiles;
+		}
+		return l10n.getString("OutboxPage.Outbox.State.Files", new String[] { "inserted", "count" },
+			new String[] { Integer.toString(insertedFiles), Integer.toString(files) });
+	}
+
+	/** Below the title and not in the column of the state, whose lines do not wrap. */
+	static void addFileErrors(HTMLNode parent, BaseL10n l10n, List<OutgoingAttachment> attachments) {
+		for(OutgoingAttachment attachment : attachments) {
+			final InsertExceptionMode error = attachment.getInsertError();
+			final String text;
+			if(attachment.isFileMissing())
+				text = l10n.getString("OutboxPage.Outbox.FileMissing", "file", attachment.getFilename());
+			else if(error != null) {
+				text = l10n.getString(InsertException.isFatal(error) ? "OutboxPage.Outbox.FileFailedFatally" : "OutboxPage.Outbox.FileFailed",
+					new String[] { "file", "error" }, new String[] { attachment.getFilename(), InsertException.getShortMessage(error) });
+			} else
+				continue;
+			parent.addChild("div", "class", "secondary", text);
+		}
 	}
 
 }

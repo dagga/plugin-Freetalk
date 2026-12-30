@@ -286,8 +286,9 @@ public class WoTMessageXMLTest extends DatabaseBasedTest {
 			Matcher.quoteReplacement("<Body>" + text + "</Body><Attachments>" + files + "</Attachments>"));
 	}
 
+	/** On Windows, Java writes the line breaks as "\r\n". Whoever reads the XML gets "\n". */
 	private static String getBody(String xml) {
-		return xml.substring(xml.indexOf("<Body>") + "<Body>".length(), xml.indexOf("</Body>"));
+		return xml.substring(xml.indexOf("<Body>") + "<Body>".length(), xml.indexOf("</Body>")).replace("\r\n", "\n");
 	}
 
 	private static String repeat(char c, int count) {

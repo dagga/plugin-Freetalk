@@ -111,7 +111,15 @@ public final class AttachmentListTest {
 		assertTrue(cut, cut.endsWith("\ud83d\ude00.exe") && cut.contains("\ude00\u2026\ud83d"));
 	}
 
-	/** The name which the node makes of a key without a name is a part of the key. */
+	/** Independent of the characters which the file system of the node supports. */
+	@Test public void testNames() throws Exception {
+		assertEquals("\u05d0\u05d1.txt", new Item(new FreenetURI(CHK + "/%d7%90%d7%91.txt"), "text/plain", 5).mName);
+		assertEquals("a:b?*.txt", new Item(new FreenetURI(CHK + "/a:b%3f*.txt"), "text/plain", 5).mName);
+		assertEquals("b.txt", new Item(new FreenetURI(CHK + "/a/b.txt"), "text/plain", 5).mName);
+		assertEquals("a", new Item(new FreenetURI(CHK + "/a/"), "text/plain", 5).mName);
+		assertEquals("a.txt", new Item(new FreenetURI("KSK@a.txt"), "text/plain", 5).mName);
+	}
+
 	@Test public void testFileWithoutName() throws Exception {
 		for(String uri : new String[] { CHK, CHK + "/", CHK + "/%e2%80%ae" }) {
 			final String html = render(attachment(uri, "image/png", 5));

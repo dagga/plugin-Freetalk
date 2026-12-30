@@ -5,13 +5,13 @@ package plugins.Freetalk.ui.web;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 
 import plugins.Freetalk.Message.Attachment;
 import freenet.keys.FreenetURI;
 import freenet.l10n.BaseL10n;
-import freenet.support.Base64;
 import freenet.support.HTMLNode;
 import freenet.support.SizeUtil;
 
@@ -108,10 +108,29 @@ final class AttachmentList {
 		return result;
 	}
 
-	/** @return Null if the address does not contain a name: The node uses a part of the key then. */
+	/**
+	 * The last part of the address. Not {@link FreenetURI#getPreferredFilename()}: It replaces the characters which the file system does not
+	 * support, on Windows with an older Java all Hebrew ones, for example.
+	 *
+	 * @return Null if the address does not contain a name.
+	 */
 	private static String getName(FreenetURI uri) {
-		final String name = uri.getPreferredFilename();
-		return uri.getRoutingKey() != null && name.equals(Base64.encode(uri.getRoutingKey())) ? null : name;
+		final List<String> parts = getParts(uri);
+		for(int i = parts.size() - 1; i >= 0; --i) {
+			if(cleanName(parts.get(i)) != null)
+				return parts.get(i);
+		}
+		return null;
+	}
+
+	/** @return The parts of the address after the key. */
+	private static List<String> getParts(FreenetURI uri) {
+		final List<String> parts = new ArrayList<String>();
+		if(uri.getDocName() != null)
+			parts.add(uri.getDocName());
+		if(uri.getAllMetaStrings() != null)
+			parts.addAll(Arrays.asList(uri.getAllMetaStrings()));
+		return parts;
 	}
 
 	/**
@@ -150,13 +169,7 @@ final class AttachmentList {
 	 * the node.
 	 */
 	static boolean isLinkable(FreenetURI uri) {
-		final List<String> parts = new ArrayList<String>();
-		if(uri.getDocName() != null)
-			parts.add(uri.getDocName());
-		if(uri.getAllMetaStrings() != null) {
-			for(String part : uri.getAllMetaStrings())
-				parts.add(part);
-		}
+		final List<String> parts = getParts(uri);
 		return !parts.contains(".") && !parts.contains("..");
 	}
 

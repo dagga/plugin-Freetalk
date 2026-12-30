@@ -180,8 +180,8 @@ public abstract class Message extends Persistent {
 		    // Throws MalformedURLException if invalid.
 		    new FreenetURI(mFreenetURI);
 		    		
-		    if(mSize < 0)
-		    	throw new IllegalStateException("mSize is negative: " + mSize);
+		    if(mSize < -1) // -1 = unknown
+		    	throw new IllegalStateException("mSize is invalid: " + mSize);
 		    
 		    if(mFilename == null)
 		    	throw new NullPointerException("mFilename==null");

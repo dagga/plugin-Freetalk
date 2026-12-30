@@ -5,10 +5,12 @@ package plugins.Freetalk.WoT;
 
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.MalformedURLException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TimeZone;
 
@@ -37,7 +39,9 @@ import plugins.Freetalk.Version;
 import plugins.Freetalk.exceptions.NoSuchBoardException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
 import plugins.Freetalk.util.MimeType;
+import plugins.Freetalk.util.MimeTypeParseException;
 import freenet.keys.FreenetURI;
+import freenet.support.Logger;
 
 /**
  * Generator & parsers of {@link WoTMessage} XML.
@@ -275,16 +279,58 @@ public final class WoTMessageXML {
 			
 			for(int i = 0; i < fileElements.getLength(); ++i) {
 				final Element fileElement = (Element)fileElements.item(i);
-				final String fileURI = fileElement.getAttribute("URI");
-				final String fileMIMEType = fileElement.hasAttribute("MIMEType") ? fileElement.getAttribute("MIMEType") : null;
-				final String fileSize = fileElement.hasAttribute("Size") ? fileElement.getAttribute("Size") : null;
-				messageAttachments.add(new Message.Attachment(	new FreenetURI(fileURI),
-																fileMIMEType != null ? new MimeType(fileMIMEType) : null,
-																fileSize != null ? Long.parseLong(fileSize) : -1));
+				final Attachment attachment = decodeAttachment(fileElement);
+				if(attachment != null)
+					messageAttachments.add(attachment);
 			}
 		}
 		
 		return WoTMessage.construct(myFreetalk, messageList, uri, messageID, parentThreadURI, parentMessageURI, messageBoards, messageReplyToBoard,
 									messageList.getAuthor(), messageTitle, messageDate, messageBody, messageAttachments);
+	}
+
+	/**
+	 * A wrong attachment must not cost the text of the message: If this threw, the message would count as not fetched, and would be
+	 * fetched again and again, each time in vain.
+	 *
+	 * @return Null if the URI is not a Freenet key: Nobody could open the file. An unknown type is replaced by that of any file, a size which
+	 *     is not one is unknown.
+	 */
+	private static Attachment decodeAttachment(final Element file) {
+		final FreenetURI uri;
+		try {
+			uri = new FreenetURI(file.getAttribute("URI"));
+			// The database stores the text of the URI: It must be possible to read it again.
+			new FreenetURI(uri.toString());
+			if(uri.isCHK() && uri.getRoutingKey() == null)
+				throw new MalformedURLException("No routing key");
+		} catch(MalformedURLException e) {
+			Logger.warning(WoTMessageXML.class, "Ignoring an attachment with an invalid URI: " + e);
+			return null;
+		}
+
+		return new Attachment(uri, decodeMIMEType(file.getAttribute("MIMEType")), decodeSize(file.getAttribute("Size")));
+	}
+
+	private static MimeType decodeMIMEType(final String type) {
+		try {
+			return new MimeType(type);
+		} catch(MimeTypeParseException e) {
+			// Maybe only written differently: "Text/Plain; charset=UTF-8"
+			try {
+				return new MimeType(type.replaceFirst(";.*", "").trim().toLowerCase(Locale.ROOT));
+			} catch(MimeTypeParseException e2) {
+				return MimeType.DEFAULT_MIME_TYPE;
+			}
+		}
+	}
+
+	/** @return -1 if the size is missing or wrong. */
+	private static long decodeSize(final String size) {
+		try {
+			return Math.max(-1, Long.parseLong(size));
+		} catch(NumberFormatException e) {
+			return -1;
+		}
 	}
 }

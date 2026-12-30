@@ -3,13 +3,17 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.WoT;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.MalformedURLException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TimeZone;
@@ -86,7 +90,49 @@ public final class WoTMessageXML {
 	}
 	
 	
-	public void encode(final Message m, final OutputStream os) throws TransformerException, ParserConfigurationException {
+	/**
+	 * Freetalk 0.5 and older do not show the attachments. So their addresses are also added to the end of the text, where these versions show
+	 * them as links. {@link #decode} removes them again. They are left out if the text or the XML would be too long with them: Nobody could
+	 * read the message then.
+	 */
+	public void encode(final Message m, final OutputStream os) throws TransformerException, ParserConfigurationException, IOException {
+		synchronized(m) {
+			final String text = m.getText();
+			final Attachment[] attachments = m.getAttachments();
+			final String textWithAttachments = text + getAttachmentLines(attachments != null ? Arrays.asList(attachments) : null);
+
+			ByteArrayOutputStream xml = new ByteArrayOutputStream();
+			encode(m, Message.isTextValid(textWithAttachments) ? textWithAttachments : text, xml);
+			if(xml.size() > MAX_XML_SIZE) {
+				xml = new ByteArrayOutputStream();
+				encode(m, text, xml);
+			}
+			xml.writeTo(os);
+		}
+	}
+
+	/**
+	 * The receiver only finds the lines if it makes exactly the same ones from the attachments. So they must not depend on the language or on
+	 * the version of Java, and changing them shows them twice in messages of other versions.
+	 *
+	 * @param attachments May be null.
+	 * @return Empty if there are no attachments.
+	 */
+	private static String getAttachmentLines(final List<Attachment> attachments) {
+		if(attachments == null || attachments.isEmpty())
+			return "";
+
+		final StringBuilder lines = new StringBuilder("\n\nAttachments:\n");
+		for(final Attachment a : attachments) {
+			lines.append("- ").append(a.getURI().toString(false, true));
+			if(a.getSize() >= 0)
+				lines.append(" (").append(a.getSize()).append(" bytes)");
+			lines.append('\n');
+		}
+		return lines.toString();
+	}
+
+	private void encode(final Message m, final String text, final OutputStream os) throws TransformerException, ParserConfigurationException {
 		synchronized(m) {
 			final Document xmlDoc;
 			synchronized(mDocumentBuilder) {
@@ -164,7 +210,7 @@ public final class WoTMessageXML {
 			messageElement.appendChild(subjectTag);
 
 			final Element bodyTag = xmlDoc.createElement("Body");
-			bodyTag.appendChild(xmlDoc.createTextNode(m.getText()));
+			bodyTag.appendChild(xmlDoc.createTextNode(text));
 			messageElement.appendChild(bodyTag);
 			
 			// Attachments
@@ -263,7 +309,7 @@ public final class WoTMessageXML {
 		// Title / body
 		
 		final String messageTitle = messageElement.getElementsByTagName("Subject").item(0).getTextContent();
-		final String messageBody = messageElement.getElementsByTagName("Body").item(0).getTextContent();
+		String messageBody = messageElement.getElementsByTagName("Body").item(0).getTextContent();
 		
 		// Attachments
 		
@@ -280,10 +326,17 @@ public final class WoTMessageXML {
 			for(int i = 0; i < fileElements.getLength(); ++i) {
 				final Element fileElement = (Element)fileElements.item(i);
 				final Attachment attachment = decodeAttachment(fileElement);
-				if(attachment != null)
+				if(attachment != null) {
+					attachment.initializeTransient(myFreetalk);
 					messageAttachments.add(attachment);
+				}
 			}
 		}
+
+		// See encode()
+		final String attachmentLines = getAttachmentLines(messageAttachments);
+		if(messageBody.endsWith(attachmentLines))
+			messageBody = messageBody.substring(0, messageBody.length() - attachmentLines.length());
 		
 		return WoTMessage.construct(myFreetalk, messageList, uri, messageID, parentThreadURI, parentMessageURI, messageBoards, messageReplyToBoard,
 									messageList.getAuthor(), messageTitle, messageDate, messageBody, messageAttachments);

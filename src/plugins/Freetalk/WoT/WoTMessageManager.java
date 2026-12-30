@@ -4,13 +4,16 @@
 package plugins.Freetalk.WoT;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import plugins.Freetalk.AttachmentFiles;
 import plugins.Freetalk.Board;
 import plugins.Freetalk.FetchFailedMarker;
 import plugins.Freetalk.Freetalk;
@@ -26,11 +29,14 @@ import plugins.Freetalk.MessageList.MessageListID;
 import plugins.Freetalk.MessageManager;
 import plugins.Freetalk.MessageRating;
 import plugins.Freetalk.MessageURI;
+import plugins.Freetalk.OutgoingAttachment;
 import plugins.Freetalk.OwnIdentity;
+import plugins.Freetalk.OwnMessage;
 import plugins.Freetalk.OwnMessageList;
 import plugins.Freetalk.Persistent;
 import plugins.Freetalk.Persistent.InitializingObjectSet;
 import plugins.Freetalk.exceptions.DuplicateElementException;
+import plugins.Freetalk.exceptions.InvalidParameterException;
 import plugins.Freetalk.exceptions.NoSuchFetchFailedMarkerException;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
@@ -128,6 +134,61 @@ public final class WoTMessageManager extends MessageManager {
 			MessageURI myParentThreadURI, Message myParentMessage, Set<Board> myBoards,
 			Board myReplyToBoard, OwnIdentity myAuthor, String myTitle, Date myDate, String myText,
 			List<Attachment> myAttachments) throws Exception {
+
+		return postMessage(myParentThreadURI, myParentMessage, myBoards, myReplyToBoard, myAuthor, myTitle, myDate, myText, myAttachments,
+			Collections.<OutgoingAttachment>emptyList());
+	}
+
+	/**
+	 * Like {@link #postMessage(MessageURI, Message, Set, Board, OwnIdentity, String, Date, String, List)}, but the attachments can be files which must
+	 * be inserted first: They are inserted in the background, and the message is only sent after that. It is in the outbox until then.
+	 *
+	 * The content of the files must be in {@link Freetalk#getAttachmentFiles()} already. From now on they belong to the message, unless this throws.
+	 *
+	 * @param attachments In the order in which the readers see them.
+	 * @throws InvalidParameterException If there are too many, or if they are too large.
+	 */
+	public WoTOwnMessage postMessageWithFiles(
+			MessageURI myParentThreadURI, Message myParentMessage, Set<Board> myBoards,
+			Board myReplyToBoard, OwnIdentity myAuthor, String myTitle, Date myDate, String myText,
+			List<OutgoingAttachment> attachments) throws Exception {
+
+		if(attachments.size() > OutgoingAttachment.MAX_ATTACHMENTS)
+			throw new InvalidParameterException("Too many attachments: " + attachments.size() + ", the limit is " + OutgoingAttachment.MAX_ATTACHMENTS);
+
+		final Set<String> files = new HashSet<String>();
+		long size = 0;
+		for(OutgoingAttachment attachment : attachments) {
+			if(attachment.wasInserted())
+				continue;
+			if(attachment.getSize() > OutgoingAttachment.MAX_FILE_SIZE)
+				throw new InvalidParameterException("The attached file is too large: " + attachment.getFilename());
+			if(attachment.getSize() == 0)
+				throw new InvalidParameterException("The attached file is empty: " + attachment.getFilename());
+			if(mFreetalk.getAttachmentFiles().getSize(attachment.getStoredFile()) != attachment.getSize())
+				throw new InvalidParameterException("The attached file does not exist anymore: " + attachment.getFilename());
+			if(!files.add(attachment.getStoredFile()))
+				throw new InvalidParameterException("The file is attached twice: " + attachment.getFilename());
+			size += attachment.getSize();
+		}
+		if(size > OutgoingAttachment.MAX_SIZE_OF_ALL_FILES)
+			throw new InvalidParameterException("The attached files are too large together: " + size + " bytes");
+
+		if(files.isEmpty()) { // Nothing to wait for
+			final List<Attachment> inserted = new ArrayList<Attachment>();
+			for(OutgoingAttachment attachment : attachments)
+				inserted.add(attachment.toAttachment());
+			return postMessage(myParentThreadURI, myParentMessage, myBoards, myReplyToBoard, myAuthor, myTitle, myDate, myText,
+				inserted.isEmpty() ? null : inserted);
+		}
+		return postMessage(myParentThreadURI, myParentMessage, myBoards, myReplyToBoard, myAuthor, myTitle, myDate, myText, null, attachments);
+	}
+
+	/** One of the two lists of attachments must be null or empty. */
+	private WoTOwnMessage postMessage(
+			MessageURI myParentThreadURI, Message myParentMessage, Set<Board> myBoards,
+			Board myReplyToBoard, OwnIdentity myAuthor, String myTitle, Date myDate, String myText,
+			List<Attachment> myAttachments, List<OutgoingAttachment> outgoingAttachments) throws Exception {
 		
 		WoTOwnMessage m;
 		
@@ -144,7 +205,12 @@ public final class WoTMessageManager extends MessageManager {
 		m = WoTOwnMessage.construct(mFreetalk, (WoTMessageURI)myParentThreadURI, myParentMessage, myBoards, myReplyToBoard, myAuthor, myTitle, date, myText, myAttachments);
 		m.initializeTransient(mFreetalk);
 		synchronized(this) {
-			m.storeAndCommit();
+			// For example because the browser sent the form twice
+			for(OutgoingAttachment attachment : outgoingAttachments) {
+				if(attachment.getStoredFile() != null && getOutgoingAttachment(attachment.getStoredFile()) != null)
+					throw new InvalidParameterException("The file belongs to another message already: " + attachment.getFilename());
+			}
+			storeAndCommit(m, outgoingAttachments);
 		}
 
 		if(mFreetalk != null) {
@@ -159,6 +225,130 @@ public final class WoTMessageManager extends MessageManager {
 		return m;
 	}
 	
+	/** In one transaction: Without its attachments the message would be sent at once. */
+	private void storeAndCommit(WoTOwnMessage message, List<OutgoingAttachment> attachments) {
+		synchronized(message) {
+		synchronized(Persistent.transactionLock(db)) {
+			try {
+				message.storeWithoutCommit();
+				int position = 0;
+				for(OutgoingAttachment attachment : attachments) {
+					attachment.initializeTransient(mFreetalk);
+					attachment.setMessage(message, position++);
+					attachment.storeWithoutCommit();
+				}
+				Persistent.checkedCommit(db, this);
+			} catch(RuntimeException e) {
+				Persistent.checkedRollbackAndThrow(db, this, e);
+			}
+		}
+		}
+	}
+
+	private List<OutgoingAttachment> getOutgoingAttachments() {
+		final Query query = db.query();
+		query.constrain(OutgoingAttachment.class);
+		final List<OutgoingAttachment> result = new ArrayList<OutgoingAttachment>();
+		for(OutgoingAttachment attachment : new Persistent.InitializingObjectSet<OutgoingAttachment>(mFreetalk, query))
+			result.add(attachment);
+		return result;
+	}
+
+	/** @return The attachment whose content is in the given one of the {@link plugins.Freetalk.AttachmentFiles}. Null if there is none. */
+	private OutgoingAttachment getOutgoingAttachment(String storedFile) {
+		final Query query = db.query();
+		query.constrain(OutgoingAttachment.class);
+		query.descend("mStoredFile").constrain(storedFile);
+		final ObjectSet<OutgoingAttachment> result = new Persistent.InitializingObjectSet<OutgoingAttachment>(mFreetalk, query);
+		return result.hasNext() ? result.next() : null;
+	}
+
+	/**
+	 * Must be called when an attached file was inserted. Deletes our copy of it.
+	 *
+	 * If the node is killed before the URI is stored, the file is inserted again, which results in the same URI. If it is killed before the copy is
+	 * deleted, {@link #checkOutgoingAttachments(Set)} does that.
+	 *
+	 * @param storedFile See {@link OutgoingAttachment#getStoredFile()}.
+	 * @return The ID of the message if this was its last file, so it can be sent now. Null if it waits for other files, or if it was deleted.
+	 */
+	public synchronized String onAttachedFileInserted(String storedFile, FreenetURI uri) {
+		final OutgoingAttachment attachment = getOutgoingAttachment(storedFile);
+		String completeMessage = null;
+		if(attachment != null && !attachment.wasInserted()) {
+			final OwnMessage message = attachment.getMessage();
+			synchronized(message) {
+			synchronized(Persistent.transactionLock(db)) {
+				try {
+					attachment.markAsInserted(uri);
+					attachment.storeWithoutCommit();
+
+					boolean isComplete = true;
+					for(OutgoingAttachment other : message.getOutgoingAttachments())
+						isComplete &= other.wasInserted();
+					if(isComplete) {
+						message.publishAttachments();
+						completeMessage = message.getID();
+					}
+					Persistent.checkedCommit(db, this);
+				} catch(RuntimeException e) {
+					Persistent.checkedRollbackAndThrow(db, this, e);
+				}
+			}
+			}
+		}
+		mFreetalk.getAttachmentFiles().delete(storedFile);
+		return completeMessage;
+	}
+
+	/**
+	 * Must be called at each startup, before files are inserted, and after messages were restored: Repairs what remained if the node was killed.
+	 * <ul>
+	 * <li>A message whose file is missing is kept, but it cannot be sent. The user has to decide.</li>
+	 * <li>Version 0.5 and older do not know the attachments. If it was used meanwhile, it sent the message without them, or the user deleted it.</li>
+	 * <li>Files without a message are deleted.</li>
+	 * </ul>
+	 *
+	 * @param filesToKeep Files of messages which will be restored later, see {@link WoTUserData#getAttachedFiles()}.
+	 */
+	public synchronized void checkOutgoingAttachments(Set<String> filesToKeep) {
+		final AttachmentFiles files = mFreetalk.getAttachmentFiles();
+		final Set<String> neededFiles = new HashSet<String>(filesToKeep);
+
+		for(OutgoingAttachment attachment : getOutgoingAttachments()) {
+			final OwnMessage message = attachment.getMessage();
+			final boolean isObsolete = message == null || message.wasInserted();
+			if(!isObsolete && attachment.wasInserted())
+				continue;
+			final boolean isMissing = !isObsolete && files.getSize(attachment.getStoredFile()) != attachment.getSize();
+
+			if(isObsolete)
+				Logger.warning(this, "Deleting an attachment of a message which was sent without it, or deleted, by an older version: " + message);
+			else {
+				neededFiles.add(attachment.getStoredFile());
+				if(isMissing == attachment.isFileMissing())
+					continue;
+				Logger.error(this, isMissing ? "Cannot send a message because an attached file is missing: " + message
+					: "An attached file which was missing exists again: " + message);
+			}
+			synchronized(Persistent.transactionLock(db)) {
+				try {
+					if(isObsolete)
+						attachment.deleteWithoutCommit();
+					else {
+						attachment.setFileMissing(isMissing);
+						attachment.storeWithoutCommit();
+					}
+					Persistent.checkedCommit(db, this);
+				} catch(RuntimeException e) {
+					Persistent.checkedRollbackAndThrow(db, this, e);
+				}
+			}
+		}
+
+		files.deleteAllExcept(neededFiles);
+	}
+
 	/**
 	 * Also tells the {@link WoTNewMessageListFetcher} about the inserted list: Own messages are only shown once their message list has
 	 * been fetched back by the subscription to the author's message lists, so it must not miss the new edition.
@@ -675,9 +865,9 @@ public final class WoTMessageManager extends MessageManager {
 	}
 
 	/** Stores a message which was created by {@link WoTOwnMessage#restore}, and which {@link WoTMessageInserter} then sends. */
-	synchronized void restoreMessage(final WoTOwnMessage message) {
+	synchronized void restoreMessage(final WoTOwnMessage message, final List<OutgoingAttachment> attachments) {
 		message.initializeTransient(mFreetalk);
-		message.storeAndCommit();
+		storeAndCommit(message, attachments);
 	}
 
 	/**

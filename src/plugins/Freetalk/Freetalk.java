@@ -124,6 +124,8 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	
 	private DatabaseCopies mDatabaseCopies;
 	
+	private AttachmentFiles mAttachmentFiles;
+	
 	private WoTUserData mUserData;
 	
 	/** Null if the database did not have to be replaced. */
@@ -170,8 +172,9 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	/**
 	 * Constructor for unit tests.
 	 */
-	Freetalk(Database database) {
+	Freetalk(Database database, AttachmentFiles attachmentFiles) {
 		db = database;
+		mAttachmentFiles = attachmentFiles;
 		
 		mConfig = Configuration.loadOrCreate(this, db);
 		if(mConfig.getDatabaseFormatVersion() > Freetalk.DATABASE_FORMAT_VERSION)
@@ -290,6 +293,8 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		
 		// Create & start the core classes
 		
+		mAttachmentFiles = new AttachmentFiles(directory);
+		
 		if(logDEBUG) Logger.debug(this, "Creating identity manager...");
 		mIdentityManager = new WoTIdentityManager(this, mPluginRespirator.getNode().executor);
 		
@@ -334,6 +339,8 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 		} catch(IOException e) {
 			Logger.error(this, "Cannot write the user data file", e);
 		}
+		// After the user data, because it can contain messages with files, and before their files are inserted
+		mMessageManager.checkOutgoingAttachments(mUserData.getAttachedFiles());
 		
 		if(logDEBUG) Logger.debug(this, "Creating message inserter...");
 		mMessageInserter = new WoTMessageInserter(mPluginRespirator.getNode(), mPluginRespirator.getHLSimpleClient(), "Freetalk WoTMessageInserter",
@@ -647,6 +654,11 @@ public final class Freetalk implements FredPlugin, ServerSideFCPMessageHandler, 
 	
 	public WoTMessageManager getMessageManager() {
 		return mMessageManager;
+	}
+	
+	/** The files which the user attached to messages, see {@link WoTMessageManager#postMessageWithFiles}. */
+	public AttachmentFiles getAttachmentFiles() {
+		return mAttachmentFiles;
 	}
 	
 	public PersistentTaskManager getTaskManager() {

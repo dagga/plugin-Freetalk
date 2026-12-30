@@ -42,6 +42,7 @@ final class PersistentClasses {
 		MessageList.MessageListFetchFailedMarker.class,
 		MessageRating.class,
 		MessageURI.class,
+		OutgoingAttachment.class,
 		OwnMessage.class,
 		OwnMessageList.class,
 		OwnMessageList.OwnMessageReference.class,

@@ -3,9 +3,11 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.WoT;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -23,6 +25,7 @@ import plugins.Freetalk.DatabaseBasedTest;
 import plugins.Freetalk.Message.Attachment;
 import plugins.Freetalk.Message.MessageID;
 import plugins.Freetalk.MessageList;
+import plugins.Freetalk.OutgoingAttachment;
 import plugins.Freetalk.OwnMessage;
 import plugins.Freetalk.Persistent;
 import plugins.Freetalk.SubscribedBoard;
@@ -247,6 +250,85 @@ public final class WoTUserDataTest extends DatabaseBasedTest {
 		// It can be sent
 		mMessageManager.onOwnMessageInserted(threadID, new FreenetURI(ATTACHMENT));
 		assertEquals(new HashSet<String>(Arrays.asList(replyID, withoutListID)), getUnsentMessages());
+	}
+
+	private OutgoingAttachment newFile(String filename) throws Exception {
+		return new OutgoingAttachment(mFreetalk.getAttachmentFiles().store(new ByteArrayInputStream(new byte[] { 1 }), 1), filename,
+			new MimeType("text/plain"), 1);
+	}
+
+	private String postWithFiles(OutgoingAttachment... files) throws Exception {
+		return mMessageManager.postMessageWithFiles(null, null, new HashSet<Board>(Collections.singleton(mMessageManager.getOrCreateBoard("eng.test"))),
+			null, mUser, TITLE, null, TEXT, Arrays.asList(files)).getID();
+	}
+
+	/** As at the startup of Freetalk. */
+	private void restoreAtStartup() throws Exception {
+		mUserData.restoreAtStartup();
+		mMessageManager.checkOutgoingAttachments(mUserData.getAttachedFiles());
+	}
+
+	/** The files are not in the database, so the message can still be sent with them. */
+	public void testMessageWithFiles() throws Exception {
+		final OutgoingAttachment first = newFile("first = é ☺.txt"), second = newFile("second.txt");
+		final String id = postWithFiles(first, second);
+		mMessageManager.onAttachedFileInserted(second.getStoredFile(), new FreenetURI(ATTACHMENT));
+		final byte[] key = first.getCryptoKey();
+		mUserData.update();
+
+		loseDatabase();
+		restoreAtStartup();
+		assertEquals("Its author is not known yet, but it is needed later", 1, mFreetalk.getAttachmentFiles().getSize(first.getStoredFile()));
+		storeIdentities();
+		mUserData.update();
+		reopenDatabase();
+		useDatabase();
+		restoreAtStartup();
+
+		final OwnMessage message = mMessageManager.getOwnMessage(id);
+		assertEquals(TEXT, message.getText());
+		assertNull(message.getAttachments());
+		final List<OutgoingAttachment> files = message.getOutgoingAttachments();
+		assertEquals(2, files.size());
+		assertEquals(first.getStoredFile(), files.get(0).getStoredFile());
+		assertEquals("first = é ☺.txt", files.get(0).getFilename());
+		assertEquals("text/plain", files.get(0).getMIMEType().toString());
+		assertEquals(1, files.get(0).getSize());
+		assertTrue(Arrays.equals(key, files.get(0).getCryptoKey()));
+		assertFalse(files.get(0).wasInserted());
+		assertFalse(files.get(0).isFileMissing());
+		assertEquals(ATTACHMENT, files.get(1).getURI().toString());
+		for(OutgoingAttachment file : files)
+			file.databaseIntegrityTest();
+		assertEquals(id, mMessageManager.onAttachedFileInserted(first.getStoredFile(), new FreenetURI(ATTACHMENT)));
+		assertEquals(2, mMessageManager.getOwnMessage(id).getAttachments().length);
+	}
+
+	/** The copy of the database does not know that files were inserted since then, whose content does not exist anymore. */
+	public void testOldCopyWithFilesWhichWereInsertedSinceThen() throws Exception {
+		final OutgoingAttachment first = newFile("first.txt"), second = newFile("second.txt"), third = newFile("third.txt");
+		final String partly = postWithFiles(first, second);
+		final String complete = postWithFiles(third);
+		db.close();
+		final File file = new File(getDatabaseFilename()), copy = new File(mDirectory, "copy");
+		Files.copy(file.toPath(), copy.toPath());
+		reopenDatabase();
+		useDatabase();
+		mMessageManager.onAttachedFileInserted(first.getStoredFile(), new FreenetURI(ATTACHMENT));
+		mMessageManager.onAttachedFileInserted(third.getStoredFile(), new FreenetURI(ATTACHMENT));
+		mUserData.update();
+
+		db.close();
+		Files.move(copy.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+		new UserDataFile(mDirectory).prepareRestore(CurrentTimeUTC.getInMillis());
+		reopenDatabase();
+		useDatabase();
+		assertEquals(2, mMessageManager.getOwnMessage(partly).getOutgoingAttachments().size());
+		restoreAtStartup();
+		assertTrue(mMessageManager.getOwnMessage(partly).getOutgoingAttachments().get(0).wasInserted());
+		assertFalse(mMessageManager.getOwnMessage(partly).getOutgoingAttachments().get(1).isFileMissing());
+		assertEquals(0, mMessageManager.getOwnMessage(complete).getOutgoingAttachments().size());
+		assertEquals(ATTACHMENT, mMessageManager.getOwnMessage(complete).getAttachments()[0].getURI().toString());
 	}
 
 	public void testPublishedMessagesAreNotWritten() throws Exception {

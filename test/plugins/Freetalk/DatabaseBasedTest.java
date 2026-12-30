@@ -16,6 +16,7 @@ import plugins.Freetalk.database.Database;
 import plugins.Freetalk.database.h2.H2Database;
 
 import freenet.crypt.DummyRandomSource;
+import freenet.support.io.FileUtil;
 
 /**
  * A JUnit <code>TestCase</code> which opens a database in setUp() and closes it in tearDown().
@@ -60,7 +61,18 @@ public abstract class DatabaseBasedTest extends TestCase {
 	 * the database of the test are created here: Override this to run a test with a different implementation of {@link Database}.
 	 */
 	protected Freetalk openFreetalk(String databaseFilename) {
-		return new Freetalk(H2Database.open(new File(databaseFilename), PersistentClasses.CLASSES));
+		return new Freetalk(H2Database.open(new File(databaseFilename), PersistentClasses.CLASSES),
+			new AttachmentFiles(getAttachmentsParent()));
+	}
+
+	/** @return The parent directory of the files which are attached to messages. Only exists if a test stored one. */
+	private File getAttachmentsParent() {
+		return new File(mDatabaseFilename + ".files");
+	}
+
+	/** @return The directory of the files which are attached to messages. Only exists if a test stored one. */
+	protected File getAttachmentsDirectory() {
+		return new File(getAttachmentsParent(), "attachments");
 	}
 
 	/**
@@ -106,6 +118,8 @@ public abstract class DatabaseBasedTest extends TestCase {
 		db.close();
 		db = null;
 		new File(getDatabaseFilename()).delete(); // Also done by Java's deleteOnExit() via setUp()
+		if(getAttachmentsParent().exists())
+			FileUtil.removeAll(getAttachmentsParent());
 	}
 
 	/**

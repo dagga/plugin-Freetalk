@@ -4,10 +4,12 @@
 package plugins.Freetalk;
 
 import java.net.MalformedURLException;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
 
+import plugins.Freetalk.database.Query;
 import plugins.Freetalk.exceptions.InvalidParameterException;
 import plugins.Freetalk.exceptions.NoSuchMessageListException;
 import freenet.keys.FreenetURI;
@@ -150,6 +152,47 @@ public abstract class OwnMessage extends Message {
 			throw new RuntimeException("The message was inserted already.");
 		mFreenetURI = myFreenetURI.toString();
 		storeWithoutCommit();
+	}
+
+	/** @return The attachments which are not published yet, in their order. Empty if the message can be sent. */
+	public final List<OutgoingAttachment> getOutgoingAttachments() {
+		final Query query = mDB.query();
+		query.constrain(OutgoingAttachment.class);
+		query.descend("mMessage").constrain(this).identity();
+		query.descend("mPosition").orderAscending();
+		final List<OutgoingAttachment> result = new ArrayList<OutgoingAttachment>();
+		for(OutgoingAttachment attachment : new Persistent.InitializingObjectSet<OutgoingAttachment>(mFreetalk, query))
+			result.add(attachment);
+		return result;
+	}
+
+	/**
+	 * Replaces the {@link OutgoingAttachment}s, whose files must all be inserted: The message can be sent then.
+	 * Stores this OwnMessage in the database without committing the transaction.
+	 */
+	public synchronized void publishAttachments() {
+		checkedActivate(1);
+		final List<OutgoingAttachment> outgoing = getOutgoingAttachments();
+		mAttachments = new Attachment[outgoing.size()];
+		for(int i = 0; i < mAttachments.length; ++i) {
+			mAttachments[i] = outgoing.get(i).toAttachment();
+			mAttachments[i].initializeTransient(mFreetalk);
+			mAttachments[i].setMessage(this);
+			outgoing.get(i).deleteWithoutCommit();
+		}
+		try {
+			storeWithoutCommit();
+		} catch(RuntimeException e) {
+			mAttachments = null; // The rollback only does this if the message was stored already, not if storing the attachments failed
+			throw e;
+		}
+	}
+
+	/** Does not delete the files of the {@link OutgoingAttachment}s: This must be done after the commit. */
+	@Override protected void deleteWithoutCommit() {
+		for(OutgoingAttachment attachment : getOutgoingAttachments())
+			attachment.deleteWithoutCommit();
+		super.deleteWithoutCommit();
 	}
 
 	@Override public String toString() {

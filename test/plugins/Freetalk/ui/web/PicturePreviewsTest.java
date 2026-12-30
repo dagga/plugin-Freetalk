@@ -16,6 +16,7 @@ import java.util.List;
 
 import org.junit.Test;
 
+import plugins.Freetalk.Quoting;
 import plugins.Freetalk.ui.web.AttachmentList.Item;
 import freenet.keys.FreenetURI;
 import freenet.l10n.BaseL10n;
@@ -108,10 +109,36 @@ public final class PicturePreviewsTest {
 		assertTrue(visible > 0 && visible <= PicturePreviews.MAX_VISIBLE_PER_PAGE);
 	}
 
+	private static String text(PicturePreviews previews, String markdown) {
+		final Quoting.TextElement text = Quoting.parseText(markdown);
+		previews.limitInText(text.mChildren);
+		final HTMLNode parent = new HTMLNode("span");
+		ThreadPage.elementsToHTML(parent, text.mChildren, ThreadPageTest.viewer(true), null);
+		return parent.generate();
+	}
+
+	/** The texts and the attachments of all messages of the page have one limit. The other pictures of a text are links. */
+	@Test public void testPicturesInTexts() throws Exception {
+		final PicturePreviews page = new PicturePreviews();
+		assertEquals(1, count(text(page, "![a](KSK@a) http://example.org/ ![b](http://example.org/b.png) ![c](KSK@c/../../config/)"), "<img"));
+		assertEquals(2, count(text(page, "![y](KSK@y) ![z](KSK@z)"), "<img"));
+		final String quoted = text(page, "> ![a](KSK@a)\n>> ![b](KSK@b)\n\n- [![d](KSK@d)](KSK@link)\n- ![e](KSK@e \"T\")\n- [![f](KSK@f)](KSK@link)\n- ![](KSK@g)");
+		assertEquals(quoted, 3, count(quoted, "<img"));
+		assertTrue(quoted, quoted.contains("<a href=\"/KSK@e\" title=\"T\">e</a>"));
+		assertTrue(quoted, quoted.contains("<a href=\"/KSK@link\">f</a>"));
+		assertTrue(quoted, quoted.contains("<a href=\"/KSK@g\">"));
+		assertTrue(add(page, pictures("a", 1)).contains("<details"));
+
+		final StringBuilder many = new StringBuilder();
+		for(int i = 0; i < 1000; ++i)
+			many.append("![x](KSK@x").append(i).append(")\n");
+		assertEquals(PicturePreviews.MAX_VISIBLE_PER_PAGE, count(text(new PicturePreviews(), many.toString()), "<img"));
+	}
+
 	@Test public void testSamePictureInSeveralMessages() throws Exception {
 		final PicturePreviews page = new PicturePreviews();
 		for(int message = 0; message < 5; ++message)
 			assertFalse(add(page, pictures("a", 3)).contains("<details"));
-		assertTrue(add(page, pictures("b", 1)).contains("<details"));
+		assertTrue(add(page, pictures("b", 3)).contains("<details"));
 	}
 }

@@ -13,10 +13,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.junit.Test;
 
 import plugins.Freetalk.Message.Attachment;
+import plugins.Freetalk.ui.AttachmentName;
 import plugins.Freetalk.ui.web.AttachmentList.Item;
 import plugins.Freetalk.ui.web.AttachmentList.Kind;
 import freenet.keys.FreenetURI;
@@ -62,7 +65,8 @@ public final class AttachmentListTest {
 	@Test public void testBlock() throws Exception {
 		final String html = render(attachment(CHK + "/photo.png", "image/png", 1536), attachment(CHK + "/data.bin", "application/octet-stream", -1));
 		assertEquals("Attachments (2) photo.png Picture (image/png), 1.5 KiB Download data.bin File (application/octet-stream), unknown size Download "
-			+ "The author of the message chose the names, types and sizes: They can be wrong.", text(html));
+			+ L10N.getString("AttachmentList.Filter") + " " + L10N.getString("AttachmentList.FilterNote")
+			+ " The author of the message chose the names, types and sizes: They can be wrong.", text(html));
 		assertTrue(html, html.contains("href=\"/" + CHK + "/photo.png\""));
 		assertTrue(html, html.contains("value=\"" + CHK + "/photo.png\""));
 		assertTrue("Several buttons with the same text", html.contains("aria-label=\"Download photo.png\""));
@@ -76,7 +80,11 @@ public final class AttachmentListTest {
 		final String html = render(attachment(CHK + "/a?forcedownload=true&type=text/html", "text/html", 5), attachment(CHK + "/b%3fforce=1", "image/png", 5));
 		assertTrue(html, html.contains("href=\"/" + CHK + "/a\""));
 		assertTrue(html, html.contains("href=\"/" + CHK + "/b%3fforce%3d1\""));
-		assertTrue(html, html.contains("name=\"filterData\""));
+		assertEquals("Only the box, and no hidden field, so that the user can switch it off", 2, html.split("name=\"filterData\"", -1).length);
+		final Matcher box = Pattern.compile("<input [^>]*name=\"filterData\"[^>]*>").matcher(html);
+		assertTrue(html, box.find());
+		assertTrue(html, box.group().contains("type=\"checkbox\"") && box.group().contains("checked=\"checked\""));
+		assertTrue("The browser must not remember that it was not checked", box.group().contains("autocomplete=\"off\""));
 		assertFalse(html, html.contains("name=\"type\""));
 	}
 
@@ -99,15 +107,15 @@ public final class AttachmentListTest {
 	}
 
 	@Test public void testCleanName() {
-		assertEquals("photognp.exe", AttachmentList.cleanName("photo" + RIGHT_TO_LEFT_OVERRIDE + "gnp.exe"));
-		assertEquals("ab.txt", AttachmentList.cleanName("a\n\u0000\u200b\u2028b.txt\u2066"));
-		assertNull(AttachmentList.cleanName(RIGHT_TO_LEFT_OVERRIDE + " \u200b"));
-		assertEquals("\u05d0\u05d1 \ud83d\ude00.png", AttachmentList.cleanName("\u05d0\u05d1 \ud83d\ude00.png"));
+		assertEquals("photognp.exe", AttachmentName.clean("photo" + RIGHT_TO_LEFT_OVERRIDE + "gnp.exe"));
+		assertEquals("ab.txt", AttachmentName.clean("a\n\u0000\u200b\u2028b.txt\u2066"));
+		assertNull(AttachmentName.clean(RIGHT_TO_LEFT_OVERRIDE + " \u200b"));
+		assertEquals("\u05d0\u05d1 \ud83d\ude00.png", AttachmentName.clean("\u05d0\u05d1 \ud83d\ude00.png"));
 
 		// The end of a long name is kept, and no character is divided
 		final String longName = String.join("", Collections.nCopies(50000, "\ud83d\ude00")) + ".exe";
-		final String cut = AttachmentList.cleanName(longName);
-		assertEquals(AttachmentList.MAX_NAME_LENGTH, cut.codePointCount(0, cut.length()));
+		final String cut = AttachmentName.clean(longName);
+		assertEquals(AttachmentName.MAX_LENGTH, cut.codePointCount(0, cut.length()));
 		assertTrue(cut, cut.endsWith("\ud83d\ude00.exe") && cut.contains("\ude00\u2026\ud83d"));
 	}
 

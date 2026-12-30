@@ -5,11 +5,11 @@ package plugins.Freetalk.ui.web;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 
 import plugins.Freetalk.Message.Attachment;
+import plugins.Freetalk.ui.AttachmentName;
 import freenet.keys.FreenetURI;
 import freenet.l10n.BaseL10n;
 import freenet.support.HTMLNode;
@@ -74,14 +74,14 @@ final class AttachmentList {
 
 		private Item(FreenetURI uri, String name, String mimeType, long size) {
 			mURI = uri;
-			mName = name != null ? cleanName(name) : null;
+			mName = name != null ? AttachmentName.clean(name) : null;
 			mMIMEType = mimeType;
 			mSize = size;
 		}
 
 		/** A file which is in Freenet. */
 		Item(FreenetURI uri, String mimeType, long size) {
-			this(uri, getName(uri), mimeType, size);
+			this(uri, AttachmentName.get(uri), mimeType, size);
 		}
 
 		/** A file which is not inserted yet. */
@@ -93,9 +93,6 @@ final class AttachmentList {
 	/** More files are hidden until the user opens the rest of the list: A message can have 256 of them. */
 	static final int MAX_VISIBLE_FILES = 10;
 
-	/** In characters. Longer names are cut in the middle. */
-	static final int MAX_NAME_LENGTH = 100;
-
 	private AttachmentList() { }
 
 	/** @param attachments May be null. */
@@ -106,62 +103,6 @@ final class AttachmentList {
 				result.add(new Item(attachment.getURI(), attachment.getMIMEType().toString(), attachment.getSize()));
 		}
 		return result;
-	}
-
-	/**
-	 * The last part of the address. Not {@link FreenetURI#getPreferredFilename()}: It replaces the characters which the file system does not
-	 * support, on Windows with an older Java all Hebrew ones, for example.
-	 *
-	 * @return Null if the address does not contain a name.
-	 */
-	private static String getName(FreenetURI uri) {
-		final List<String> parts = getParts(uri);
-		for(int i = parts.size() - 1; i >= 0; --i) {
-			if(cleanName(parts.get(i)) != null)
-				return parts.get(i);
-		}
-		return null;
-	}
-
-	/** @return The parts of the address after the key. */
-	private static List<String> getParts(FreenetURI uri) {
-		final List<String> parts = new ArrayList<String>();
-		if(uri.getDocName() != null)
-			parts.add(uri.getDocName());
-		if(uri.getAllMetaStrings() != null)
-			parts.addAll(Arrays.asList(uri.getAllMetaStrings()));
-		return parts;
-	}
-
-	/**
-	 * Removes the characters which are not visible: Those which change the direction of the text can show "photo[RLO]gnp.exe" as
-	 * "photoexe.png". Cuts a long name in the middle, because the end tells what the file is.
-	 *
-	 * @return Null if nothing remains.
-	 */
-	static String cleanName(String name) {
-		final int[] characters = name.codePoints().filter(c -> {
-			switch(Character.getType(c)) {
-				case Character.CONTROL:
-				case Character.FORMAT:
-				case Character.SURROGATE:
-				case Character.LINE_SEPARATOR:
-				case Character.PARAGRAPH_SEPARATOR:
-				case Character.UNASSIGNED:
-					return false;
-				default:
-					return true;
-			}
-		}).toArray();
-
-		final String result;
-		if(characters.length > MAX_NAME_LENGTH) {
-			final int end = MAX_NAME_LENGTH / 3;
-			final int start = MAX_NAME_LENGTH - end - 1;
-			result = new String(characters, 0, start) + "\u2026" + new String(characters, characters.length - end, end);
-		} else
-			result = new String(characters, 0, characters.length);
-		return result.trim().isEmpty() ? null : result.trim();
 	}
 
 	/**
@@ -189,6 +130,8 @@ final class AttachmentList {
 			rest.addChild("summary", l10n.getString("AttachmentList.More", "count", Integer.toString(files.size() - MAX_VISIBLE_FILES)));
 			addFiles(rest, files.subList(MAX_VISIBLE_FILES, files.size()), l10n, downloadForm != null);
 		}
+		if(downloadForm != null)
+			addFilterChoice(content, l10n);
 		if(previews != null)
 			previews.addTo(block, files, l10n);
 		if(downloadForm != null)
@@ -238,20 +181,33 @@ final class AttachmentList {
 		}
 	}
 
+	/**
+	 * The node only filters a download if this box is checked. It always is when the page is loaded: "autocomplete" prevents that the browser
+	 * remembers that the user did not want the filter for another file.
+	 */
+	private static void addFilterChoice(HTMLNode form, BaseL10n l10n) {
+		final HTMLNode choice = form.addChild("p");
+		final HTMLNode label = choice.addChild("label");
+		label.addChild("input", new String[] { "type", "name", "value", "checked", "autocomplete" },
+			new String[] { "checkbox", "filterData", "filterData", "checked", "off" });
+		label.addChild("#", " " + l10n.getString("AttachmentList.Filter"));
+		choice.addChild("#", " ");
+		choice.addChild("span", "class", "secondary", l10n.getString("AttachmentList.FilterNote"));
+	}
+
 	static String formatSize(long size, BaseL10n l10n) {
 		return size >= 0 ? SizeUtil.formatSize(size) : l10n.getString("AttachmentList.UnknownSize");
 	}
 
 	/**
 	 * Fills the form which adds the file, whose key the button sends, to the downloads of the node: the same parameters as those of the
-	 * form which FProxy shows for a large file.
+	 * form which FProxy shows for a large file. Without the one for the filter, which the user can choose.
 	 *
 	 * @param directory Where the node saves the file, null to keep it in the temporary files of the node, which are encrypted.
 	 */
 	static HTMLNode addDownloadParameters(HTMLNode form, File directory) {
 		addHidden(form, "download", "download");
 		addHidden(form, "persistence", "forever");
-		addHidden(form, "filterData", "filterData");
 		addHidden(form, "return-type", directory != null ? "disk" : "direct");
 		if(directory != null)
 			addHidden(form, "path", directory.getAbsolutePath());

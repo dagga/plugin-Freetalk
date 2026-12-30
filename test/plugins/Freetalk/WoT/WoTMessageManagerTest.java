@@ -36,6 +36,7 @@ import plugins.Freetalk.exceptions.MessageNotFetchedException;
 import plugins.Freetalk.exceptions.NoSuchIdentityException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
 import plugins.Freetalk.exceptions.NoSuchMessageListException;
+import plugins.Freetalk.ui.NNTP.FreetalkNNTPArticle;
 
 import plugins.Freetalk.database.DatabaseListener;
 import plugins.Freetalk.database.ObjectSet;
@@ -204,6 +205,48 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		for(int i = 0; i < count; ++i)
 			result.add(new Attachment(new FreenetURI("KSK@file" + i), null, i));
 		return result;
+	}
+
+	/** The number of bytes and lines which the handler of NNTP announces must be those which it sends. */
+	private static void assertCounts(FreetalkNNTPArticle article) throws Exception {
+		// As FreetalkNNTPHandler.printText()
+		final String[] lines = FreetalkNNTPArticle.mEndOfLinePattern.split(article.getHead() + "\n" + article.getBody());
+		long bytes = 0;
+		for(String line : lines)
+			bytes += line.getBytes("UTF-8").length + 2;
+		assertEquals(bytes, article.getByteCount());
+		assertEquals(FreetalkNNTPArticle.mEndOfLinePattern.split(article.getBody()).length, article.getBodyLineCount());
+	}
+
+	/** Newsreaders get the attachments as text below the message. The message itself does not contain it. */
+	public void testAttachmentsInNewsreaders() throws Exception {
+		final List<Attachment> attachments = new ArrayList<Attachment>();
+		attachments.add(new Attachment(new FreenetURI("KSK@a/caf\u00e9 1.png"), null, 12345));
+		attachments.add(new Attachment(new FreenetURI("KSK@begin%20644%20a.txt%0a.%0a%e2%80%ae"), null, -1));
+		attachments.add(new Attachment(new FreenetURI("KSK@a/../../config/"), null, 0));
+		final WoTMessage message = createTestMessage(mOwnIdentities[0], null, null, attachments);
+		mMessageManager.onMessageReceived(message);
+		final WoTMessage without = createTestMessage(mOwnIdentities[0], null, null, createAttachments(0));
+		mMessageManager.onMessageReceived(without);
+
+		final String expected = message.getText() + "\n\nAttachments:\n"
+			+ "- caf\u00e9 1.png (12345 bytes)\nKSK@a/caf%c3%a9%201.png\n"
+			+ "- begin 644 a.txt. (unknown size)\nKSK@begin%20644%20a.txt%0a.%0a%e2%80%ae\n"
+			+ "- config (0 bytes)\nKSK@a/../../config/\n";
+		for(int i = 0; i < 2; ++i) {
+			// Read from the database again, as for each command of a newsreader
+			final Message stored = mMessageManager.get(message.getID());
+			final FreetalkNNTPArticle article = new FreetalkNNTPArticle(stored);
+			assertEquals(expected, article.getBody());
+			assertCounts(article);
+			assertFalse(stored.getText().contains("Attachments"));
+			System.gc();
+			db.purge();
+		}
+
+		final FreetalkNNTPArticle article = new FreetalkNNTPArticle(mMessageManager.get(without.getID()));
+		assertEquals(without.getText(), article.getBody());
+		assertCounts(article);
 	}
 
 	/** The attachments of the first message and of the replies are counted, but only those of messages which are visible in the board. */

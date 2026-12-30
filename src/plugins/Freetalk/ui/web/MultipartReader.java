@@ -37,8 +37,8 @@ final class MultipartReader {
 
 	private static final int MAX_HEADER_SIZE = 16 * 1024;
 
-	/** For buttons and hidden fields. */
-	private static final int MAX_FIELD_SIZE = 4 * 1024;
+	/** For buttons, hidden fields and the keys of files. */
+	private static final int MAX_FIELD_SIZE = 64 * 1024;
 
 	private static final Pattern BOUNDARY = Pattern.compile("(?i);\\s*boundary=(?:\"([^\"]+)\"|([^\\s;\"]+))");
 

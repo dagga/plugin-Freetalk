@@ -11,8 +11,11 @@ import java.util.regex.Pattern;
 import plugins.Freetalk.Board;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.Message;
+import plugins.Freetalk.Message.Attachment;
 import plugins.Freetalk.exceptions.NoSuchBoardException;
 import plugins.Freetalk.exceptions.NoSuchMessageException;
+import plugins.Freetalk.ui.AttachmentName;
+import freenet.keys.FreenetURI;
 import freenet.support.Logger;
 
 /**
@@ -243,9 +246,34 @@ public class FreetalkNNTPArticle {
 
 	/**
 	 * Get the message body. Its Markdown is shown as it is: its "&gt;" quotes are the quotes of newsreaders.
+	 *
+	 * The attached files follow below the text, since they are not a part of the article: They are only keys in Freenet, not MIME parts.
 	 */
 	public String getBody() {
-		return mMessage.getText();
+		return mMessage.getText() + getAttachmentLines(mMessage.getAttachmentCount() > 0 ? mMessage.getAttachments() : new Attachment[0]);
+	}
+
+	/**
+	 * A newsreader can cache an article, and gets its size separately. So this only depends on the message, not on the language or on the
+	 * state of the file. A reply can quote the lines: They are usual text there, and do not attach the files to the reply.
+	 *
+	 * @return For each file one line with the name and the size, and one with only the key, to copy it. Empty if there are no files.
+	 */
+	static String getAttachmentLines(Attachment[] attachments) {
+		if(attachments.length == 0)
+			return "";
+
+		final StringBuilder lines = new StringBuilder("\n\nAttachments:\n");
+		for(Attachment attachment : attachments) {
+			final FreenetURI uri = attachment.getURI();
+			final String name = AttachmentName.get(uri);
+			final long size = attachment.getSize();
+			// The "- " also prevents that a newsreader sees a name such as "begin 644 a.txt" as the start of a file in the article.
+			lines.append("- ").append(name != null ? name : "File without a name")
+				.append(" (").append(size >= 0 ? size + " bytes" : "unknown size").append(")\n")
+				.append(uri.toString(false, true)).append('\n');
+		}
+		return lines.toString();
 	}
 
 	/**

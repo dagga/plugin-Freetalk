@@ -113,23 +113,23 @@ public final class AttachmentFormTest extends DatabaseBasedTest {
 	}
 
 	public void testChooseRemoveAndSend() throws Exception {
-		AttachmentForm form = receive(mAlice, newFiles(new Form(), "C:\\alice\\1.jpg", "2.txt").field(AttachmentForm.ATTACH_BUTTON, ""));
+		AttachmentForm form = receive(mAlice, newFiles(new Form(), "C:\\alice\\1.txt", "2.txt").field(AttachmentForm.ATTACH_BUTTON, ""));
 		assertFalse(form.hasErrors());
 		assertTrue(form.isSet(AttachmentForm.ATTACH_BUTTON));
-		assertEquals(Arrays.asList("1.jpg", "2.txt"), getNames(form));
+		assertEquals(Arrays.asList("1.txt", "2.txt"), getNames(form));
 
 		form = receive(mAlice, newFiles(getNextForm(form), "3 <b>.unknown").field("CreatePreview", ""));
-		assertEquals("Also without the button Attach", Arrays.asList("1.jpg", "2.txt", "3 <b>.unknown"), getNames(form));
+		assertEquals("Also without the button Attach", Arrays.asList("1.txt", "2.txt", "3 <b>.unknown"), getNames(form));
 		assertTrue(getHTML(form), getHTML(form).contains("3 &lt;b&gt;.unknown"));
 
 		final List<OutgoingAttachment> files = new ArrayList<OutgoingAttachment>(form.getAttachments());
-		assertEquals("image/jpeg", files.get(0).getMIMEType().toString());
+		assertEquals("text/plain", files.get(0).getMIMEType().toString());
 		assertEquals("text/plain", files.get(1).getMIMEType().toString());
 		assertEquals("application/octet-stream", files.get(2).getMIMEType().toString());
 
 		form = receive(mAlice, newFiles(getNextForm(form), "4.txt").field(AttachmentForm.REMOVE_BUTTON, files.get(1).getStoredFile()));
 		assertFalse(form.hasErrors());
-		assertEquals("New files are not lost if another button is pressed", Arrays.asList("1.jpg", "3 <b>.unknown", "4.txt"), getNames(form));
+		assertEquals("New files are not lost if another button is pressed", Arrays.asList("1.txt", "3 <b>.unknown", "4.txt"), getNames(form));
 		assertEquals(3, getStoredFileCount());
 
 		form = receive(mAlice, getNextForm(form).field("CreateThread", ""));
@@ -144,10 +144,10 @@ public final class AttachmentFormTest extends DatabaseBasedTest {
 		final StringBuilder name = new StringBuilder();
 		for(int i = 0; i < 80; ++i)
 			name.append('\u5199');
-		final AttachmentForm form = receive(mAlice, newFiles(new Form(), name + ".png", "2.png").field("CreateThread", ""));
+		final AttachmentForm form = receive(mAlice, newFiles(new Form(), name + ".pdf", "2.png.gz").field("CreateThread", ""));
 		assertTrue(form.isSet("CreateThread"));
 		assertEquals(2, form.getAttachments().size());
-		assertTrue(getNames(form).get(0).endsWith("\u5199.png"));
+		assertTrue(getNames(form).get(0).endsWith("\u5199.pdf"));
 	}
 
 	public void testNoFileChosen() throws Exception {
@@ -273,6 +273,101 @@ public final class AttachmentFormTest extends DatabaseBasedTest {
 		assertEquals(1, receive(mAlice, getNextForm(form)).getAttachments().size());
 
 		assertError("A file is not available anymore", receive(mAlice, new Form().field(AttachmentForm.ATTACHED_FILE, "../../" + getDatabaseFilename())));
+	}
+
+	/** A minimal PNG with a comment */
+	private static final byte[] PICTURE = ("\u0089PNG\r\n\u001a\n\0\0\0\u0007tEXtA\0Paris1234\0\0\0\0IEND\u00ae\u0042\u0060\u0082")
+		.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+
+	public void testMetadataOfPictures() throws Exception {
+		AttachmentForm form = receive(mAlice, new Form().file(AttachmentForm.NEW_FILES, "1.png", PICTURE));
+		assertFalse(form.hasErrors());
+		assertEquals(20, form.getAttachments().iterator().next().getSize());
+		assertTrue(getHTML(form), getHTML(form).contains("type=\"checkbox\""));
+		assertFalse(getHTML(form), getHTML(form).contains("checked"));
+
+		form = receive(mAlice, new Form().field(AttachmentForm.KEEP_METADATA, "on").file(AttachmentForm.NEW_FILES, "1.png", PICTURE));
+		assertEquals(PICTURE.length, form.getAttachments().iterator().next().getSize());
+		assertFalse("Must be decided for each file", getHTML(form).contains("checked"));
+		// The files are stored while the form is read
+		assertTrue(getHTML(form).indexOf("name=\"KeepMetadata\"") < getHTML(form).indexOf("type=\"file\""));
+	}
+
+	/** The user must decide whether it is published with them. */
+	public void testMetadataCannotBeRemoved() throws Exception {
+		final byte[] damaged = Arrays.copyOf(PICTURE, 30);
+		AttachmentForm form = receive(mAlice, newFiles(new Form().file(AttachmentForm.NEW_FILES, "1.png", damaged), "2.txt"));
+		assertError("The file &ldquo;1.png&rdquo; was not attached: Freetalk could not remove metadata", form);
+		assertEquals(Arrays.asList("2.txt"), getNames(form));
+		assertEquals(1, getStoredFileCount());
+
+		form = receive(mAlice, new Form().field(AttachmentForm.KEEP_METADATA, "on").file(AttachmentForm.NEW_FILES, "1.png", damaged));
+		assertFalse(form.hasErrors());
+		assertEquals(damaged.length, form.getAttachments().iterator().next().getSize());
+	}
+
+	private static final String CHK = "CHK@DTCDUmnkKFlrJi9UlDDVqXlktsIXvAJ~ZTseyx5cAZs,PmA2rLgWZKVyMXxSn-ZihSskPYDTY19uhrMwqDV-~Sk,AAICAAI";
+	private static final String SSK = "SSK@WcOyByjhHpYE-GeA4f0QTm8WxIMLeuTeHH0OvoIySLI,m2xhPKGLhq1yqpqdYp0Yvbs~qdnJU4PD0NmWga1cwRE,AQACAAE";
+
+	/** Files which are in Freenet already */
+	public void testKeys() throws Exception {
+		AttachmentForm form = receive(mAlice, newFiles(new Form(), "1.txt").field(AttachmentForm.NEW_KEYS,
+			"\r\n" + CHK + "/photo%20%c3%a9.jpg\r\n\r\n  http://127.0.0.1:8888/" + SSK + "/song/a.ogg?type=text/html\r\n" + CHK + "\r\n" + CHK));
+		assertFalse(form.hasErrors());
+		String html = getHTML(form);
+		assertTrue(html, html.contains("<bdi>photo \u00e9.jpg</bdi>") || html.contains("<bdi>photo &eacute;.jpg</bdi>"));
+		assertTrue(html, html.contains("unknown size"));
+
+		form = receive(mAlice, getNextForm(form));
+		assertFalse(form.hasErrors());
+		final List<OutgoingAttachment> files = new ArrayList<OutgoingAttachment>(form.getAttachments());
+		assertEquals(4, files.size());
+		assertEquals("image/jpeg", files.get(1).getMIMEType().toString());
+		assertEquals(CHK + "/photo%20\u00e9.jpg", files.get(1).getURI().toString());
+		assertEquals(-1, files.get(1).getSize());
+		assertEquals(SSK + "/song/a.ogg", files.get(2).getURI().toString());
+		assertEquals("application/octet-stream", files.get(3).getMIMEType().toString());
+		assertEquals("/" + CHK, "/" + form.getPreview().get(3).mURI);
+
+		form = receive(mAlice, getNextForm(form).field(AttachmentForm.REMOVE_BUTTON, files.get(1).getURI().toString()));
+		assertEquals(3, form.getAttachments().size());
+		send(mAlice, form);
+		assertEquals(3, mMessageManager.getNotInsertedOwnMessages(mAlice).next().getOutgoingAttachments().size());
+	}
+
+	/** Then nothing has to be inserted before the message. */
+	public void testOnlyKeys() throws Exception {
+		final AttachmentForm form = receive(mAlice, new Form().field(AttachmentForm.NEW_KEYS, CHK + "/1.txt"));
+		send(mAlice, form);
+		final WoTOwnMessage message = mMessageManager.getNotInsertedOwnMessages(mAlice).next();
+		assertEquals(0, message.getOutgoingAttachments().size());
+		assertEquals(CHK + "/1.txt", message.getAttachments()[0].getURI().toString());
+		final HTMLNode box = new HTMLNode("div");
+		form.addWaitingNote(box);
+		assertEquals("", box.generateChildren());
+	}
+
+	/** The user can correct them. */
+	public void testWrongKeys() throws Exception {
+		final String[] wrong = { "abc <b>", CHK.substring(0, 80), "CHK@", "KSK@file.txt", "USK" + SSK.substring(3) + "/site/1/", SSK, "https://example.org/",
+			"SSK@Ze0-i5NRq60j549pck~Sb2zsyf98KNKczPsAGgT1lUE,m2xhPKGLhq1yqpqdYp0Yvbs~qdnJU4PD0NmWga1cwRE,AQECAAE/insert.txt",
+			CHK + "/../../config/" };
+		for(String key : wrong) {
+			final AttachmentForm form = receive(mAlice, new Form().field(AttachmentForm.NEW_KEYS, CHK + "/1.txt\n" + key));
+			assertEquals(key, 1, form.getAttachments().size());
+			assertError("It is not the complete CHK or SSK key of a file.", form);
+			final String html = getHTML(form);
+			assertTrue(html, html.contains(">" + key.replace("<", "&lt;").replace(">", "&gt;") + "</textarea>"));
+		}
+	}
+
+	public void testTooManyKeys() throws Exception {
+		final StringBuilder keys = new StringBuilder();
+		for(int i = 1; i <= 11; ++i)
+			keys.append(CHK + "/" + i + ".txt\n");
+		final AttachmentForm form = receive(mAlice, new Form().field(AttachmentForm.NEW_KEYS, keys.toString()));
+		assertEquals(10, form.getAttachments().size());
+		assertError("The file &ldquo;11.txt&rdquo; was not attached: A message can have 10 files.", form);
 	}
 
 	/** The enter key in a text field presses the first button. */

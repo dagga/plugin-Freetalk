@@ -40,8 +40,8 @@ final class PicturePreviews {
 	/** The other pictures of the message are only in the list of the files. */
 	static final int MAX_PER_MESSAGE = 3;
 
-	/** So many pictures are loaded without a click, half of the connections of the browser. The others are hidden until the user opens them. */
-	static final int MAX_VISIBLE_PER_PAGE = 3;
+	/** So many pictures are loaded without a click. One less than the connections of the browser, so that other pages of the node can be opened. */
+	static final int MAX_VISIBLE_PER_PAGE = 5;
 
 	/** The browser loads the same address only once, for example if a file is attached to several messages. */
 	private final Set<String> mVisible = new HashSet<String>();

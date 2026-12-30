@@ -121,6 +121,7 @@ public final class PicturePreviewsTest {
 	@Test public void testPicturesInTexts() throws Exception {
 		final PicturePreviews page = new PicturePreviews();
 		assertEquals(1, count(text(page, "![a](KSK@a) http://example.org/ ![b](http://example.org/b.png) ![c](KSK@c/../../config/)"), "<img"));
+		assertEquals(2, count(text(page, "![y](KSK@y) ![z](KSK@z)"), "<img"));
 		final String quoted = text(page, "> ![a](KSK@a)\n>> ![b](KSK@b)\n\n- [![d](KSK@d)](KSK@link)\n- ![e](KSK@e \"T\")\n- [![f](KSK@f)](KSK@link)\n- ![](KSK@g)");
 		assertEquals(quoted, 3, count(quoted, "<img"));
 		assertTrue(quoted, quoted.contains("<a href=\"/KSK@e\" title=\"T\">e</a>"));
@@ -138,6 +139,6 @@ public final class PicturePreviewsTest {
 		final PicturePreviews page = new PicturePreviews();
 		for(int message = 0; message < 5; ++message)
 			assertFalse(add(page, pictures("a", 3)).contains("<details"));
-		assertTrue(add(page, pictures("b", 1)).contains("<details"));
+		assertTrue(add(page, pictures("b", 3)).contains("<details"));
 	}
 }

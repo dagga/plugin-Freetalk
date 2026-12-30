@@ -17,6 +17,9 @@
 
 package plugins.Freetalk.ui.web;
 
+import java.util.Collections;
+import java.util.List;
+
 import plugins.Freetalk.OwnIdentity;
 import plugins.Freetalk.Quoting;
 import freenet.clients.http.RedirectException;
@@ -34,11 +37,19 @@ public class PreviewPane extends WebPageImpl {
 	
 	private final String mSubject;
 	private final String mText;
+	private final List<AttachmentList.Item> mAttachments;
 	
 	public PreviewPane(WebInterface myWebInterface, OwnIdentity viewer, HTTPRequest request, String messageSubject, String messageText) {
+		this(myWebInterface, viewer, request, messageSubject, messageText, Collections.<AttachmentList.Item>emptyList());
+	}
+
+	/** @param attachments The files which will be attached to the message. */
+	PreviewPane(WebInterface myWebInterface, OwnIdentity viewer, HTTPRequest request, String messageSubject, String messageText,
+			List<AttachmentList.Item> attachments) {
 		super(myWebInterface, viewer, request);
 		mSubject = messageSubject;
 		mText = messageText;
+		mAttachments = attachments;
 	}
 	
 	@Override
@@ -58,6 +69,7 @@ public class PreviewPane extends WebPageImpl {
 		Quoting.TextElement element = Quoting.parseText(mText);
 		ThreadPage.elementsToHTML(ThreadPage.addContentNode(messageBodyNode), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager(),
 			"preview");
+		AttachmentList.addTo(messageBox, mAttachments, l10n(), null);
 
 		return previewNode;
 	}

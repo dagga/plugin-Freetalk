@@ -3,6 +3,7 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.ui.web;
 
+import java.io.File;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -51,6 +52,8 @@ import plugins.Freetalk.exceptions.NotInTrustTreeException;
 import plugins.Freetalk.exceptions.NotTrustedException;
 import freenet.keys.FreenetURI;
 import freenet.l10n.BaseL10n;
+import freenet.node.Node;
+import freenet.node.SecurityLevels.PHYSICAL_THREAT_LEVEL;
 import freenet.support.HTMLNode;
 import freenet.support.Logger;
 import freenet.support.api.HTTPRequest;
@@ -507,7 +510,11 @@ public final class ThreadPage extends WebPageImpl {
 
 		// Body of the message
 		Quoting.TextElement element = Quoting.parseText(message);
-		elementsToHTML(addContentNode(nodes.body), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager(), anchorPrefix(message.getID()));
+		final String anchorPrefix = anchorPrefix(message.getID());
+		elementsToHTML(addContentNode(nodes.body), element.mChildren, mOwnIdentity, mFreetalk.getIdentityManager(), anchorPrefix);
+
+		AttachmentList.addTo(nodes.main, AttachmentList.getItems(message.getAttachments()), l10n(),
+			block -> addDownloadForm(block, anchorPrefix + "-attachments"));
 
 		final HTMLNode actions = addActions(nodes);
 		addReplyButton(actions, message.getID());
@@ -518,6 +525,17 @@ public final class ThreadPage extends WebPageImpl {
 		addNextUnreadLink(actions, entry, mBoard.getName(), l10n());
 
 		addHeaders(nodes.main, getHeaders(message), l10n());
+	}
+
+	/** Adds a form for the buttons which add an attached file to the downloads of the node. FProxy checks the form password. */
+	private HTMLNode addDownloadForm(HTMLNode parent, String name) {
+		final Node node = mFreetalk.getPluginRespirator().getNode();
+		final File directory = node.clientCore.getDownloadsDir();
+		// At a high level the files on the disk should be encrypted: The user can still save the file from the page with the downloads.
+		final PHYSICAL_THREAT_LEVEL level = node.securityLevels.getPhysicalThreatLevel();
+		final boolean toDisk = (level == PHYSICAL_THREAT_LEVEL.LOW || level == PHYSICAL_THREAT_LEVEL.NORMAL)
+			&& node.clientCore.allowDownloadTo(directory);
+		return AttachmentList.addDownloadParameters(addFormChild(parent, "/downloads/", name), toDisk ? directory : null);
 	}
 
 	private void addRatingButtons(HTMLNode actions, Message message, WoTIdentity author) {

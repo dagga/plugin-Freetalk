@@ -178,7 +178,7 @@
 }
 
 /* A name without spaces wraps, too, instead of making the column wider */
-.freetalk .list-table .author-cell {
+.freetalk .list-table .author-cell, .freetalk .list-table .board-cell {
 	min-width: 10em;
 	overflow-wrap: anywhere;
 }
@@ -386,7 +386,7 @@
 	margin: 0.5em 0;
 }
 
-.freetalk .filters > .filter, .freetalk .filters > .filter-links {
+.freetalk .filters > .filter, .freetalk .filters > .filter-links, .freetalk .filters > p {
 	margin: 0;
 	max-width: 100%;
 }
@@ -423,6 +423,63 @@
 .freetalk .filter-links a[aria-current], .freetalk .page-links a[aria-current] {
 	font-weight: bold;
 	background: rgba(128, 128, 128, 0.25);
+}
+
+/* SearchPage: the labels on the left, the controls on the right. On a small screen each label is above its control. */
+.freetalk .search-form {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	align-items: baseline;
+	gap: 0.5em 1em;
+	margin: 0.5em 0;
+}
+
+.freetalk .search-form label {
+	font-weight: bold;
+}
+
+/* The last row has no label */
+.freetalk .search-form .field {
+	grid-column: -2;
+}
+
+.freetalk .search-form input, .freetalk .search-form select {
+	max-width: 100%;
+	margin: 0;
+	box-sizing: border-box;
+}
+
+/* The ID of an identity is one long word */
+.freetalk .search-form .identity-id, .freetalk .search-form .form-error {
+	margin: 0.2em 0;
+	overflow-wrap: anywhere;
+}
+
+.freetalk .search-syntax summary {
+	cursor: pointer;
+}
+
+.freetalk .search-syntax dl {
+	margin: 0.4em 0;
+}
+
+.freetalk .search-syntax dt {
+	margin: 0;
+}
+
+.freetalk .search-syntax dd {
+	margin: 0 0 0.4em 1.5em;
+}
+
+@media (max-width: 40em) {
+	.freetalk .search-form {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0.2em;
+	}
+
+	.freetalk .search-form label {
+		margin-top: 0.4em;
+	}
 }
 
 /* Not fetched messages page */ 
@@ -1070,7 +1127,7 @@
 		width: auto;
 	}
 
-	.freetalk .list-table tbody .author-cell {
+	.freetalk .list-table tbody .author-cell, .freetalk .list-table tbody .board-cell {
 		min-width: 0;
 	}
 

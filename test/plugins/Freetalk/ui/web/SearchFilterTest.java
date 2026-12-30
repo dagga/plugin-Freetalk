@@ -93,6 +93,16 @@ public final class SearchFilterTest {
 			assertTrue(name, parse("?" + name + "=x").hasCriterion());
 	}
 
+	@Test public void testAuthorID() throws Exception {
+		assertEquals("/Freetalk/Search?AuthorID=a%22%7E-", SearchFilter.ofAuthor("a\"~-").getURI());
+		assertTrue(SearchFilter.ofAuthor("a").hasCriterion());
+		assertTrue(parse("?AuthorID=a&Sort=Subject&Until=5&Page=2").hasOnlyAuthorID());
+		assertFalse(parse("?AuthorID=a&Text=b").hasOnlyAuthorID());
+		assertFalse(parse("?Text=b").hasOnlyAuthorID());
+		assertEquals("The name says nothing more", "/Freetalk/Search?AuthorID=a", parse("?AuthorID=a&Author=b").getURI());
+		assertEquals("/Freetalk/Search?Text=b", parse("?AuthorID=a&Text=b&Until=5&Page=2").withoutAuthorID().getURI());
+	}
+
 	@Test public void testDays() throws Exception {
 		assertEquals(LocalDate.of(2024, 2, 29), parse("?From=2024-02-29").getDay(SearchFilter.FROM));
 		assertNull(parse("").getDay(SearchFilter.FROM));

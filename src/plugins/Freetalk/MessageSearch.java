@@ -25,6 +25,7 @@ import plugins.Freetalk.database.Database;
 import plugins.Freetalk.database.ObjectSet;
 import plugins.Freetalk.database.Query;
 import plugins.Freetalk.exceptions.MessageNotFetchedException;
+import plugins.Freetalk.exceptions.NoSuchMessageException;
 import plugins.Freetalk.util.CurrentTimeUTC;
 
 /**
@@ -187,9 +188,11 @@ public final class MessageSearch {
 	public static final class FoundMessage {
 		private final Message mMessage;
 		private final List<BoardMessageLink> mLinks;
+		private final Message mParent;
 
-		private FoundMessage(Message message, Collection<BoardMessageLink> links) {
+		private FoundMessage(Message message, Collection<BoardMessageLink> links, Message parent) {
 			mMessage = message;
+			mParent = parent;
 			mLinks = Collections.unmodifiableList(new ArrayList<BoardMessageLink>(links));
 		}
 
@@ -204,6 +207,14 @@ public final class MessageSearch {
 		 */
 		public List<BoardMessageLink> getLinks() {
 			return mLinks;
+		}
+
+		/**
+		 * @return The message to which this one is a reply. Null if it is no reply, see {@link Message#getParentID()}, or if the viewer cannot see
+		 *     the other message: it was not downloaded, its author is distrusted, or it is not in a subscribed board.
+		 */
+		public Message getParent() {
+			return mParent;
 		}
 	}
 
@@ -432,8 +443,28 @@ public final class MessageSearch {
 			if(message == null)
 				return null;
 			message.getAuthor().getNickname(); // Reads both, so they can be shown even if they are deleted meanwhile
-			return new FoundMessage(message, linksByBoard.values());
+			return new FoundMessage(message, linksByBoard.values(), getParent(message));
 		}
+	}
+
+	/** Must be called while holding the lock. */
+	private Message getParent(Message message) {
+		final Query query = mDB.query();
+		query.constrain(BoardMessageLink.class);
+		try {
+			query.descend("mMessageID").constrain(message.getParentID());
+		} catch(NoSuchMessageException e) {
+			return null;
+		}
+		query.descend("mBoard").descend("mSubscriber").constrain(mViewer).identity();
+		for(BoardMessageLink link : new Persistent.InitializingObjectSet<BoardMessageLink>(mFreetalk, query)) {
+			final Message parent = getVisibleMessage(link, Collections.emptySet());
+			if(parent != null) {
+				parent.getAuthor().getNickname(); // As above
+				return parent;
+			}
+		}
+		return null;
 	}
 
 	/** Reads the objects while holding the lock, but releases it again and again. The objects which were deleted meanwhile are skipped. */

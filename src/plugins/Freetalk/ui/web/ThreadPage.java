@@ -412,7 +412,9 @@ public final class ThreadPage extends WebPageImpl {
 
 	private void addAuthorNode(HTMLNode authorNode, WoTIdentity author) {
 		addAvatarAndName(authorNode, author.getID(), author.getShortestUniqueName());
-        authorNode.addChild("#", l10n().getString("ThreadPage.Author.Posts") + ": " + mFreetalk.getMessageManager().getMessagesBy(author).size());
+        authorNode.addChild("#", l10n().getString("ThreadPage.Author.Posts") + ": ");
+        SearchPage.addMessageCount(authorNode, l10n(), author.getID(), author.getShortestUniqueName(),
+        	mFreetalk.getMessageManager().getMessagesBy(author).size());
         authorNode.addChild("br");
         authorNode.addChild("#", l10n().getString("ThreadPage.Author.TrustersCount") + ": ");
         try {

@@ -431,7 +431,8 @@
 	box-sizing: border-box;
 }
 
-.freetalk .search-form .form-error {
+/* The ID of an identity is one long word */
+.freetalk .search-form .identity-id, .freetalk .search-form .form-error {
 	margin: 0.2em 0;
 	overflow-wrap: anywhere;
 }

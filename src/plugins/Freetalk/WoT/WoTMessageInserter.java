@@ -22,6 +22,7 @@ import javax.xml.transform.TransformerException;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.MessageInserter;
 import plugins.Freetalk.OwnMessage;
+import plugins.Freetalk.exceptions.NoSuchMessageException;
 import freenet.client.FetchException;
 import freenet.client.FetchResult;
 import freenet.client.HighLevelSimpleClient;
@@ -82,6 +83,11 @@ public final class WoTMessageInserter extends MessageInserter {
 	private volatile long mNextIteration = System.nanoTime();
 
 	private final WoTMessageXML mXML;
+	
+	/** False until the startup delay is over, see {@link #insertSoon(String)}. */
+	private volatile boolean mIsStartupDelayOver = false;
+	
+	private boolean mIsTerminated = false;
 	
 	/* These booleans are used for preventing the construction of log-strings if logging is disabled (for saving some cpu cycles) */
 	
@@ -157,8 +163,9 @@ public final class WoTMessageInserter extends MessageInserter {
 
 	@Override
 	protected synchronized void iterate() {		
+		mIsStartupDelayOver = true;
 		synchronized(mMessageManager) {
-			for(WoTOwnMessage message : mMessageManager.getNotInsertedOwnMessages()) {
+			for(WoTOwnMessage message : mMessageManager.getMessagesToInsert()) {
 				try {
 					if(!mMessageIDs.contains(message.getID()))
 						insertMessage(message);
@@ -170,6 +177,34 @@ public final class WoTMessageInserter extends MessageInserter {
 		}
 	}
 	
+	/**
+	 * Inserts a message which had to wait for its files, instead of letting it wait for the next periodic iteration, too. Does not wait for anything,
+	 * another thread does it. Before the end of the startup delay this does nothing: The first iteration inserts the message.
+	 * 
+	 * Not with {@link #nextIteration()}: The other messages wait for a random time, so that others cannot see when exactly they were written.
+	 */
+	void insertSoon(final String messageID) {
+		if(mIsStartupDelayOver)
+			mNode.executor.execute(() -> insertNow(messageID), "Freetalk WoTMessageInserter for a message with files");
+	}
+
+	private synchronized void insertNow(final String messageID) {
+		if(mIsTerminated)
+			return;
+
+		synchronized(mMessageManager) {
+			try {
+				final OwnMessage message = mMessageManager.getOwnMessage(messageID);
+				if(!message.wasInserted() && !mMessageIDs.contains(messageID))
+					insertMessage(message);
+			} catch(NoSuchMessageException e) {
+				Logger.normal(this, "The message was deleted meanwhile: " + messageID);
+			} catch(Exception e) {
+				Logger.error(this, "Insert of message failed, trying again in the next iteration", e);
+			}
+		}
+	}
+
 	/**
 	 * You have to synchronize on this <code>WoTMessageInserter</code> when using this function.
 	 */
@@ -253,6 +288,7 @@ public final class WoTMessageInserter extends MessageInserter {
 	 * synchronizing on this object.
 	 */
 	@Override protected synchronized void abortAllTransfers() {
+		mIsTerminated = true;
 		super.abortAllTransfers();
 		mPutterMessageIDs.clear();
 		mMessageIDs.clear();

@@ -347,6 +347,51 @@ public abstract class DatabaseContractTest extends DatabaseBasedTest {
 			assertEquals(name, boardByName(name).getName());
 	}
 
+	/** The result is sorted as if there was a single value, and an object is returned once if its value is given twice. */
+	public void testConstraintToOneOfSeveralValues() throws Exception {
+		final Board a = newBoard("eng.a"), b = newBoard("eng.b"), c = newBoard("eng.c");
+		storeAll(c, a, b);
+		for(boolean reopened : new boolean[] { false, true }) {
+			assertResult(query(Board.class, "mName", Arrays.asList("eng.a", "eng.c", "eng.d", "eng.a")), a, c);
+			assertResult(query(Board.class, "mName", Collections.singleton("eng.b")), b);
+			assertResult(query(Board.class, "mName", Collections.emptyList()));
+
+			final Query q = query(Board.class, "mName", Arrays.asList("eng.c", "eng.a"));
+			q.descend("mName").orderAscending();
+			assertSortedResult(q, a, c);
+
+			if(!reopened)
+				commit();
+		}
+
+		for(boolean greater : new boolean[] { false, true }) {
+			final Query q = query(Board.class);
+			final Constraint constraint = q.descend("mName").constrain(Arrays.asList("eng.a"));
+			if(greater)
+				constraint.greater();
+			else
+				constraint.not();
+			try {
+				q.execute();
+				fail("Not supported");
+			} catch(UnsupportedOperationException e) { }
+		}
+	}
+
+	/** Also of objects, and of a type which is stored as another one. */
+	public void testConstraintToOneOfSeveralObjects() throws Exception {
+		final WoTIdentity a = newIdentity("a"), b = newIdentity("b"), notStored = newIdentity("c");
+		final IdentityStatistics ofA = newStatistics(a), ofB = newStatistics(b), ofNull = newStatistics(null);
+		storeAll(a, b, ofA, ofB, ofNull);
+		assertResult(queryReferring(IdentityStatistics.class, "mIdentity", Arrays.asList(a, b, notStored)), ofA, ofB);
+		assertResult(queryReferring(IdentityStatistics.class, "mIdentity", Arrays.asList(b)), ofB);
+
+		final Board board = newBoard("eng.a");
+		final MessageReference first = newReference(board, new Date(1000)), second = newReference(board, new Date(2000));
+		storeAll(board, first, second);
+		assertResult(query(MessageReference.class, "mDate", Arrays.asList(new Date(2000), new Date(3000))), second);
+	}
+
 	public void testEmptyStringIsNotNull() throws Exception {
 		final Board board = newBoard("eng.a");
 		final SubscribedBoard withNull = newSubscribedBoard(board, newOwnIdentity("a"));

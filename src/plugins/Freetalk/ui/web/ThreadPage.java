@@ -212,6 +212,7 @@ public final class ThreadPage extends WebPageImpl {
 			item.addChild("a", "href", "#" + entry.mMessageID, "#" + entry.getNumber() + " " + text);
 			item.addChild("#", " ");
 			addDate(item.addChild("span", "class", "secondary"), entry.mDate);
+			AttachmentList.addCount(item, entry.mAttachmentCount, l10n);
 		}
 	}
 
@@ -1202,14 +1203,16 @@ public final class ThreadPage extends WebPageImpl {
 	private static ThreadIndex.Entry makeIndexEntry(BoardMessageLink ref) {
 		String parentID = null;
 		String author = null;
+		int attachmentCount = 0;
 		try {
 			final Message message = ref.getMessage();
+			attachmentCount = message.getAttachmentCount();
 			author = message.getAuthor().getShortestUniqueName();
 			parentID = message.getParentID();
 		} catch(NoSuchMessageException e) {
 			// Not downloaded, or it is a thread, which has no parent
 		}
-		return new ThreadIndex.Entry(ref.getMessageID(), parentID, author, ref.getMessageDate(), ref.wasRead());
+		return new ThreadIndex.Entry(ref.getMessageID(), parentID, author, ref.getMessageDate(), ref.wasRead(), attachmentCount);
 	}
 
 	/**

@@ -179,6 +179,20 @@ public final class AttachmentListTest {
 		assertFalse(render(files.subList(0, AttachmentList.MAX_VISIBLE_FILES)).contains("<details"));
 	}
 
+	/** The paper clip in the lists: A screen reader reads what the number means. */
+	@Test public void testCount() {
+		final HTMLNode parent = new HTMLNode("td");
+		AttachmentList.addCount(parent, 0, L10N);
+		assertTrue(parent.getChildren().isEmpty());
+
+		AttachmentList.addCount(parent, 3, L10N);
+		final HTMLNode clip = parent.getChildren().get(1);
+		assertEquals("img", clip.getAttribute("role"));
+		assertEquals("Attachments: 3", clip.getAttribute("aria-label"));
+		assertEquals("Attachments: 3", clip.getAttribute("title"));
+		assertEquals("3", text(IconTest.withoutIcons(clip.generate())));
+	}
+
 	/** In the preview of a new message the files are not inserted yet. */
 	@Test public void testPreview() {
 		final HTMLNode parent = new HTMLNode("div");

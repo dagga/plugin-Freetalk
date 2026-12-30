@@ -6,12 +6,15 @@ package plugins.Freetalk.WoT;
 import java.net.MalformedURLException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Hashtable;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -19,6 +22,7 @@ import plugins.Freetalk.Board;
 import plugins.Freetalk.DatabaseBasedTest;
 import plugins.Freetalk.FetchFailedMarker;
 import plugins.Freetalk.Message;
+import plugins.Freetalk.Message.Attachment;
 import plugins.Freetalk.Message.MessageID;
 import plugins.Freetalk.MessageList;
 import plugins.Freetalk.MessageManager;
@@ -165,6 +169,11 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 	
 	private WoTMessage createTestMessage(WoTOwnIdentity author, WoTMessage myParent, WoTMessageURI myThreadURI)
 		throws MalformedURLException, InvalidParameterException, NoSuchIdentityException, NoSuchMessageException {
+		return createTestMessage(author, myParent, myThreadURI, null);
+	}
+
+	private WoTMessage createTestMessage(WoTOwnIdentity author, WoTMessage myParent, WoTMessageURI myThreadURI, List<Attachment> attachments)
+		throws MalformedURLException, InvalidParameterException, NoSuchIdentityException, NoSuchMessageException {
 		
 		FreenetURI myFreenetURI = new FreenetURI("CHK@");
 		UUID myUUID = UUID.randomUUID();
@@ -183,13 +192,49 @@ public class WoTMessageManagerTest extends DatabaseBasedTest {
 		
 		WoTMessage message = WoTMessage.construct(mFreetalk, myList, myFreenetURI, MessageID.construct(myURI.getMessageID()),
 				myThreadURI, myParentURI, mBoards, mBoards.iterator().next(),  author, "message " + myUUID, myDate,
-				"message body " + myUUID, null);
+				"message body " + myUUID, attachments);
 		
 		message.initializeTransient(mFreetalk);
 		
 		return message;
 	}
 	
+	private static List<Attachment> createAttachments(int count) throws MalformedURLException {
+		final List<Attachment> result = new ArrayList<Attachment>();
+		for(int i = 0; i < count; ++i)
+			result.add(new Attachment(new FreenetURI("KSK@file" + i), null, i));
+		return result;
+	}
+
+	/** The attachments of the first message and of the replies are counted, but only those of messages which are visible in the board. */
+	public void testAttachmentCounts() throws Exception {
+		final WoTMessage thread = createTestMessage(mOwnIdentities[0], null, null, createAttachments(2));
+		mMessageManager.onMessageReceived(thread);
+		final WoTMessage reply = createTestMessage(mOwnIdentities[1], thread, thread.getURI(), createAttachments(3));
+		mMessageManager.onMessageReceived(reply);
+		mMessageManager.onMessageReceived(createTestMessage(mOwnIdentities[2], reply, thread.getURI()));
+
+		final WoTMessage threadWithout = createTestMessage(mOwnIdentities[0], null, null, createAttachments(0));
+		mMessageManager.onMessageReceived(threadWithout);
+
+		// Its first message is not fetched, so there is a link without a message
+		final WoTMessage notFetched = createTestMessage(mOwnIdentities[3], null, null, createAttachments(5));
+		mMessageManager.onMessageReceived(createTestMessage(mOwnIdentities[1], null, notFetched.getURI(), createAttachments(1)));
+
+		final WoTMessage notAsked = createTestMessage(mOwnIdentities[4], null, null, createAttachments(4));
+		mMessageManager.onMessageReceived(notAsked);
+
+		final Map<String, Integer> expected = new HashMap<String, Integer>();
+		expected.put(thread.getID(), 5);
+		expected.put(notFetched.getID(), 1);
+		assertEquals(expected, mSubscribedBoard.getAttachmentCounts(Arrays.asList(thread.getID(), threadWithout.getID(), notFetched.getID(), "unknown")));
+		assertTrue(mSubscribedBoard.getAttachmentCounts(Collections.<String>emptyList()).isEmpty());
+
+		mMessageManager.getOrCreateBoard("eng.other");
+		assertTrue("Not in this board", mMessageManager.subscribeToBoard(mOwnIdentities[0], "eng.other")
+			.getAttachmentCounts(Arrays.asList(thread.getID())).isEmpty());
+	}
+
 	private void verifyStructure() {
 		System.gc();
 		db.purge();

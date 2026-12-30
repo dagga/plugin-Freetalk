@@ -208,7 +208,7 @@ final class AttachmentForm {
 				new ClientSSK(uri); // Same, and if it is one for inserts
 			else
 				return null;
-			return AttachmentList.isLinkable(uri) ? uri : null;
+			return KeyLink.getAddress(uri) != null ? uri : null;
 		} catch(MalformedURLException e) {
 			return null;
 		}

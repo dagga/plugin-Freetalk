@@ -326,6 +326,24 @@ public final class MessageSearchTest extends DatabaseBasedTest {
 		assertFound(search().setSubject("guess"), reply);
 	}
 
+	public void testParent() throws Exception {
+		final TestMessage thread = new TestMessage(mAlice, BOARD1);
+		final TestMessage reply = new TestMessage(mBob, BOARD1).replyTo(thread, thread).store();
+		assertNull(search().search(1).getMessages().get(0).getParent());
+		thread.store();
+		List<FoundMessage> messages = search().search(1).getMessages();
+		assertEquals(reply.getID(), messages.get(0).getMessage().getID());
+		assertEquals(thread.getID(), messages.get(0).getParent().getID());
+		assertNull(messages.get(1).getParent());
+
+		poll(new TestIdentity[] { mBob }, mAlice);
+		SubscribedBoardChecks.validateAllWantedMessages(mMessageManager, getSubscription(mOwn, BOARD1),
+			new Date(CurrentTimeUTC.getInMillis() + TimeUnit.DAYS.toMillis(2)));
+		messages = search().search(1).getMessages();
+		assertEquals(1, messages.size());
+		assertNull("The user must not see it", messages.get(0).getParent());
+	}
+
 	public void testMessagesOfDistrustedAuthorsAreNotFound() throws Exception {
 		final TestMessage thread = new TestMessage(mAlice, BOARD1).text("spam").store();
 		final TestMessage alone = new TestMessage(mAlice, BOARD2).text("spam").store();

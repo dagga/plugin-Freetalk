@@ -109,6 +109,15 @@ public final class BoardsPageTest extends DatabaseBasedTest {
 		assertContains(html, "<a href=\"/Freetalk/SelectBoards\">");
 		assertContainsNot(html, "<table");
 		assertContainsNot(html, "eng.other");
+		assertContainsNot(html, "/Freetalk/Search"); // Nothing to search in
+	}
+
+	public void testSearchBox() throws Exception {
+		subscribe("eng.one");
+		subscribe("eng.two");
+		final String html = boardsHTML();
+		assertEquals("Once", 2, html.split("role=\"search\"", -1).length);
+		assertTrue("Above the boards", html.indexOf("role=\"search\"") < html.indexOf("<table"));
 	}
 
 	public void testUnreadBoard() throws Exception {

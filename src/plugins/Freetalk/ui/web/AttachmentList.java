@@ -165,15 +165,6 @@ final class AttachmentList {
 	}
 
 	/**
-	 * A browser removes "/a/.." from an address: "/KSK@a/../../config/" would not be a link to a file in Freenet, but to another page of
-	 * the node.
-	 */
-	static boolean isLinkable(FreenetURI uri) {
-		final List<String> parts = getParts(uri);
-		return !parts.contains(".") && !parts.contains("..");
-	}
-
-	/**
 	 * Adds the block if there are files.
 	 *
 	 * @param downloadForm Adds a form for {@link #addDownloadParameters(HTMLNode, File)} to the given node and returns it. Null if the files
@@ -228,17 +219,17 @@ final class AttachmentList {
 
 			final String name = file.mName != null ? file.mName : l10n.getString("AttachmentList.NoName");
 			final HTMLNode text = row.addChild("span", "class", "file");
-			final boolean isLink = file.mURI != null && isLinkable(file.mURI);
+			final String address = file.mURI != null ? KeyLink.getAddress(file.mURI) : null;
 			// The filter of FProxy is used, see above
-			final HTMLNode nameNode = isLink ? text.addChild("a", new String[] { "class", "href", "title" },
-				new String[] { "name", "/" + file.mURI.toString(), l10n.getString("AttachmentList.Open") }) : text.addChild("span", "class", "name");
+			final HTMLNode nameNode = address != null ? text.addChild("a", new String[] { "class", "href", "title" },
+				new String[] { "name", address, l10n.getString("AttachmentList.Open") }) : text.addChild("span", "class", "name");
 			nameNode.addChild("bdi", name); // Names which are written from right to left do not change the order of the texts around them
 
 			text.addChild("#", " ");
 			text.addChild("span", "class", "secondary", l10n.getString("AttachmentList.Details", new String[] { "kind", "type", "size" },
 				new String[] { l10n.getString("AttachmentList.Kind." + kind), file.mMIMEType, formatSize(file.mSize, l10n) }));
 
-			if(canDownload && isLink)
+			if(canDownload && address != null)
 				row.addChild("button", new String[] { "type", "name", "value", "aria-label" }, new String[] { "submit", "key", file.mURI.toString(),
 					l10n.getString("AttachmentList.DownloadFile", "name", name) }, l10n.getString("AttachmentList.Download"));
 		}

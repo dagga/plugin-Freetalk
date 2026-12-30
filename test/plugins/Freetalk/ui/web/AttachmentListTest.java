@@ -130,7 +130,7 @@ public final class AttachmentListTest {
 
 	/** Browsers remove ".." from an address: The link would lead to another page of the node. */
 	@Test public void testLinkToOtherPagesOfTheNode() throws Exception {
-		for(String uri : new String[] { CHK + "/../../config/", CHK + "/%2e%2e/%2e%2e/config", "KSK@a/../../config/node", "KSK@../config", "KSK@a/./b" }) {
+		for(String uri : new String[] { CHK + "/../../config/", CHK + "/%2e%2e/%2e%2e/config", "KSK@a/../../config/node", "KSK@a/../config", "KSK@a/./b" }) {
 			final String html = render(attachment(uri, "image/png", 5));
 			assertFalse(html, html.contains("href=") || html.contains("<button"));
 		}

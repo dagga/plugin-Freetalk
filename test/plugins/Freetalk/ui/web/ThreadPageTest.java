@@ -424,6 +424,28 @@ public final class ThreadPageTest {
 		}
 	}
 
+	/** A key with ".." would be the address of another page of the node, which an image opens without a click: it is shown as text. */
+	@Test public void testKeysWhichLeadOutOfThemselves() {
+		for(final String key : new String[] { "KSK@a/../../Freetalk/LogOut", "KSK@a/%2e%2e/.%2E/Freetalk/LogOut", CHK + "/../../../config/" }) {
+			for(final String prefix : new String[] { "", "freenet:" }) {
+				final String uri = prefix + key;
+				for(final OwnIdentity viewer : new OwnIdentity[] { viewer(false), viewer(true) }) {
+					assertEquals("x (" + uri + ")", body(render("![x](" + uri + ")", viewer)));
+					assertEquals("x (" + uri + ")", body(render("[x](" + uri + ")", viewer)));
+					assertEquals("x (" + uri + ")", body(render("[x][r]\n\n[r]: " + uri, viewer)));
+					assertEquals(uri, body(render("<" + uri + ">", viewer)));
+					assertEquals("<a href=\"/KSK@b\">x</a>", body(render("[![x](" + uri + ")](KSK@b)", viewer)));
+					for(final String text : new String[] { uri, "> " + uri, "- " + uri, "x[^1]\n\n[^1]: " + uri, "a | b\n---|---\n" + uri + " | ![x](" + uri + ")" }) {
+						final String html = body(render(text, viewer));
+						assertFalse(text + ": " + html, html.contains("LogOut\"") || html.contains("config/\"") || html.contains("<img"));
+					}
+				}
+			}
+		}
+		// Dots in names are usual
+		assertEquals("<img src=\"/KSK@a/...b../.c\" alt=\"x\" />", body(render("![x](KSK@a/...b../.c)", viewer(true))));
+	}
+
 	/** No image is ever inserted from outside Freenet, nor from another scheme, whatever the setting of the viewer. */
 	@Test public void testNoImageFromOutsideFreenet() {
 		for(final String uri : new String[] { "http://example.org/a.png", "https://example.org/a.png", "//example.org/a.png",

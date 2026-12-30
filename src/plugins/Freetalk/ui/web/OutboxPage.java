@@ -3,6 +3,7 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.Freetalk.ui.web;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -10,6 +11,8 @@ import plugins.Freetalk.Board;
 import plugins.Freetalk.Freetalk;
 import plugins.Freetalk.OutgoingAttachment;
 import plugins.Freetalk.OwnIdentity;
+import plugins.Freetalk.Quoting;
+import plugins.Freetalk.WoT.WoTIdentityManager;
 import plugins.Freetalk.WoT.WoTMessageManager;
 import plugins.Freetalk.WoT.WoTOwnMessage;
 import freenet.client.InsertException;
@@ -66,6 +69,8 @@ public final class OutboxPage extends WebPageImpl {
 		final WoTMessageManager messageManager = mFreetalk.getMessageManager();
 		HTMLNode body = null;
 		boolean areFilesWaiting = false;
+		// Added after the lock is released: The names of the authors of quotes need the lock of the identity manager, which must be taken first
+		final List<Runnable> texts = new ArrayList<Runnable>();
 
 		synchronized(messageManager) {
 			for(final WoTOwnMessage message : messageManager.getNotInsertedOwnMessages(mOwnIdentity)) {
@@ -73,6 +78,9 @@ public final class OutboxPage extends WebPageImpl {
 					body = addTable(outbox, l10n());
 				final HTMLNode row = body.addChild("tr");
 				final HTMLNode title = row.addChild("td", "class", "main-cell", message.getTitle());
+				final HTMLNode textParent = title.addChild("div");
+				final String text = message.getText(), anchorPrefix = "text" + texts.size();
+				texts.add(() -> addText(textParent, l10n(), text, mOwnIdentity, mFreetalk.getIdentityManager(), anchorPrefix));
 				final List<OutgoingAttachment> attachments = message.getOutgoingAttachments();
 				areFilesWaiting |= !attachments.isEmpty();
 				addFileErrors(title, l10n(), attachments);
@@ -92,9 +100,19 @@ public final class OutboxPage extends WebPageImpl {
 			}
 		}
 
+		for(Runnable text : texts)
+			text.run();
+
 		outbox.addChild("p", "class", "secondary", l10n().getString(body == null ? "OutboxPage.Outbox.Table.Empty" : "OutboxPage.Outbox.Explanation"));
 		if(areFilesWaiting)
 			outbox.addChild("p", "class", "secondary", l10n().getString("OutboxPage.Outbox.FilesExplanation"));
+	}
+
+	/** Adds the text of a message as the thread page shows it, closed at first. */
+	static void addText(HTMLNode parent, BaseL10n l10n, String text, OwnIdentity viewer, WoTIdentityManager identityManager, String anchorPrefix) {
+		final HTMLNode details = parent.addChild("details", "class", "outbox-text");
+		details.addChild("summary", l10n.getString("OutboxPage.Outbox.ShowText"));
+		ThreadPage.elementsToHTML(ThreadPage.addContentNode(details), Quoting.parseText(text).mChildren, viewer, identityManager, anchorPrefix);
 	}
 
 	/** @return The body of the table. */

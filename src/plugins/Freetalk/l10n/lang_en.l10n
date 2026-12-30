@@ -290,6 +290,7 @@ OutboxPage.Outbox.FileFailed=The file “${file}” could not be inserted (${err
 OutboxPage.Outbox.FileFailedFatally=The file “${file}” could not be inserted (${error}). Freetalk will only try again after it is started the next time.
 OutboxPage.Outbox.FileMissing=The file “${file}” was deleted or changed on the disk, so this message cannot be sent. Delete it and write it again.
 OutboxPage.Outbox.FilesExplanation=A message with attached files is only sent after all of its files are inserted into Freenet. This can take hours if they are large. It continues after a restart of the node.
+OutboxPage.Outbox.ShowText=Show the text
 OutboxPage.Outbox.State.FileMissing=Cannot be sent
 OutboxPage.Outbox.State.Files=Files inserted: ${inserted} of ${count}
 OutboxPage.Outbox.State.Sending=Being sent

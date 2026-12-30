@@ -26,6 +26,16 @@ public final class OutboxPageTest {
 		assertEquals("Starts in 5 min at most", OutboxPage.getState(NewReplyPageTest.english(), false, 5));
 	}
 
+	/** The text can be read, but does not make the table long. */
+	@Test public void testText() {
+		final HTMLNode parent = new HTMLNode("td");
+		OutboxPage.addText(parent, NewReplyPageTest.english(), "**bold** <script>\n  second line", null, null, "text0");
+		final String html = parent.generate();
+		assertTrue(html, html.contains("<summary>Show the text</summary>"));
+		assertTrue(html, html.contains("bold") && html.contains("&lt;script&gt;") && html.contains("<br />  second line"));
+		assertFalse(html, html.contains("<script") || html.contains("**") || html.contains("open="));
+	}
+
 	private static final String STORED_FILE = "00000000-0000-0000-0000-000000000000";
 
 	private static final String CHK = "CHK@7qMS7LklYIhbZ88i0~u97lxrLKS2uxNwZWQOjPdXnJw,IlA~FSjWW2mPWlzWx7FgpZbBErYdLkqie1uSrcN~LbM,AAIA--8/";

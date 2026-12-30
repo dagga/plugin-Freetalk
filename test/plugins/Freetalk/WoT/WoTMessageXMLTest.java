@@ -7,6 +7,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.HashSet;
@@ -17,12 +18,14 @@ import java.util.regex.Matcher;
 import plugins.Freetalk.Board;
 import plugins.Freetalk.DatabaseBasedTest;
 import plugins.Freetalk.Freetalk;
+import plugins.Freetalk.MarkdownParser;
 import plugins.Freetalk.Message;
 import plugins.Freetalk.Message.Attachment;
 import plugins.Freetalk.Message.MessageID;
 import plugins.Freetalk.MessageList;
 import plugins.Freetalk.MessageManager;
 import plugins.Freetalk.Persistent;
+import plugins.Freetalk.Quoting;
 import plugins.Freetalk.Version;
 import plugins.Freetalk.util.MimeType;
 import freenet.keys.FreenetURI;
@@ -32,6 +35,9 @@ import plugins.Freetalk.util.CurrentTimeUTC;
 public class WoTMessageXMLTest extends DatabaseBasedTest {
 
 	private MessageManager mMessageManager;
+	/** For the versions which do not show attachments. */
+	private static final String ATTACHMENT_LINES = "\n\nAttachments:\n- KSK@attachment1 (10001 bytes)\n- KSK@attachment2 (10002 bytes)\n";
+
 	private WoTMessageXML mXML;
 	
 	private FreenetURI mMessageFreenetURI;
@@ -112,7 +118,7 @@ public class WoTMessageXMLTest extends DatabaseBasedTest {
 			"</InReplyTo>" +
 			"<Subject>Message title &lt;no-xml-tag&gt;</Subject>" +
 			"<Body>Message body &lt;no-xml-tag&gt;\n" +
-			"New line\n&gt; quoted *text*</Body>" +
+			"New line\n&gt; quoted *text*" + ATTACHMENT_LINES + "</Body>" +
 			"<Attachments>" +
 			"<File MIMEType=\"text/plain\" Size=\"10001\" URI=\"KSK@attachment1\"/>" +
 			"<File MIMEType=\"audio/ogg\" Size=\"10002\" URI=\"KSK@attachment2\"/>" +
@@ -257,6 +263,128 @@ public class WoTMessageXMLTest extends DatabaseBasedTest {
 			attachment.databaseIntegrityTest();
 			fail("A size of -2 is wrong");
 		} catch(IllegalStateException e) { }
+	}
+
+	private static final String TEXT = "Message body <no-xml-tag>\nNew line\n> quoted *text*";
+
+	private Message decode(String xml) throws Exception {
+		final Message message = mXML.decode(mFreetalk, new ByteArrayInputStream(xml.getBytes("UTF-8")),
+			(WoTMessageList)mMessageManager.getMessageList(mMessageListID), mMessageFreenetURI);
+		message.initializeTransient(mFreetalk);
+		return message;
+	}
+
+	private String encode(Message message) throws Exception {
+		final ByteArrayOutputStream xml = new ByteArrayOutputStream();
+		mXML.encode(message, xml);
+		return xml.toString("UTF-8");
+	}
+
+	/** @param text Must not need to be escaped in XML. */
+	private String getXML(String text, String files) {
+		return mHardcodedEncodedMessage.replaceAll("(?s)<Body>.*</Attachments>",
+			Matcher.quoteReplacement("<Body>" + text + "</Body><Attachments>" + files + "</Attachments>"));
+	}
+
+	private static String getBody(String xml) {
+		return xml.substring(xml.indexOf("<Body>") + "<Body>".length(), xml.indexOf("</Body>"));
+	}
+
+	private static String repeat(char c, int count) {
+		final char[] result = new char[count];
+		Arrays.fill(result, c);
+		return new String(result);
+	}
+
+	public void testLinesOfAttachmentsAreNotPartOfTheText() throws Exception {
+		assertEquals(TEXT, decode(mHardcodedEncodedMessage).getText());
+	}
+
+	/** Version 0.5 and older and other programs do not write the lines. */
+	public void testMessageWithoutLinesOfAttachments() throws Exception {
+		final Message message = decode(mHardcodedEncodedMessage.replace(ATTACHMENT_LINES, ""));
+		assertEquals(TEXT, message.getText());
+		assertEquals(2, message.getAttachments().length);
+	}
+
+	/** Only what belongs to the attachments may be hidden. */
+	public void testOtherLinesStayInTheText() throws Exception {
+		final String[] texts = { "a" + ATTACHMENT_LINES + "b", "a" + ATTACHMENT_LINES.replace("10001", "10003"),
+			"a" + ATTACHMENT_LINES.replace("attachment2", "other"), "a" + ATTACHMENT_LINES.trim() };
+		for(String text : texts)
+			assertEquals(text, decode(mHardcodedEncodedMessage.replaceAll("(?s)<Body>.*</Body>", "<Body>" + text + "</Body>")).getText());
+	}
+
+	/** A text which already ends with the same lines comes back as it was. */
+	public void testTextWhichEndsWithTheLines() throws Exception {
+		final String text = "a" + ATTACHMENT_LINES;
+		final Message message = decode(mHardcodedEncodedMessage.replaceAll("(?s)<Body>.*</Body>",
+			"<Body>" + text + ATTACHMENT_LINES + "</Body>"));
+		assertEquals(text, message.getText());
+		assertEquals(text, decode(encode(message)).getText());
+	}
+
+	public void testNoLinesWithoutAttachments() throws Exception {
+		final Message message = decode(mHardcodedEncodedMessage.replaceAll("(?s)<Body>.*</Attachments>", "<Body>a</Body>"));
+		assertEquals("a", message.getText());
+		assertEquals("a", getBody(encode(message)));
+	}
+
+	/** The names are written as in a link, so that the versions which only see the text find the whole key. The size can be unknown. */
+	public void testLinesOfUnusualAttachments() throws Exception {
+		final Message message = decode(getXML("a", "<File URI=\"" + CHK + "/&#xe9;t&#xe9; (1)&#x4e2d;.png\"/>" + file("Size=\"0\"")));
+		final String xml = encode(message);
+		assertEquals("a\n\nAttachments:\n- " + CHK + "/%c3%a9t%c3%a9%20%281%29%e4%b8%ad.png\n- " + CHK + "/a.txt (0 bytes)\n", getBody(xml));
+		assertEquals("a", decode(xml).getText());
+		assertEquals(2, decode(xml).getAttachments().length);
+	}
+
+	/** The older versions refuse a message whose text is too long, so it is sent without the lines then. */
+	public void testNoLinesIfTheTextWouldBeTooLong() throws Exception {
+		final int longest = Message.MAX_MESSAGE_TEXT_LENGTH - ATTACHMENT_LINES.length();
+		final String files = mHardcodedEncodedMessage.replaceAll("(?s).*<Attachments>(.*)</Attachments>.*", "$1");
+
+		final String fits = repeat('a', longest);
+		assertEquals(fits + ATTACHMENT_LINES, getBody(encode(decode(getXML(fits, files)))));
+
+		final String tooLong = repeat('a', longest + 1);
+		final String xml = encode(decode(getXML(tooLong, files)));
+		assertEquals(tooLong, getBody(xml));
+		assertEquals(tooLong, decode(xml).getText());
+		assertEquals(2, decode(xml).getAttachments().length);
+	}
+
+	/** The text fits, but not the whole XML: It contains each address twice then. */
+	public void testNoLinesIfTheXMLWouldBeTooLong() throws Exception {
+		final StringBuilder files = new StringBuilder();
+		for(int i = 0; i < Message.MAX_ATTACHMENTS_PER_MESSAGE; ++i)
+			files.append(file("Size=\"5\""));
+		final String text = repeat('"', 30 * 1024) + repeat('&', 5 * 1024);
+
+		final String xml = encode(decode(getXML(text.replace("&", "&amp;"), files.toString())));
+		assertTrue(xml.length() <= WoTMessageXML.MAX_XML_SIZE);
+		assertFalse(getBody(xml).contains("Attachments:"));
+		assertEquals(text, decode(xml).getText());
+		assertEquals(Message.MAX_ATTACHMENTS_PER_MESSAGE, decode(xml).getAttachments().length);
+	}
+
+	private static void addLinks(Quoting.TextElement element, List<String> links) {
+		if(element.mType == Quoting.TextElementType.Link)
+			links.add(element.mAttributes.get(MarkdownParser.URI));
+		for(Quoting.TextElement child : element.mChildren)
+			addLinks(child, links);
+	}
+
+	/** Version 0.3 to 0.5 have the same parser as this one: Users of these versions can click on the files. */
+	public void testLinesAreLinksInTheText() throws Exception {
+		final String files = file("Size=\"5\"") + "<File URI=\"" + CHK + "/my_*file*_&#x4e2d; (1).png\" Size=\"6\"/>" + "<File URI=\"" + CHK + "\"/>";
+		final Message message = decode(getXML("a", files));
+		final List<String> links = new ArrayList<String>();
+		addLinks(Quoting.parseText(getBody(encode(message))), links);
+
+		assertEquals(3, links.size());
+		for(int i = 0; i < 3; ++i)
+			assertEquals(message.getAttachments()[i].getURI(), new FreenetURI(links.get(i)));
 	}
 
 }

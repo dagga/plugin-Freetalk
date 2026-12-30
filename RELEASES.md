@@ -5,6 +5,19 @@ your node ("Load a plugin from Freenet") with its key. The changes are listed in
 archives are for reading and comparing. To build a release, use a git clone of its tag: the Gradle build
 needs git.
 
+## 0.6 (2026-12-30)
+
+Search in the messages (#238), and files which are attached to messages (#239). The database of 0.5 is used
+as it is. To update from 0.3 or older, start 0.4.1 once before. See CHANGELOG.md.
+
+| File | SHA-256 | Hyphanet |
+|---|---|---|
+| Freetalk-0.6.jar (plugin) | `392bbd8e4d7f6e60f15565a485864ffc96ab21577cb3996ff20bce33f96bb79a` | `CHK@rMVuaaF9oZWYaYulRPRXQoAgSS7Gs8q0XksMB225574,agxl3GlfI8xrtNNCnOMD9aDRNVTlyixO47DV1CZY1mI,AAMC--8/Freetalk-0.6.jar` |
+| Freetalk-0.6-src.zip (sources) | `b83d8971eabb413a032d1d497d94993dd8f0895958ca2d176282ab5bdd6d17c1` | `CHK@i1gHLhIMivUI99UVwPMyRa2aq9C9znLHSuYr0itzZ2A,azA9~gx~ds3Vq7BPPnUWPI754Z1iQJwIScz717ziiI4,AAMC--8/Freetalk-0.6-src.zip` |
+| Freetalk-0.5-to-0.6.diff.zip (diff from 0.5) | `cd5566eb39fe380fec7c9330a4b62b71b3368be6ec686b5be8794efd13a83f5d` | `CHK@Uip2vDdd6GNLSWjNPyZRrnhANEYZmvsjvVzJfGXcsTY,3RQfefF8XoKKvR82QS72oxcwGSo4AikxIgCYgdttMtQ,AAMC--8/Freetalk-0.5-to-0.6.diff.zip` |
+
+Tag `v0.6` (`f8f35f25`). Diff from 0.5: 84 files changed, 10216 insertions(+), 202 deletions(-).
+
 ## 0.5 (2026-12-28)
 
 Losing the database does no permanent damage anymore: Freetalk keeps verified copies of it, and repairs it at

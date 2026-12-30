@@ -400,6 +400,30 @@ public final class SearchPage extends WebPageImpl {
 			new String[] { SearchFilter.ofAuthor(identityID).getURI(), title, title + ": " + count }, Integer.toString(count));
 	}
 
+	/**
+	 * Adds the field to search for a text, for the other pages.
+	 *
+	 * @param parent See {@link WebPageImpl#addFilterBox(HTMLNode)}
+	 * @param boardName The board in which to search, empty for all.
+	 */
+	static void addSearchBox(HTMLNode parent, BaseL10n l10n, String boardName) {
+		final SearchFilter filter = SearchFilter.ofBoard(boardName);
+		final HTMLNode form = parent.addChild("form", new String[] { "class", "action", "method", "role" },
+			new String[] { "filter", getURI(), "get", "search" });
+		filter.addHiddenInputs(form);
+		final HTMLNode label = form.addChild("label", new String[] { "class", "for" }, new String[] { "filter-label", SearchFilter.TEXT });
+		Icon.Search.addTo(label);
+		label.addChild("#", l10n.getString(boardName.isEmpty() ? "SearchPage.SearchBox" : "SearchPage.SearchBox.Board"));
+		final HTMLNode controls = form.addChild("span", "class", "filter-controls");
+		controls.addChild("#", " ");
+		controls.addChild("input", new String[] { "type", "name", "id", "size", "maxlength" },
+			new String[] { "text", SearchFilter.TEXT, SearchFilter.TEXT, "30", Integer.toString(SearchText.MAX_LENGTH) });
+		controls.addChild("#", " ");
+		controls.addChild("input", new String[] { "type", "value" }, new String[] { "submit", l10n.getString("SelectBoardsPage.SearchButton") });
+		controls.addChild("#", " ");
+		controls.addChild("a", "href", filter.getURI(), l10n.getString("SearchPage.MoreCriteria"));
+	}
+
 	/** @return The link in the board in which the user searched, else in the first one. */
 	private static BoardMessageLink getLinkToShow(FoundMessage message, String boardName) {
 		for(BoardMessageLink link : message.getLinks()) {

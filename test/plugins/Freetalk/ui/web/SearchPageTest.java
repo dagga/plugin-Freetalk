@@ -234,6 +234,25 @@ public final class SearchPageTest extends DatabaseBasedTest {
 		}
 	}
 
+	/** The field above the boards and above the threads of a board. */
+	public void testSearchBox() throws Exception {
+		HTMLNode parent = new HTMLNode("div");
+		SearchPage.addSearchBox(parent, NewReplyPageTest.english(), "");
+		String html = IconTest.withoutIcons(SearchFilterTest.toHTML(parent));
+		checkForm(html.replace(" class=\"filter-label\"", ""));
+		assertContains(html, "<form action=\"/Freetalk/Search\" class=\"filter\" method=\"get\" role=\"search\"><label class=\"filter-label\" for=\"Text\">"
+			+ "Search in the messages:</label>");
+		assertContains(html, "<a href=\"/Freetalk/Search\">More criteria</a>");
+		assertContainsNot(html, "hidden");
+
+		parent = new HTMLNode("div");
+		SearchPage.addSearchBox(parent, NewReplyPageTest.english(), "eng.one");
+		html = SearchFilterTest.toHTML(parent);
+		assertContains(html, "Search in this board:</label>");
+		assertContains(html, "<input name=\"Board\" type=\"hidden\" value=\"eng.one\"");
+		assertContains(html, "<a href=\"/Freetalk/Search?Board=eng.one\">More criteria</a>");
+	}
+
 	public void testNothingFound() throws Exception {
 		final String html = page("?Text=missing");
 		assertContains(html, "No message was found.");

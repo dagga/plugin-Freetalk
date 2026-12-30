@@ -128,8 +128,10 @@ public final class BoardsPage extends WebPageImpl {
 			// Sorted by name, so the boards of a hierarchy such as "eng.*" are together. They have no headings like on the SelectBoardsPage:
 			// Most users have few boards, there would be almost as many headings as boards.
 			for(final SubscribedBoard board : messageManager.subscribedBoardIteratorSortedByName(viewer)) {
-				if(body == null)
+				if(body == null) {
+					SearchPage.addSearchBox(addFilterBox(parent), l10n, "");
 					body = addTable(parent, l10n);
+				}
 				addBoardRow(body, board, viewer, l10n);
 			}
 		}

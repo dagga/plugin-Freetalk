@@ -63,6 +63,13 @@ final class SearchFilter {
 		return new SearchFilter(parameters, new SearchText(""));
 	}
 
+	/** Nothing but the board, for which the user can enter other criteria. */
+	static SearchFilter ofBoard(String boardName) {
+		final Map<String, String> parameters = new LinkedHashMap<String, String>();
+		put(parameters, BOARD, boardName, Board.MAX_BOARDNAME_TEXT_LENGTH);
+		return new SearchFilter(parameters, new SearchText(""));
+	}
+
 	static SearchFilter parse(HTTPRequest request) {
 		final Map<String, String> parameters = new LinkedHashMap<String, String>();
 		final String text = request.getParam(TEXT);

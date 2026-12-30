@@ -1,0 +1,86 @@
+/* This code is part of Freenet. It is distributed under the GNU General
+ * Public License, version 2 (or at your option any later version). See
+ * http://www.gnu.org/ for further details of the GPL. */
+package plugins.Freetalk.ui.web;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+import plugins.Freetalk.ui.web.AttachmentList.Item;
+import freenet.client.filter.ContentFilter;
+import freenet.client.filter.FilterMIMEType;
+import freenet.l10n.BaseL10n;
+import freenet.support.HTMLNode;
+
+/**
+ * Shows the attached pictures of the messages of one page, small, below the list of the files. Only for identities which want to see
+ * pictures.
+ *
+ * The author of the message chose the declared type and size, so they can be wrong. Therefore the node enforces both:<br>
+ * - "max-size" limits what FProxy downloads. It stops if the file is larger than that, whatever the message says.<br>
+ * - "type" makes FProxy use the filter of this type of picture, whatever the type of the file is. The filter refuses anything else.<br>
+ * A file which is refused, or not found, is a broken picture: The list above always has the name, the link and the button of the file.
+ *
+ * FProxy only answers when the whole picture is there, or was not found, which can take minutes. Browsers have about 6 connections to a
+ * server. If pictures occupy all of them, then no other page of the node can be opened in this browser. So only a few pictures are loaded
+ * without a click. This counts for the whole page, because a stranger can also write many messages.
+ */
+final class PicturePreviews {
+
+	/** In bytes. About the limit which FProxy has by default for pictures. */
+	static final long MAX_SIZE = 2 * 1024 * 1024;
+
+	/** The other pictures of the message are only in the list of the files. */
+	static final int MAX_PER_MESSAGE = 3;
+
+	/** So many pictures are loaded without a click, half of the connections of the browser. The others are hidden until the user opens them. */
+	static final int MAX_VISIBLE_PER_PAGE = 3;
+
+	/** The browser loads the same address only once, for example if a file is attached to several messages. */
+	private final Set<String> mVisible = new HashSet<String>();
+
+	/** @return The address of the small picture, null if the file has none. */
+	static String getAddress(Item file) {
+		if(file.mURI == null || file.mSize > MAX_SIZE)
+			return null;
+
+		final String address = KeyLink.getAddress(file.mURI);
+		// Null if the filter of the node does not know the type. Older versions do not know all which newer ones do.
+		final FilterMIMEType type = ContentFilter.getMIMEType(file.mMIMEType);
+		if(address == null || type == null || type.readFilter == null || !type.primaryMimeType.startsWith("image/"))
+			return null;
+		return address + "?type=" + type.primaryMimeType + "&max-size=" + MAX_SIZE;
+	}
+
+	/** Adds the pictures of one message, nothing if there are none. */
+	void addTo(HTMLNode parent, List<Item> files, BaseL10n l10n) {
+		final List<Item> pictures = new ArrayList<Item>();
+		final Set<String> visible = new HashSet<String>(mVisible);
+		for(Item file : files) {
+			final String address = getAddress(file);
+			if(address != null && pictures.size() < MAX_PER_MESSAGE) {
+				pictures.add(file);
+				visible.add(address);
+			}
+		}
+		if(pictures.isEmpty())
+			return;
+
+		if(visible.size() <= MAX_VISIBLE_PER_PAGE)
+			mVisible.addAll(visible);
+		else {
+			// The browser does not load lazy pictures in there before it is opened
+			parent = parent.addChild("details");
+			parent.addChild("summary", l10n.getString("AttachmentList.ShowPictures", "count", Integer.toString(pictures.size())));
+		}
+
+		final HTMLNode previews = parent.addChild("div", "class", "previews");
+		for(Item picture : pictures) {
+			// Leads to the page of FProxy which shows the progress, and has no limit of the size
+			previews.addChild("a", "href", KeyLink.getAddress(picture.mURI)).addChild("img", new String[] { "src", "alt", "loading" },
+				new String[] { getAddress(picture), picture.mName != null ? picture.mName : l10n.getString("AttachmentList.NoName"), "lazy" });
+		}
+	}
+}

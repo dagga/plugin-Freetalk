@@ -127,6 +127,9 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 	/** Null in unit tests. */
 	protected final TrivialTicker mTicker;
 	private final Random mRandom;
+
+	/** See {@link #setMessagesToFetchListener(Runnable)}. */
+	private volatile Runnable mMessagesToFetchListener = null;
 	
 	/* These booleans are used for preventing the construction of log-strings if logging is disabled (for saving some cpu cycles) */
 	
@@ -939,6 +942,26 @@ public abstract class MessageManager implements PrioRunnable, NewOwnIdentityCall
 				}
 		}
 		//}
+
+		final Runnable listener = mMessagesToFetchListener;
+		if(listener != null && containsMessagesToFetch(list))
+			listener.run();
+	}
+
+	private static boolean containsMessagesToFetch(MessageList list) {
+		for(MessageReference ref : list) {
+			if(!ref.wasMessageDownloaded())
+				return true;
+		}
+		return false;
+	}
+
+	/**
+	 * @param listener Called after a message list was stored which contains messages that are not downloaded yet. The lock of this
+	 *     message manager and usually the one of the identity manager are held meanwhile, so it must not wait for anything.
+	 */
+	public final void setMessagesToFetchListener(Runnable listener) {
+		mMessagesToFetchListener = listener;
 	}
 	
 	/**

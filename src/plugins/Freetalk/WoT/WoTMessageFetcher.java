@@ -38,11 +38,11 @@ import freenet.support.io.NativeThread;
 import freenet.support.io.ResumeFailedException;
 
 /**
- * Periodically wakes up and fetches messages by their CHK URI. The CHK URIs of messages are obtained by querying the <code>MessageManager</code>
+ * Fetches messages by their CHK URI. The CHK URIs of messages are obtained by querying the <code>MessageManager</code>
  * for MessageLists which contain messages which were not downloaded yet.
  * 
- * TODO: Change this to event-driven code: The MessageManager should raise an event if new messages are to be fetched, instead of having the MessageFetcher
- * wake up periodically.
+ * Wakes up when a message list with such messages was received, see {@link #onMessagesToFetch()}, and periodically: for the messages whose failed fetch
+ * may be retried, and those of authors who became trusted.
  * 
  * Runs up to {@link MAX_PARALLEL_MESSAGE_FETCH_COUNT} fetches in parallel. As soon as a fetch succeeds/fails more fetches are started if unfetched message
  * URI are available in the database.  
@@ -78,6 +78,9 @@ public final class WoTMessageFetcher extends MessageFetcher {
 	private final HashSet<FreenetURI> mMessages = new HashSet<FreenetURI>(MAX_PARALLEL_MESSAGE_FETCH_COUNT * 2);
 	
 	private final WoTMessageXML mXML;
+	
+	/** False until the startup delay is over, see {@link #onMessagesToFetch()}. */
+	private volatile boolean mIsStartupDelayOver = false;
 	
 	/* These booleans are used for preventing the construction of log-strings if logging is disabled (for saving some cpu cycles) */
 	
@@ -128,7 +131,23 @@ public final class WoTMessageFetcher extends MessageFetcher {
 
 	@Override
 	protected synchronized void iterate() {
+		mIsStartupDelayOver = true;
 		fetchMessages();
+	}
+
+	/**
+	 * Fetches the messages of a message list which was just received, instead of waiting for the next periodic iteration. Does not wait for
+	 * anything, the iteration is run by another thread.
+	 * Before the end of the startup delay this does nothing: The first iteration fetches the messages.
+	 */
+	void onMessagesToFetch() {
+		if(mIsStartupDelayOver)
+			nextIteration();
+	}
+
+	@Override public void start() {
+		mMessageManager.setMessagesToFetchListener(this::onMessagesToFetch);
+		super.start();
 	}
 
 	@Override public int getRunningFetchCount() {

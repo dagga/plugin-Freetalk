@@ -13,6 +13,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.junit.Test;
 
@@ -63,7 +65,8 @@ public final class AttachmentListTest {
 	@Test public void testBlock() throws Exception {
 		final String html = render(attachment(CHK + "/photo.png", "image/png", 1536), attachment(CHK + "/data.bin", "application/octet-stream", -1));
 		assertEquals("Attachments (2) photo.png Picture (image/png), 1.5 KiB Download data.bin File (application/octet-stream), unknown size Download "
-			+ "The author of the message chose the names, types and sizes: They can be wrong.", text(html));
+			+ L10N.getString("AttachmentList.Filter") + " " + L10N.getString("AttachmentList.FilterNote")
+			+ " The author of the message chose the names, types and sizes: They can be wrong.", text(html));
 		assertTrue(html, html.contains("href=\"/" + CHK + "/photo.png\""));
 		assertTrue(html, html.contains("value=\"" + CHK + "/photo.png\""));
 		assertTrue("Several buttons with the same text", html.contains("aria-label=\"Download photo.png\""));
@@ -77,7 +80,11 @@ public final class AttachmentListTest {
 		final String html = render(attachment(CHK + "/a?forcedownload=true&type=text/html", "text/html", 5), attachment(CHK + "/b%3fforce=1", "image/png", 5));
 		assertTrue(html, html.contains("href=\"/" + CHK + "/a\""));
 		assertTrue(html, html.contains("href=\"/" + CHK + "/b%3fforce%3d1\""));
-		assertTrue(html, html.contains("name=\"filterData\""));
+		assertEquals("Only the box, and no hidden field, so that the user can switch it off", 2, html.split("name=\"filterData\"", -1).length);
+		final Matcher box = Pattern.compile("<input [^>]*name=\"filterData\"[^>]*>").matcher(html);
+		assertTrue(html, box.find());
+		assertTrue(html, box.group().contains("type=\"checkbox\"") && box.group().contains("checked=\"checked\""));
+		assertTrue("The browser must not remember that it was not checked", box.group().contains("autocomplete=\"off\""));
 		assertFalse(html, html.contains("name=\"type\""));
 	}
 

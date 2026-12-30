@@ -130,6 +130,8 @@ final class AttachmentList {
 			rest.addChild("summary", l10n.getString("AttachmentList.More", "count", Integer.toString(files.size() - MAX_VISIBLE_FILES)));
 			addFiles(rest, files.subList(MAX_VISIBLE_FILES, files.size()), l10n, downloadForm != null);
 		}
+		if(downloadForm != null)
+			addFilterChoice(content, l10n);
 		if(previews != null)
 			previews.addTo(block, files, l10n);
 		if(downloadForm != null)
@@ -179,20 +181,33 @@ final class AttachmentList {
 		}
 	}
 
+	/**
+	 * The node only filters a download if this box is checked. It always is when the page is loaded: "autocomplete" prevents that the browser
+	 * remembers that the user did not want the filter for another file.
+	 */
+	private static void addFilterChoice(HTMLNode form, BaseL10n l10n) {
+		final HTMLNode choice = form.addChild("p");
+		final HTMLNode label = choice.addChild("label");
+		label.addChild("input", new String[] { "type", "name", "value", "checked", "autocomplete" },
+			new String[] { "checkbox", "filterData", "filterData", "checked", "off" });
+		label.addChild("#", " " + l10n.getString("AttachmentList.Filter"));
+		choice.addChild("#", " ");
+		choice.addChild("span", "class", "secondary", l10n.getString("AttachmentList.FilterNote"));
+	}
+
 	static String formatSize(long size, BaseL10n l10n) {
 		return size >= 0 ? SizeUtil.formatSize(size) : l10n.getString("AttachmentList.UnknownSize");
 	}
 
 	/**
 	 * Fills the form which adds the file, whose key the button sends, to the downloads of the node: the same parameters as those of the
-	 * form which FProxy shows for a large file.
+	 * form which FProxy shows for a large file. Without the one for the filter, which the user can choose.
 	 *
 	 * @param directory Where the node saves the file, null to keep it in the temporary files of the node, which are encrypted.
 	 */
 	static HTMLNode addDownloadParameters(HTMLNode form, File directory) {
 		addHidden(form, "download", "download");
 		addHidden(form, "persistence", "forever");
-		addHidden(form, "filterData", "filterData");
 		addHidden(form, "return-type", directory != null ? "disk" : "direct");
 		if(directory != null)
 			addHidden(form, "path", directory.getAbsolutePath());

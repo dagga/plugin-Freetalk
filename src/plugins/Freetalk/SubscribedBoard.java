@@ -1558,7 +1558,7 @@ public final class SubscribedBoard extends Board {
 	    		throw new IllegalStateException("mIndex == " + mIndex);
 		}
 		
-		protected final SubscribedBoard getBoard() {
+		public final SubscribedBoard getBoard() {
 			checkedActivate(1);
 			mBoard.initializeTransient(mFreetalk);
 			return mBoard;

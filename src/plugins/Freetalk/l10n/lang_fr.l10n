@@ -30,6 +30,7 @@ AttachmentList.NoName=Fichier sans nom
 AttachmentList.UnknownSize=taille inconnue
 AttachmentList.Download=Télécharger
 AttachmentList.DownloadFile=Télécharger ${name}
+AttachmentList.MorePictures=Afficher d'autres images (${count})
 AttachmentList.More=Afficher les ${count} suivantes
 AttachmentList.Filter=Filtrer les fichiers téléchargés
 AttachmentList.FilterNote=Le filtre de contenu du nœud retire ce qui pourrait nuire à votre ordinateur ou à votre anonymat. Il refuse les types qu'il ne connaît pas, comme les archives. Ne décochez cette case que si vous faites confiance à l'auteur.
